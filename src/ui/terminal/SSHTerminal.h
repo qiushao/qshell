@@ -8,6 +8,7 @@
 #include <QSocketNotifier>
 
 #include "SshSocket.h"
+#include "X11RequestFilter.h"
 #include <vector>
 #ifndef Q_OS_WIN
 #include "UnixX11Display.h"
@@ -56,6 +57,7 @@ private:
         QSocketNotifier *notifier = nullptr;
         QSocketNotifier *writable = nullptr;
         QByteArray toLocal;
+        X11RequestFilter requestFilter;
         QByteArray toRemote;
         // Keep the arguments of an EAGAIN write stable while new data queues.
         QByteArray remoteWrite;

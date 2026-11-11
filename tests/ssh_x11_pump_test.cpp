@@ -209,6 +209,10 @@ int main(int argc, char *argv[]) {
     terminal.writeNotifier_ = new QSocketNotifier(qintptr(socket), QSocketNotifier::Write, &terminal);
     terminal.writeNotifier_->setEnabled(false);
     auto *forward = new SSHTerminal::X11Forward;
+    // The transport scenarios below stream opaque drawing payload. Seed a
+    // setup and a large BIG-REQUESTS header so that payload is framed as such.
+    const QByteArray framing = QByteArray::fromHex("6c000b0000000000000000001200000000000040");
+    forward->requestFilter.filter(framing.constData(), framing.size());
     forward->chan = x11.handle();
     forward->notifier = new QSocketNotifier(qintptr(socket), QSocketNotifier::Read, &terminal);
     forward->writable = new QSocketNotifier(qintptr(socket), QSocketNotifier::Write, &terminal);

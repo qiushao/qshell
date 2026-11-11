@@ -203,6 +203,11 @@ set_tests_properties(quick_button_focus_test PROPERTIES
         TIMEOUT 30)
 
 # Compile the shared pump with deterministic transport substitutions.
+add_executable(x11_request_filter_test x11_request_filter_test.cpp)
+target_include_directories(x11_request_filter_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(x11_request_filter_test Qt::Core)
+add_test(NAME x11_request_filter_test COMMAND x11_request_filter_test)
+
 get_target_property(QSHELL_X11_TEST_SOURCES session_timestamp_test SOURCES)
 list(FILTER QSHELL_X11_TEST_SOURCES EXCLUDE REGEX "(^|/)session_timestamp_test\\.cpp$")
 if (WIN32)

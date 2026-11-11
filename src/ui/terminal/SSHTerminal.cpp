@@ -825,7 +825,7 @@ void SSHTerminal::pumpRemoteX11()
             const auto capacity = qMin(qsizetype(sizeof(buf)), ioBatchBytes - xf->toLocal.size());
             ssize_t r = libssh2_channel_read(xf->chan, buf, size_t(capacity));
             if (r > 0) {
-                xf->toLocal.append(buf, int(r));
+                xf->toLocal.append(xf->requestFilter.filter(buf, qsizetype(r)));
                 totalRead += r;
                 // Deliver promptly instead of waiting for all remote drawing
                 // traffic to stop before giving the local X server any data.
