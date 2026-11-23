@@ -78,6 +78,10 @@ X server，并通过 `xauth` 读取认证 cookie（遵循 `XAUTHORITY`）。支�
 XQuartz；应用会从 PATH 或 `/opt/X11/bin/xauth` 查找 xauth。Linux Wayland 环境需有 Xwayland。
 没有可用的显示、认证或 X server 时，SSH 仍可连接，但不启用 X11 转发。
 
+启用 X11 转发时，qshell 会通过远端的 `dbus-run-session` 为当前登录 shell 启动独立的
+D-Bus 会话。在工作副本中直接运行 `qsvn`，它启动的 meld 会使用同一条总线。退出 shell
+时总线随之关闭。远端缺少该命令或无法启动总线时，qshell 会自动打开普通 SSH shell。
+
 转发与 Windows 一样向远端提供本地 X server 的 cookie，仅对可信 SSH 主机使用。
 它不再采用系统 `ssh -X` 的不可信 X11 授权策略。
 

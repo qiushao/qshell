@@ -4,9 +4,9 @@
 #include <QByteArray>
 #include <QtEndian>
 
-// DRI3 transfers local file descriptors, which an SSH byte stream cannot carry.
-// Hide it by querying an unregistered name of the same length. Let the X server
-// generate the absent-extension reply, preserving request sequence numbers.
+// DRI2 needs the X server's DRM device and DRI3 passes local file descriptors.
+// Neither works over SSH. Query an unregistered name of the same length so the
+// X server generates the absent-extension reply with the original sequence number.
 class X11RequestFilter {
 public:
     QByteArray filter(const char *data, qsizetype size) {
@@ -44,7 +44,8 @@ public:
                         needed_ = offset + 8;
                         continue;
                     }
-                    if (read<quint16>(offset) == 4 && header_.mid(offset + 4, 4) == "DRI3") {
+                    const auto name = header_.mid(offset + 4, 4);
+                    if (read<quint16>(offset) == 4 && (name == "DRI2" || name == "DRI3")) {
                         header_.replace(offset + 4, 4, "----");
                     }
                 }

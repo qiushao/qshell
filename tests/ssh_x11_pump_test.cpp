@@ -124,6 +124,11 @@ int testFree(LIBSSH2_CHANNEL *handle) {
     return 0;
 }
 int testClose(LIBSSH2_CHANNEL *) { return 0; }
+QByteArray startupRequest;
+int testStartup(LIBSSH2_CHANNEL *, const char *request, unsigned int length, const char *, unsigned int) {
+    startupRequest = QByteArray(request, length);
+    return 0;
+}
 int testResize(LIBSSH2_CHANNEL *, int columns, int rows, int, int) {
     resizeRequests.append(QSize(columns, rows));
     directions = LIBSSH2_SESSION_BLOCK_OUTBOUND;
@@ -156,6 +161,7 @@ int testSend(libssh2_socket_t, const char *data, int size, int) {
 #define libssh2_channel_free testFree
 #define libssh2_channel_send_eof testClose
 #define libssh2_channel_close testClose
+#define libssh2_channel_process_startup testStartup
 #define libssh2_channel_request_pty_size_ex testResize
 #define send testSend
 // Include the implementation so the transport substitutions above apply.
@@ -172,6 +178,22 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("qshell-x11-pump-test");
     QCoreApplication::setApplicationName("qshell-x11-pump-test");
+    {
+        TestChannel channel;
+        SSHTerminal terminal(SessionData{});
+        terminal.session_ = libssh2_session_init();
+        require(terminal.session_ != nullptr, "cannot allocate startup session");
+        terminal.channel_ = channel.handle();
+        libssh2_session_set_timeout(terminal.session_, 30000);
+        require(terminal.startShell() && startupRequest == "shell", "non-X11 login did not request a normal shell");
+        terminal.x11ForwardingEnabled_ = true;
+        channel.incoming = QByteArray(1, '\0');
+        require(terminal.startShell() && startupRequest == "exec", "private bus readiness was ignored");
+        channel.incoming = "dbus-run-session: command not found\r\n";
+        channel.eof = true;
+        require(!terminal.tryStartDbusShell(), "SSH exec acceptance was mistaken for a running D-Bus session");
+        require(libssh2_session_get_timeout(terminal.session_) == 30000, "login changed the SSH timeout");
+    }
     {
         SessionData data;
         data.sshConfig.host = "test-host";

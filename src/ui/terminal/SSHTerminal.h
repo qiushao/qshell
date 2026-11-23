@@ -32,6 +32,8 @@ private:
     bool verifyHostKey();
     bool authenticate();
     bool openChannel();
+    bool startShell();
+    bool tryStartDbusShell();
 
     static QString getKnownHostsPath();
     void cleanup();

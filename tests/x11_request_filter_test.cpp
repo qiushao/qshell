@@ -27,17 +27,19 @@ int main() {
         const QByteArray ordinary = QByteArray("\x12\0", 2) + word(4, 2) + query("DRI3", false);
         const QByteArray large = QByteArray("\x12\0\0\0", 4) + word(65538, 4) + QByteArray(262144, 'x');
         const QByteArray input = setup + query("DRI3", false) + ordinary + query("GLX ", false)
-                                 + large + query("DRI3", true) + query("----", false);
+                                 + query("DRI2", false) + query("DRI4", false) + large
+                                 + query("DRI2", true) + query("DRI3", true) + query("----", false);
         const QByteArray expected = setup + query("----", false) + ordinary + query("GLX ", false)
-                                    + large + query("----", true) + query("----", false);
+                                    + query("----", false) + query("DRI4", false) + large
+                                    + query("----", true) + query("----", true) + query("----", false);
         for (int chunk : {1, 3, 4, 7, 12, 16384, int(input.size())}) {
             X11RequestFilter filter;
             QByteArray output;
             for (qsizetype offset = 0; offset < input.size(); offset += chunk) {
                 output += filter.filter(input.constData() + offset, qMin(qsizetype(chunk), input.size() - offset));
             }
-            require(output == expected, "fragmented X11 stream was corrupted or DRI3 remained visible");
+            require(output == expected, "fragmented X11 stream was corrupted or DRI2/DRI3 remained visible");
         }
     }
-    qInfo() << "X11 DRI3 filtering, byte orders, fragmentation and BIG-REQUESTS passed";
+    qInfo() << "X11 DRI2/DRI3 filtering, byte orders, fragmentation and BIG-REQUESTS passed";
 }

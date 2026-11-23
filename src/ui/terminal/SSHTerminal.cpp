@@ -3,6 +3,7 @@
 #include "WindowsX11Server.h"
 #endif
 #include "qtermwidget.h"
+#include <QDeadlineTimer>
 #include <QDebug>
 #include <QMessageBox>
 #include <QTimer>
@@ -49,7 +50,7 @@ void SSHTerminal::connect() {
     if (!initSession()) { cleanup(); return; }
     if (!verifyHostKey()) { cleanup(); return; }
     if (!authenticate()) { cleanup(); return; }
-    if (!openChannel()) { cleanup(); return; }
+    if (!openChannel() || !startShell()) { cleanup(); return; }
 
     // 设置非阻塞模式
     libssh2_session_set_blocking(session_, 0);
@@ -570,9 +571,49 @@ bool SSHTerminal::openChannel() {
     }
 
     syncPtySize();
+    return true;
+}
 
-    rc = libssh2_channel_shell(channel_);
-    if (rc) {
+bool SSHTerminal::tryStartDbusShell() {
+    // SSH accepting "exec" does not mean the program exists or the bus started.
+    // The child signals readiness before replacing itself with the user's login shell.
+    // Keep sshd's shell as the PTY session leader. On hangup it receives SIGHUP
+    // while dbus-run-session can still reap the login shell and stop its bus.
+    const char command[] = R"(dbus-run-session -- sh -c 'test -n "$DISPLAY" && test -x "$SHELL" && printf "\000" && exec "$SHELL" -l'; exit)";
+    if (libssh2_channel_exec(channel_, command) != 0) return false;
+
+    const long originalTimeout = libssh2_session_get_timeout(session_);
+    QDeadlineTimer deadline(3000);
+    QByteArray startupOutput;
+    bool ready = false;
+    while (!deadline.hasExpired() && startupOutput.size() < sshPacketBytes) {
+        libssh2_session_set_timeout(session_, long(qMax<qint64>(1, deadline.remainingTime())));
+        char buffer[1024];
+        const auto count = libssh2_channel_read(channel_, buffer, sizeof(buffer));
+        if (count <= 0) break;
+        startupOutput.append(buffer, count);
+        const auto marker = startupOutput.indexOf('\0');
+        if (marker >= 0) {
+            startupOutput.remove(marker, 1);
+            ready = true;
+            break;
+        }
+    }
+    libssh2_session_set_timeout(session_, originalTimeout);
+    if (ready && !startupOutput.isEmpty()) receiveBackendData(startupOutput);
+    return ready;
+}
+
+bool SSHTerminal::startShell() {
+    if (x11ForwardingEnabled_) {
+        if (tryStartDbusShell()) return true;
+        qDebug() << "Private D-Bus session unavailable; starting the default SSH shell";
+        // A channel that received an exec request cannot be reused for a shell.
+        libssh2_channel_free(channel_);
+        channel_ = nullptr;
+        if (!openChannel()) return false;
+    }
+    if (libssh2_channel_shell(channel_) != 0) {
         QMessageBox::critical(this, tr("SSH Error"), tr("Failed to start shell"));
         emit onSessionError(this);
         return false;
