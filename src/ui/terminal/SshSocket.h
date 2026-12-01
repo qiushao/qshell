@@ -24,6 +24,14 @@ inline void close(libssh2_socket_t socket) {
 #endif
 }
 
+inline void shutdown(libssh2_socket_t socket) {
+#ifdef Q_OS_WIN
+    ::shutdown(socket, SD_BOTH);
+#else
+    ::shutdown(socket, SHUT_RDWR);
+#endif
+}
+
 inline int lastError() {
 #ifdef Q_OS_WIN
     return WSAGetLastError();

@@ -52,6 +52,7 @@ set(SRC_FILES main.cpp
         core/xymodem/XyModemTransfer.cpp
         core/xymodem/XyModemTransfer.h
         ui/session/CollapsibleDockWidget.cpp
+        ui/session/SftpFileTree.cpp
         ui/session/SessionTabWidget.cpp
         ui/session/SessionTreeWidget.cpp
         ui/session/SessionEditDialog.cpp

@@ -9,10 +9,17 @@
 
 #include "SshSocket.h"
 #include "X11RequestFilter.h"
+#include <libssh2_sftp.h>
+#include <QQueue>
 #include <vector>
 #ifndef Q_OS_WIN
 #include "UnixX11Display.h"
 #endif
+
+struct SftpEntry {
+    QByteArray name;
+    bool directory;
+};
 
 class SSHTerminal : public BaseTerminal {
     Q_OBJECT
@@ -21,6 +28,12 @@ public:
     ~SSHTerminal() override;
     void connect() override;
     void disconnect() override;
+    const QByteArray &sftpHome() const { return sftpHome_; }
+    void listDirectory(quint64 requestId, const QByteArray &path);
+
+signals:
+    void sftpHomeChanged();
+    void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
 protected:
     void writeToBackend(const QByteArray &data) override;
@@ -49,8 +62,25 @@ private slots:
 private:
     void flushPendingWrite();
     void scheduleIoPump();
-    void scheduleBufferedReads();
+    void scheduleBufferedReads(bool sftpPumped = false);
     void watchSessionWrite();
+    void pumpSftp();
+    void finishDirectory(int error);
+    int sftpError(int rc) const;
+    void closeSftp();
+
+    enum class SftpState { Disabled, Init, ResolveHome, Idle, Open, Read, Close };
+    SftpState sftpState_ = SftpState::Disabled;
+    LIBSSH2_SFTP *sftp_ = nullptr;
+    LIBSSH2_SFTP_HANDLE *directory_ = nullptr;
+    QByteArray sftpHome_;
+    struct DirectoryRequest {
+        quint64 id;
+        QByteArray path;
+    };
+    QQueue<DirectoryRequest> directoryRequests_;
+    QList<SftpEntry> entries_;
+    int directoryError_ = 0;
 
 private:
     struct X11Forward {

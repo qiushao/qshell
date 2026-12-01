@@ -255,6 +255,14 @@ Error: %2</translation>
             <source>Collapse/Expand</source>
             <translation>Collapse/Expand</translation>
         </message>
+        <message>
+            <source>Sessions</source>
+            <translation>Sessions</translation>
+        </message>
+        <message>
+            <source>Files</source>
+            <translation>Files</translation>
+        </message>
     </context>
     <context>
         <name>CommandButtonBar</name>
@@ -884,10 +892,6 @@ Remove the old entry from:
             <source>Failed to start shell</source>
             <translation>Failed to start shell</translation>
         </message>
-        <message>
-            <source>Failed to send data</source>
-            <translation>Failed to send data</translation>
-        </message>
     </context>
     <context>
         <name>SearchBar</name>
@@ -1516,6 +1520,21 @@ Remove the old entry from:
         <message>
             <source>Cannot read upload file</source>
             <translation>Cannot read upload file</translation>
+        </message>
+    </context>
+    <context>
+        <name>SftpFileTree</name>
+        <message>
+            <source>Parent directory</source>
+            <translation>Parent directory</translation>
+        </message>
+        <message>
+            <source>Permission denied</source>
+            <translation>Permission denied</translation>
+        </message>
+        <message>
+            <source>Cannot read directory (error %1)</source>
+            <translation>Cannot read directory (error %1)</translation>
         </message>
     </context>
 </TS>

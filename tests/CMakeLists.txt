@@ -202,6 +202,17 @@ set_tests_properties(quick_button_focus_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 30)
 
+add_executable(sftp_sidebar_test sftp_sidebar_test.cpp ${QSHELL_I18N_TEST_SOURCES})
+target_link_libraries(sftp_sidebar_test ${QSHELL_APP_LIBRARIES})
+target_compile_definitions(sftp_sidebar_test PRIVATE APP_VERSION="${APP_VERSION}")
+add_test(NAME sftp_sidebar_test COMMAND sftp_sidebar_test)
+set_tests_properties(sftp_sidebar_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND)
+    add_test(NAME sftp_loopback_test COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/sftp_loopback_test.py $<TARGET_FILE:sftp_sidebar_test>)
+    set_tests_properties(sftp_loopback_test PROPERTIES TIMEOUT 55 SKIP_RETURN_CODE 77)
+endif ()
+
 # Compile the shared pump with deterministic transport substitutions.
 add_executable(x11_request_filter_test x11_request_filter_test.cpp)
 target_include_directories(x11_request_filter_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

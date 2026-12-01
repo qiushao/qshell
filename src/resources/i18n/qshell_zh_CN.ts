@@ -255,6 +255,14 @@
             <source>Collapse/Expand</source>
             <translation>折叠／展开</translation>
         </message>
+        <message>
+            <source>Sessions</source>
+            <translation>会话</translation>
+        </message>
+        <message>
+            <source>Files</source>
+            <translation>文件</translation>
+        </message>
     </context>
     <context>
         <name>CommandButtonBar</name>
@@ -884,10 +892,6 @@ Remove the old entry from:
             <source>Failed to start shell</source>
             <translation>无法启动 Shell</translation>
         </message>
-        <message>
-            <source>Failed to send data</source>
-            <translation>无法发送数据</translation>
-        </message>
     </context>
     <context>
         <name>SearchBar</name>
@@ -1516,6 +1520,21 @@ Remove the old entry from:
         <message>
             <source>Cannot read upload file</source>
             <translation>无法读取上传文件</translation>
+        </message>
+    </context>
+    <context>
+        <name>SftpFileTree</name>
+        <message>
+            <source>Parent directory</source>
+            <translation>返回上级</translation>
+        </message>
+        <message>
+            <source>Permission denied</source>
+            <translation>权限不足</translation>
+        </message>
+        <message>
+            <source>Cannot read directory (error %1)</source>
+            <translation>无法读取目录（错误 %1）</translation>
         </message>
     </context>
 </TS>

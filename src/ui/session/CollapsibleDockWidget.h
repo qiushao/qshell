@@ -3,15 +3,20 @@
 #define COLLAPSIBLEDOCKWIDGET_H
 
 #include <QDockWidget>
+#include <QPointer>
 #include <QPushButton>
 #include <QWidget>
+
+class QStackedWidget;
+class SftpFileTree;
+class SSHTerminal;
 
 class CollapsibleDockWidget : public QDockWidget {
     Q_OBJECT
 
 public:
-    explicit CollapsibleDockWidget(QWidget *parent = nullptr);
-    void setContentWidget(QWidget *widget);
+    explicit CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent = nullptr);
+    void setTerminal(SSHTerminal *terminal);
 
 private slots:
     void toggleCollapse();
@@ -20,8 +25,14 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    void updateFileView();
+
     QPushButton *toggleButton_;
-    QWidget *contentWidget_;
+    QPushButton *sessionsButton_;
+    QPushButton *filesButton_;
+    QStackedWidget *contentWidget_;
+    SftpFileTree *fileTree_;
+    QPointer<SSHTerminal> terminal_;
     QWidget *titleBar_;
     int expandedWidth_;
     bool collapsed_;

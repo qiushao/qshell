@@ -455,10 +455,9 @@ void MainWindow::onSessionError(BaseTerminal *terminal) {
 }
 
 void MainWindow::initSessionTree() {
-    sessionDock_ = new CollapsibleDockWidget(this);
     sessionTree_ = new SessionTreeWidget(this);
+    sessionDock_ = new CollapsibleDockWidget(sessionTree_, this);
     addDockWidget(Qt::LeftDockWidgetArea, sessionDock_);
-    sessionDock_->setContentWidget(sessionTree_);
     sessionDock_->setFeatures(QDockWidget::DockWidgetMovable);
     sessionDock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
 
@@ -1119,6 +1118,7 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) const {
 
 void MainWindow::setCurrentTerminal(BaseTerminal *terminal) {
     currentTab_ = terminal;
+    sessionDock_->setTerminal(qobject_cast<SSHTerminal *>(terminal));
 
     const bool connected = terminal != nullptr && terminal->isConnect();
     connectAction_->setEnabled(terminal != nullptr && !connected);

@@ -7,6 +7,7 @@
 #include <QDebug>
 #include <QMessageBox>
 #include <QTimer>
+#include <utility>
 #ifdef Q_CC_MSVC
 #pragma comment(lib, "ws2_32.lib")
 #endif
@@ -73,6 +74,8 @@ void SSHTerminal::connect() {
     QTimer::singleShot(0, this, &SSHTerminal::syncPtySize);
     QTimer::singleShot(100, this, &SSHTerminal::syncPtySize);
 
+    sftpState_ = SftpState::Init;
+    scheduleIoPump();
     qDebug() << "SSH connection established to" << sessionData_.name;
 }
 
@@ -126,7 +129,8 @@ void SSHTerminal::onSocketReadyRead() {
         }
     }
     purgeClosedX11Forwards();
-    scheduleBufferedReads();
+    pumpSftp();
+    scheduleBufferedReads(true);
 
     // 重新启用通知
     if (readNotifier_ && running_) {
@@ -143,13 +147,20 @@ void SSHTerminal::scheduleIoPump() {
     });
 }
 
-void SSHTerminal::scheduleBufferedReads() {
+void SSHTerminal::scheduleBufferedReads(bool sftpPumped) {
     if (!running_ || !channel_) return;
     // libssh2_channel_write/read can consume packets for ANY channel. Those
     // packets no longer make the OS socket readable, so explicitly drain them.
     if (libssh2_poll_channel_read(channel_, 0) || libssh2_poll_channel_read(channel_, 1)
         || libssh2_channel_eof(channel_)
         || (waitingForWriteWindow_ && libssh2_channel_window_write(channel_) > 0)) {
+        scheduleIoPump();
+        return;
+    }
+    // Shell/X11 writes outside the pump can also consume SFTP startup replies
+    // and window adjustments, before an SFTP channel is available to poll.
+    if (sftpState_ != SftpState::Idle && sftpState_ != SftpState::Disabled
+        && (!sftpPumped || (sftp_ && libssh2_poll_channel_read(libssh2_sftp_get_channel(sftp_), 0)))) {
         scheduleIoPump();
         return;
     }
@@ -168,6 +179,134 @@ void SSHTerminal::watchSessionWrite() {
     if (writeNotifier_ && session_
         && (libssh2_session_block_directions(session_) & LIBSSH2_SESSION_BLOCK_OUTBOUND)) {
         writeNotifier_->setEnabled(true);
+    }
+}
+
+void SSHTerminal::listDirectory(quint64 requestId, const QByteArray &path) {
+    if (sftpHome_.isEmpty()) return;
+    directoryRequests_.enqueue({requestId, path});
+    if (sftpState_ == SftpState::Idle) sftpState_ = SftpState::Open;
+    scheduleIoPump();
+}
+
+int SSHTerminal::sftpError(int rc) const {
+    if (rc == LIBSSH2_ERROR_SFTP_PROTOCOL) {
+        const auto status = libssh2_sftp_last_error(sftp_);
+        if (status != LIBSSH2_FX_OK) return static_cast<int>(status);
+    }
+    return rc;
+}
+
+void SSHTerminal::finishDirectory(int error) {
+    const auto request = directoryRequests_.dequeue();
+    const auto entries = std::exchange(entries_, {});
+    directoryError_ = 0;
+    sftpState_ = directoryRequests_.isEmpty() ? SftpState::Idle : SftpState::Open;
+    if (!directoryRequests_.isEmpty()) scheduleIoPump();
+    emit directoryListed(request.id, entries, error);
+}
+
+void SSHTerminal::pumpSftp() {
+    // libssh2 shares SFTP operation state across handles. Finish each request
+    // (including an EAGAIN close) before opening the next directory.
+    char buffer[4096];
+    for (int step = 0; step < 64; ++step) {
+        int rc = 0;
+        switch (sftpState_) {
+        case SftpState::Disabled:
+        case SftpState::Idle:
+            return;
+        case SftpState::Init:
+            sftp_ = libssh2_sftp_init(session_);
+            if (sftp_) {
+                sftpState_ = SftpState::ResolveHome;
+                continue;
+            }
+            rc = libssh2_session_last_errno(session_);
+            break;
+        case SftpState::ResolveHome:
+            rc = libssh2_sftp_realpath(sftp_, ".", buffer, sizeof(buffer));
+            if (rc > 0) {
+                sftpHome_ = QByteArray(buffer, rc);
+                sftpState_ = SftpState::Idle;
+                emit sftpHomeChanged();
+                return;
+            }
+            break;
+        case SftpState::Open: {
+            const auto &path = directoryRequests_.head().path;
+            directory_ = libssh2_sftp_open_ex(sftp_, path.constData(), path.size(), 0, 0, LIBSSH2_SFTP_OPENDIR);
+            if (directory_) {
+                sftpState_ = SftpState::Read;
+                continue;
+            }
+            rc = libssh2_session_last_errno(session_);
+            break;
+        }
+        case SftpState::Read: {
+            LIBSSH2_SFTP_ATTRIBUTES attrs{};
+            rc = libssh2_sftp_readdir(directory_, buffer, sizeof(buffer), &attrs);
+            if (rc > 0) {
+                QByteArray name(buffer, rc);
+                if (name != "." && name != ".." && !name.contains('/') && !name.contains('\0')) {
+                    entries_.append({name, (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS)
+                                           && LIBSSH2_SFTP_S_ISDIR(attrs.permissions)});
+                }
+                continue;
+            }
+            if (rc != LIBSSH2_ERROR_EAGAIN) {
+                directoryError_ = sftpError(rc);
+                sftpState_ = SftpState::Close;
+                continue;
+            }
+            break;
+        }
+        case SftpState::Close:
+            rc = libssh2_sftp_closedir(directory_);
+            if (rc != LIBSSH2_ERROR_EAGAIN) {
+                directory_ = nullptr;
+                finishDirectory(directoryError_ ? directoryError_ : sftpError(rc));
+                return;
+            }
+            break;
+        }
+        if (rc == LIBSSH2_ERROR_EAGAIN) {
+            watchSessionWrite();
+        } else if (sftpState_ == SftpState::Open) {
+            finishDirectory(sftpError(rc));
+        } else {
+            qWarning() << "Cannot initialize SFTP browsing:" << rc;
+            sftpState_ = SftpState::Disabled;
+        }
+        return;
+    }
+    scheduleIoPump();
+}
+
+void SSHTerminal::closeSftp() {
+    sftpState_ = SftpState::Disabled;
+    directoryRequests_.clear();
+    entries_.clear();
+    directoryError_ = 0;
+    if (!sftpHome_.isEmpty()) {
+        sftpHome_.clear();
+        emit sftpHomeChanged();
+    }
+    if (directory_) {
+        if (libssh2_sftp_closedir(directory_) == LIBSSH2_ERROR_EAGAIN) {
+            // The whole SSH connection is being discarded. Abort pending I/O
+            // so libssh2 can release the handle without waiting on the peer.
+            SshSocket::shutdown(sock_);
+            libssh2_sftp_closedir(directory_);
+        }
+        directory_ = nullptr;
+    }
+    if (sftp_) {
+        if (libssh2_sftp_shutdown(sftp_) == LIBSSH2_ERROR_EAGAIN) {
+            SshSocket::shutdown(sock_);
+            libssh2_sftp_shutdown(sftp_);
+        }
+        sftp_ = nullptr;
     }
 }
 
@@ -193,9 +332,9 @@ void SSHTerminal::readAvailableData() {
             break;
         } else if (bytesRead < 0) {
             if (!libssh2_channel_eof(channel_)) {
-                QMessageBox::critical(this, tr("SSH Error"), tr("Read error"));
                 emit onSessionError(this);
                 disconnect();
+                QMessageBox::critical(this, tr("SSH Error"), tr("Read error"));
                 return;
             }
             break;
@@ -224,9 +363,9 @@ void SSHTerminal::readAvailableData() {
     // 检查连接是否关闭
     if (channel_ && libssh2_channel_eof(channel_)
         && !libssh2_poll_channel_read(channel_, 0) && !libssh2_poll_channel_read(channel_, 1)) {
-        QMessageBox::information(this, tr("SSH"), tr("Connection closed by remote host"));
         emit onSessionError(this);
         disconnect();
+        QMessageBox::information(this, tr("SSH"), tr("Connection closed by remote host"));
     }
 }
 
@@ -1004,6 +1143,7 @@ void SSHTerminal::purgeClosedX11Forwards()
 
 void SSHTerminal::cleanup() {
     running_ = false;
+    closeSftp();
     pendingWrite_.clear();
     activeWrite_.clear();
     waitingForWriteWindow_ = false;
@@ -1032,7 +1172,10 @@ void SSHTerminal::cleanup() {
 
     if (session_) {
         libssh2_session_disconnect(session_, "Normal shutdown");
-        libssh2_session_free(session_);
+        if (libssh2_session_free(session_) == LIBSSH2_ERROR_EAGAIN) {
+            SshSocket::shutdown(sock_);
+            libssh2_session_free(session_);
+        }
         session_ = nullptr;
     }
 
