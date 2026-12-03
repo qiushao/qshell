@@ -6,6 +6,7 @@
 #include "ui/terminal/SSHTerminal.h"
 
 #include <QApplication>
+#include <QAction>
 #include <QDeadlineTimer>
 #include <QLayout>
 #include <QMessageBox>
@@ -92,11 +93,20 @@ void checkTree() {
     require(child(a, "B")->childCount() == 0, "reply reached a replacement node");
     require(child(a, "B")->icon(0).pixmap(16, 16).toImage() == fileImage, "replacement file retained folder icon");
 
-    auto *up = files.findChild<QPushButton *>();
-    up->click();
-    require(paths.last() == "/" && !up->isEnabled(), "incorrect parent or root button state");
+    require(!files.findChild<QPushButton *>(), "parent button still present");
+    reopen(a);
+    files.directoryListed(id, {{".config", true}, {".profile", false}}, 0);
+    auto *action = tree->actions().value(0);
+    require(tree->contextMenuPolicy() == Qt::ActionsContextMenu && action && action->isCheckable(),
+            "missing hidden files context action");
+    require(child(a, ".config")->isHidden() && child(a, ".profile")->isHidden(), "dot entries visible by default");
+    action->trigger();
+    require(!child(a, ".config")->isHidden() && !child(a, ".profile")->isHidden(), "dot entries still hidden");
+    action->trigger();
+    require(child(a, ".profile")->isHidden(), "dot file still visible");
+    files.setRootPath("/");
     files.directoryListed(old, {{"late", false}}, 0);
-    require(tree->topLevelItem(0)->childCount() == 0, "parent navigation accepted an old reply");
+    require(tree->topLevelItem(0)->childCount() == 0, "root change accepted an old reply");
 }
 
 QPushButton *button(QWidget *widget, const QString &caption) {

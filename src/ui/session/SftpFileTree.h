@@ -5,7 +5,7 @@
 #include <QPersistentModelIndex>
 #include <QWidget>
 
-class QPushButton;
+class QAction;
 class QTreeWidget;
 class QTreeWidgetItem;
 struct SftpEntry;
@@ -28,7 +28,7 @@ private:
     void requestDirectory(QTreeWidgetItem *item);
     static QString errorText(int error);
 
-    QPushButton *upButton_;
+    QAction *showHiddenAction_;
     QTreeWidget *tree_;
     QByteArray rootPath_;
     quint64 nextRequest_ = 0;

@@ -1,7 +1,7 @@
 #include "SftpFileTree.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QEvent>
-#include <QPushButton>
+#include <QAction>
 #include <QStyle>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
@@ -10,24 +10,24 @@
 namespace {
 enum ItemRole { PathRole = Qt::UserRole, RequestRole, ErrorRole };
 
-QByteArray parentPath(const QByteArray &path) {
-    const auto slash = path.lastIndexOf('/');
-    return slash > 0 ? path.left(slash) : QByteArray("/");
-}
 }
 
 SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    upButton_ = new QPushButton(tr("Parent directory"), this);
-    upButton_->setEnabled(false);
-    layout->addWidget(upButton_);
     tree_ = new QTreeWidget(this);
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     layout->addWidget(tree_);
 
-    connect(upButton_, &QPushButton::clicked, this, [this] { setRootPath(parentPath(rootPath_)); });
+    tree_->setContextMenuPolicy(Qt::ActionsContextMenu);
+    showHiddenAction_ = tree_->addAction(tr("Show hidden files"));
+    showHiddenAction_->setCheckable(true);
+    connect(showHiddenAction_, &QAction::toggled, this, [this](bool show) {
+        for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+            if ((*it)->parent() && (*it)->text(0).startsWith('.')) (*it)->setHidden(!show);
+        }
+    });
     connect(tree_, &QTreeWidget::itemExpanded, this, &SftpFileTree::requestDirectory);
 }
 
@@ -35,7 +35,6 @@ void SftpFileTree::setRootPath(const QByteArray &path) {
     pending_.clear();
     tree_->clear();
     rootPath_ = path;
-    upButton_->setEnabled(!path.isEmpty() && path != "/");
     if (path.isEmpty()) return;
 
     auto *root = new QTreeWidgetItem(tree_, {QString::fromUtf8(path)});
@@ -99,12 +98,17 @@ void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &en
     }
     qDeleteAll(existing);
     parent->addChildren(added);
+    if (!showHiddenAction_->isChecked()) {
+        for (auto *child : added) {
+            if (child->text(0).startsWith('.')) child->setHidden(true);
+        }
+    }
 }
 
 void SftpFileTree::changeEvent(QEvent *event) {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange) {
-        upButton_->setText(tr("Parent directory"));
+        showHiddenAction_->setText(tr("Show hidden files"));
         for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
             const auto error = (*it)->data(0, ErrorRole);
             if (error.isValid()) (*it)->setText(0, errorText(error.toInt()));

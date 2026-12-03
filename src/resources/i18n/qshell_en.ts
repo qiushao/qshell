@@ -1525,8 +1525,8 @@ Remove the old entry from:
     <context>
         <name>SftpFileTree</name>
         <message>
-            <source>Parent directory</source>
-            <translation>Parent directory</translation>
+            <source>Show hidden files</source>
+            <translation>Show hidden files</translation>
         </message>
         <message>
             <source>Permission denied</source>

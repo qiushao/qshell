@@ -1525,8 +1525,8 @@ Remove the old entry from:
     <context>
         <name>SftpFileTree</name>
         <message>
-            <source>Parent directory</source>
-            <translation>返回上層</translation>
+            <source>Show hidden files</source>
+            <translation>顯示隱藏檔案</translation>
         </message>
         <message>
             <source>Permission denied</source>
