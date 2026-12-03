@@ -21,7 +21,8 @@ public:
     explicit SftpFileTree(QWidget *parent = nullptr, SSHTerminal *terminal = nullptr);
     bool hasRoot() const { return !rootPath_.isEmpty(); }
     void openDirectory(const QByteArray &path);
-    void setRootPath(const QByteArray &path);
+    void setRootPath(const QByteArray &path, bool showRoot = false);
+    void refreshRoot();
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
 signals:

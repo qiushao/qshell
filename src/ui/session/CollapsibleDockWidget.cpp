@@ -52,7 +52,9 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     setWidget(contentWidget_);
     connect(group, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *button) {
         if (!terminal_) return;
-        fileViews_[terminal_].showFiles = button == filesButton_;
+        auto &view = fileViews_[terminal_];
+        view.showFiles = button == filesButton_;
+        if (view.showFiles) view.tree->refreshRoot();
         updateFileView();
     });
 

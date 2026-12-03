@@ -83,7 +83,7 @@ SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(par
     connect(tree_, &QTreeWidget::itemExpanded, this, &SftpFileTree::requestDirectory);
 }
 
-void SftpFileTree::setRootPath(const QByteArray &path) {
+void SftpFileTree::setRootPath(const QByteArray &path, bool showRoot) {
     rootPath_ = path;
     if (rootPath_.isEmpty()) {
         delete job_;
@@ -101,11 +101,16 @@ void SftpFileTree::setRootPath(const QByteArray &path) {
     root->setData(0, PathRole, rootPath_);
     root->setToolTip(0, root->text(0));
     root->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+    tree_->setRootIndex(showRoot ? QModelIndex() : tree_->indexFromItem(root));
     root->setExpanded(true);
 }
 
+void SftpFileTree::refreshRoot() {
+    if (auto *root = tree_->topLevelItem(0)) requestDirectory(root);
+}
+
 void SftpFileTree::openAsRoot(const QByteArray &path) {
-    setRootPath(path);
+    setRootPath(path, true);
     tree_->setCurrentItem(tree_->topLevelItem(0));
 }
 
@@ -127,8 +132,13 @@ void SftpFileTree::expandForNavigation(QTreeWidgetItem *item) {
     if (item->data(0, PathRole).toByteArray() == revealPath_) {
         revealPath_.clear();
         revealParent_ = QPersistentModelIndex();
-        tree_->setCurrentItem(item);
-        tree_->scrollToItem(item);
+        if (tree_->indexFromItem(item) == tree_->rootIndex()) {
+            tree_->setCurrentItem(nullptr);
+            tree_->scrollToTop();
+        } else {
+            tree_->setCurrentItem(item);
+            tree_->scrollToItem(item);
+        }
     } else {
         revealParent_ = tree_->indexFromItem(item);
     }
@@ -363,8 +373,8 @@ void SftpFileTree::openInTerminal(const QByteArray &directory) {
 void SftpFileTree::showMenu(const QPoint &position) {
     auto *item = tree_->itemAt(position);
     if (!item) item = tree_->topLevelItem(0);
-    if (item) tree_->setCurrentItem(item);
     const QPersistentModelIndex index(tree_->indexFromItem(item));
+    tree_->setCurrentItem(index == tree_->rootIndex() ? nullptr : item);
     const bool valid = terminal_ && index.data(PathRole).isValid();
     const bool entry = valid && index.parent().isValid();
     const auto dir = item && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator ? index : QPersistentModelIndex(index.parent());

@@ -106,8 +106,12 @@ void checkTree() {
     });
     files.setRootPath("/login");
     auto *root = tree->topLevelItem(0);
-    files.directoryListed(id, {{"A", true}, {"C", true}}, 0);
+    files.directoryListed(id, {{"A", true}, {"C", true}, {".profile", false}}, 0);
     auto *a = child(root, "A");
+    files.show();
+    QApplication::processEvents();
+    require(tree->rootIndex() == tree->indexFromItem(root) && tree->itemAt(QPoint(2, 2)) == a &&
+            child(root, ".profile")->isHidden(), "login directory contents are not the visible top level");
     a->setExpanded(true);
     files.directoryListed(id, {{"B", true}, {"old", false}, {"removed", false}}, 0);
     const auto folderImage = files.style()->standardIcon(QStyle::SP_DirIcon).pixmap(16, 16).toImage();
@@ -156,7 +160,8 @@ void checkTree() {
             "missing hidden files context action");
     require(child(a, ".config")->isHidden() && child(a, ".profile")->isHidden(), "dot entries visible by default");
     action->trigger();
-    require(!child(a, ".config")->isHidden() && !child(a, ".profile")->isHidden(), "dot entries still hidden");
+    require(!child(a, ".config")->isHidden() && !child(a, ".profile")->isHidden() &&
+            !child(root, ".profile")->isHidden(), "dot entries still hidden");
     action->trigger();
     require(child(a, ".profile")->isHidden(), "dot file still visible");
     files.setRootPath("/");
@@ -164,7 +169,7 @@ void checkTree() {
     require(tree->topLevelItem(0)->childCount() == 0, "root change accepted an old reply");
     files.setRootPath("/home/user");
     files.openDirectory("/opt/project");
-    require(tree->currentItem()->text(0) == "/opt/project" && paths.last() == "/opt/project",
+    require(!tree->rootIndex().isValid() && tree->currentItem()->text(0) == "/opt/project" && paths.last() == "/opt/project",
             "directory outside login home was not opened");
     files.openDirectory("/opt/project/private/work");
     files.directoryListed(id, {}, LIBSSH2_FX_PERMISSION_DENIED);
@@ -511,8 +516,10 @@ void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directo
 
 void checkFileMenu(QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh, const QString &fixture) {
     auto run = [&](QTreeWidgetItem *item, const QString &name) {
-        tree->scrollToItem(item);
-        tree->customContextMenuRequested(tree->visualItemRect(item).center());
+        if (item) tree->scrollToItem(item);
+        const auto position = item ? tree->visualItemRect(item).center() : tree->viewport()->rect().bottomLeft();
+        require(tree->itemAt(position) == item, "incorrect context menu target");
+        tree->customContextMenuRequested(position);
         auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         require(menu, "file context menu did not open");
         QAction *chosen = nullptr;
@@ -541,6 +548,13 @@ void checkFileMenu(QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh,
 
     const QString folder = "menu's files";
     const QString remote = fixture + "/one/A/" + folder;
+    run(nullptr, "Create file");
+    nameDialog("home-entry");
+    auto *home = tree->itemFromIndex(tree->rootIndex());
+    waitFor([&] { return child(home, "home-entry"); }, "blank-area action did not create a file in the login directory");
+    run(child(home, "home-entry"), "Rename");
+    nameDialog("home-renamed");
+    waitFor([&] { return child(home, "home-renamed"); }, "top-level entry could not be renamed");
     run(parent, "Create directory");
     nameDialog(folder);
     waitFor([&] { return child(parent, folder); }, "created directory not listed");
@@ -762,7 +776,7 @@ void checkLive(const QStringList &args) {
     QFile lateEntry(fixture + "/two/late-entry");
     require(lateEntry.open(QIODevice::WriteOnly), "cannot add file to second server");
     lateEntry.close();
-    reopen(secondRoot);
+    files->click();
     require(window.switchToTabIndex(0), "tab switch failed");
     root = tree->topLevelItem(0);
     waitFor([&] { return child(root, "bulk"); }, "first server missing after switching");
