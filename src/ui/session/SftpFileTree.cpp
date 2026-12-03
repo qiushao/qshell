@@ -21,7 +21,8 @@ SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
     layout->addWidget(tree_);
 
     tree_->setContextMenuPolicy(Qt::ActionsContextMenu);
-    showHiddenAction_ = tree_->addAction(tr("Show hidden files"));
+    showHiddenAction_ = new QAction(tr("Show hidden files"), tree_);
+    tree_->addAction(showHiddenAction_);
     showHiddenAction_->setCheckable(true);
     connect(showHiddenAction_, &QAction::toggled, this, [this](bool show) {
         for (QTreeWidgetItemIterator it(tree_); *it; ++it) {

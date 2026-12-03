@@ -27,6 +27,7 @@ jobs:
           version: '6.2.4'
           modules: 'qtserialport'
           aqtversion: '==3.1.20'
+          cache: true
 
       - name: Install prerequisites
         run: |
