@@ -5,7 +5,7 @@
 #include <QPointer>
 
 class QLabel;
-class QPlainTextEdit;
+class PlainTextEditor;
 class QPushButton;
 class SSHTerminal;
 
@@ -27,7 +27,7 @@ private:
     QPointer<SSHTerminal> terminal_;
     QByteArray path_;
     quint64 request_;
-    QPlainTextEdit *editor_;
+    PlainTextEditor *editor_;
     QPushButton *save_;
     QLabel *status_;
     QByteArray encoding_;

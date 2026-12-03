@@ -3,7 +3,6 @@
 #include "PlainTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QApplication>
-#include <QFileInfo>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -21,15 +20,9 @@
 namespace {
 class CodeHighlighter : public QSyntaxHighlighter {
 public:
-    CodeHighlighter(QTextDocument *document, const QString &path, const QString &firstLine)
-        : QSyntaxHighlighter(document) {
-        const auto suffix = QFileInfo(path).suffix().toLower();
-        static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
-        static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
-        const bool shell = shellName.match(suffix).hasMatch() || shellHeader.match(firstLine).hasMatch();
-        static const QRegularExpression cSuffix(R"(^(?:c|h|cc|hh|cpp|hpp|cxx|hxx|java|js|mjs|cjs)$)");
-        if (!shell && !cSuffix.match(suffix).hasMatch()) return;
-
+    CodeHighlighter(QTextDocument *document, EditorLanguage language) : QSyntaxHighlighter(document) {
+        if (language == EditorLanguage::PlainText) return;
+        const bool shell = language == EditorLanguage::Shell;
         const QString words = shell
                                       ? QStringLiteral("if|then|else|elif|fi|for|while|until|do|done|case|in|esac|function|return|"
                                                        "break|continue|export|local|readonly|source|echo|printf|set|unset|exit")
@@ -182,7 +175,8 @@ bool SftpTextEditor::loadText(const QByteArray &data) {
         if (ending != newline_) block.setUserData(new LineEnding(ending));
         block = block.next();
     }
-    new CodeHighlighter(editor_->document(), QString::fromUtf8(path_), editor_->document()->begin().text());
+    const auto language = editor_->detectLanguage(QString::fromUtf8(path_));
+    new CodeHighlighter(editor_->document(), language);
     editor_->setFocus();
     return true;
 }

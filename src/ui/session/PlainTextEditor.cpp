@@ -1,13 +1,25 @@
 #include "PlainTextEditor.h"
+#include "EditorFunctionDialog.h"
 #include <QContextMenuEvent>
+#include <QFileInfo>
 #include <QFontInfo>
 #include <QMenu>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QScopedPointer>
+#include <QShortcut>
 #include <QTextBlock>
 #include <QWheelEvent>
 
 PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), lineNumberArea_(new QWidget(this)) {
+    new QShortcut(Qt::ALT | Qt::Key_Up, this, [this] { moveLines(true); }, Qt::WidgetShortcut);
+    new QShortcut(Qt::ALT | Qt::Key_Down, this, [this] { moveLines(false); }, Qt::WidgetShortcut);
+    new QShortcut(Qt::CTRL | Qt::Key_Slash, this, [this] { toggleLineComment(); }, Qt::WidgetShortcut);
+    new QShortcut(Qt::CTRL | Qt::Key_O, this, [this] {
+        auto *dialog = new EditorFunctionDialog(this, language_);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->open();
+    }, Qt::WidgetShortcut);
     lineNumberArea_->setObjectName("lineNumberArea");
     lineNumberArea_->installEventFilter(this);
     connect(this, &QPlainTextEdit::blockCountChanged, this, [this] { updateLineNumberArea(); });
@@ -20,6 +32,102 @@ PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), line
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &PlainTextEditor::highlightCurrentLine);
     updateLineNumberArea();
     highlightCurrentLine();
+}
+
+EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
+    const auto extension = QFileInfo(path).suffix();
+    const auto suffix = extension.toLower();
+    static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
+    static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
+    static const QRegularExpression cppSuffix(R"(^(?:h|cc|hh|cpp|hpp|cxx|hxx)$)");
+    if (shellName.match(suffix).hasMatch() || shellHeader.match(document()->begin().text()).hasMatch())
+        language_ = EditorLanguage::Shell;
+    else if (extension == u"C" || cppSuffix.match(suffix).hasMatch())
+        language_ = EditorLanguage::Cpp;
+    else if (suffix == u"c")
+        language_ = EditorLanguage::C;
+    else if (suffix == u"java")
+        language_ = EditorLanguage::Java;
+    else if (suffix == u"js" || suffix == u"mjs" || suffix == u"cjs")
+        language_ = EditorLanguage::JavaScript;
+    else
+        language_ = EditorLanguage::PlainText;
+    return language_;
+}
+
+namespace {
+QTextBlock lastSelectedBlock(const QTextCursor &cursor) {
+    // A selection ending at the start of the next line excludes that line.
+    return cursor.document()->findBlock(cursor.selectionEnd() - (cursor.hasSelection() ? 1 : 0));
+}
+}
+
+void PlainTextEditor::moveLines(bool up) {
+    if (isReadOnly()) return;
+    const auto selection = textCursor();
+    const int anchor = selection.anchor();
+    const int position = selection.position();
+    const auto first = document()->findBlock(selection.selectionStart());
+    const auto last = lastSelectedBlock(selection);
+    const auto neighbor = up ? first.previous() : last.next();
+    if (!neighbor.isValid()) return;
+
+    const int offset = up ? -neighbor.length() : neighbor.length();
+    const auto neighborText = neighbor.text();
+    // Replace only block contents so mixed line endings stay attached to their separators.
+    QTextCursor edit(neighbor);
+    edit.beginEditBlock();
+    const auto end = up ? last : first;
+    for (auto block = neighbor;;) {
+        const auto next = up ? block.next() : block.previous();
+        edit.setPosition(block.position());
+        edit.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        edit.insertText(block == end ? neighborText : next.text());
+        if (block == end) break;
+        block = next;
+    }
+    edit.endEditBlock();
+
+    const int eof = document()->characterCount() - 1;
+    edit.setPosition(qMin(anchor + offset, eof));
+    edit.setPosition(qMin(position + offset, eof), QTextCursor::KeepAnchor);
+    setTextCursor(edit);
+}
+
+void PlainTextEditor::toggleLineComment() {
+    if (isReadOnly() || language_ == EditorLanguage::PlainText) return;
+    const auto marker = language_ == EditorLanguage::Shell ? QStringLiteral("#") : QStringLiteral("//");
+    auto selection = textCursor();
+    const auto first = document()->findBlock(selection.selectionStart());
+    const auto last = lastSelectedBlock(selection);
+    QList<int> starts;
+    bool uncomment = true;
+    for (auto block = first; block.isValid(); block = block.next()) {
+        const auto line = block.text();
+        int indent = 0;
+        while (indent < line.size() && line[indent].isSpace()) ++indent;
+        const bool shebang = language_ == EditorLanguage::Shell && block.blockNumber() == 0 && line.startsWith(u"#!");
+        if (!shebang && (indent < line.size() || first == last)) {
+            starts.append(block.position() + indent);
+            if (!QStringView(line).sliced(indent).startsWith(marker)) uncomment = false;
+        }
+        if (block == last) break;
+    }
+    QTextCursor edit = selection;
+    edit.beginEditBlock();
+    for (auto it = starts.crbegin(); it != starts.crend(); ++it) {
+        edit.setPosition(*it);
+        if (uncomment) {
+            int end = *it + static_cast<int>(marker.size());
+            if (document()->characterAt(end) == u' ') ++end;
+            edit.setPosition(end, QTextCursor::KeepAnchor);
+            edit.removeSelectedText();
+        } else {
+            edit.insertText(marker + u' ');
+        }
+    }
+    edit.endEditBlock();
+    setTextCursor(selection);
 }
 
 void PlainTextEditor::resizeEvent(QResizeEvent *event) {

@@ -6,6 +6,7 @@
 #include "ui/session/PlainTextEditor.h"
 #include "ui/session/SftpTextEditor.h"
 #include "ui/session/EditorFindDialog.h"
+#include "ui/session/EditorFunctionDialog.h"
 #include "ui/terminal/SSHTerminal.h"
 
 #include <QApplication>
@@ -14,6 +15,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QListView>
+#include <QListWidget>
 #include <QScrollBar>
 #include <QDeadlineTimer>
 #include <QKeyEvent>
@@ -168,6 +170,128 @@ void pressKey(QWidget *target, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt
     QApplication::sendEvent(target, &release);
 }
 
+void checkFunctionParsing() {
+    auto check = [](EditorLanguage language, const QString &source, const QStringList &expected) {
+        const auto functions = editorFunctionOutline(language, source);
+        QStringList names;
+        for (const auto &function : functions) {
+            names.append(function.name);
+            require(source.mid(function.position, function.name.size()) == function.name,
+                    "tree-sitter position does not point to the function name in Qt text");
+        }
+        if (names != expected) qFatal("Expected functions [%s], found [%s]",
+                                      qPrintable(expected.join(", ")), qPrintable(names.join(", ")));
+    };
+    check(EditorLanguage::C, "void (*callback)(int);\nint (*factory(void))(int);\nint run(int x) { return x; }",
+          {"factory", "run"});
+    check(EditorLanguage::Cpp,
+          "struct Reader { Reader() : count{0} {} int operator()(int) const; int count; };\n"
+          "auto Reader::operator()(int x) const -> int { return x; }",
+          {"Reader", "operator()", "Reader::operator()"});
+    check(EditorLanguage::Java, "record Entry(int id) { Entry { validate(id); } }", {"Entry"});
+    check(EditorLanguage::JavaScript, QStringLiteral("const msg = '🌙中'; const 处理 = ({x}) => x;\n"
+                                                     "const api = { *items() { yield 处理(); } };"),
+          {QStringLiteral("处理"), "items"});
+    check(EditorLanguage::Shell, "cat <<'END'\nphantom() { :; }\nEND\nactual() { :; }", {"actual"});
+    check(EditorLanguage::PlainText, "int fake() {}", {});
+}
+
+void checkEditorShortcuts() {
+    PlainTextEditor editor(nullptr);
+    editor.show();
+    editor.activateWindow();
+    editor.setFocus();
+    waitFor([&] { return editor.hasFocus(); }, "editor did not gain focus");
+    auto select = [&](int anchor, int pos) {
+        QTextCursor cursor(editor.document());
+        cursor.setPosition(anchor);
+        cursor.setPosition(pos, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+    };
+
+    const QString original = "first\n  beta\n\tgamma\nlast";
+    editor.setPlainText(original);
+    editor.detectLanguage("test.cpp");
+    select(20, 6); // Backwards selection ending at the start of "last".
+    pressKey(&editor, Qt::Key_Up, Qt::AltModifier);
+    require(editor.toPlainText() == "  beta\n\tgamma\nfirst\nlast" && editor.textCursor().position() == 0 &&
+            editor.textCursor().anchor() == 14, "Alt+Up did not move the selected lines and cursor together");
+    pressKey(&editor, Qt::Key_Up, Qt::AltModifier);
+    editor.undo();
+    require(editor.toPlainText() == original && !editor.document()->isModified(), "moving lines was not one undo step");
+    select(8, 8);
+    pressKey(&editor, Qt::Key_Down, Qt::AltModifier);
+    require(editor.toPlainText() == "first\n\tgamma\n  beta\nlast" && editor.textCursor().positionInBlock() == 2,
+            "Alt+Down did not preserve the cursor column");
+    editor.undo();
+    select(20, 6);
+    pressKey(&editor, Qt::Key_Slash, Qt::ControlModifier);
+    require(editor.toPlainText() == "first\n  // beta\n\t// gamma\nlast", "Ctrl+/ changed indentation or selection bounds");
+    pressKey(&editor, Qt::Key_Slash, Qt::ControlModifier);
+    require(editor.toPlainText() == original, "Ctrl+/ did not uncomment the same selection");
+    editor.setReadOnly(true);
+    pressKey(&editor, Qt::Key_Slash, Qt::ControlModifier);
+    pressKey(&editor, Qt::Key_Down, Qt::AltModifier);
+    require(editor.toPlainText() == original, "shortcuts modified a read-only file");
+
+    editor.setReadOnly(false);
+    editor.setPlainText("#!/bin/sh\n\n  prepare() { :; }\nfunction publish { :; }");
+    editor.detectLanguage("startup");
+    editor.selectAll();
+    pressKey(&editor, Qt::Key_Slash, Qt::ControlModifier);
+    require(editor.toPlainText() == "#!/bin/sh\n\n  # prepare() { :; }\n# function publish { :; }",
+            "shell comment shortcut lost the shebang or blank line");
+    editor.undo();
+    require(!editor.document()->isModified(), "commenting several lines was not one undo step");
+
+    auto outline = [&] {
+        pressKey(&editor, Qt::Key_O, Qt::ControlModifier);
+        auto *dialog = editor.findChild<EditorFunctionDialog *>();
+        require(dialog && dialog->isVisible(), "Ctrl+O did not open the outline");
+        waitFor([&] { return dialog->findChild<QListWidget *>()->count() > 0; }, "outline found no functions");
+        return dialog;
+    };
+    select(0, 0);
+    auto *dialog = outline();
+    require(dialog->findChild<QListWidget *>()->count() == 2, "shell functions missing");
+    pressKey(dialog->findChild<QLineEdit *>(), Qt::Key_Escape);
+    require(editor.textCursor().blockNumber() == 0, "cancelling the outline moved the cursor");
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    editor.setPlainText("/* ignored\nvoid fake() {} */\n"
+                        "const char *s = \"void fake2() {}\";\nint Thing::readFile(\n int n) const\n"
+                        "{ if (ready()) {} return n; }\nvoid resetFlags() {}\nvoid resetFlags(int) {}\n");
+    editor.detectLanguage("test.cpp");
+    editor.setReadOnly(true);
+    editor.setFocus();
+    waitFor([&] { return editor.hasFocus(); }, "outline did not return focus to the editor");
+    dialog = outline();
+    auto *list = dialog->findChild<QListWidget *>();
+    auto *search = dialog->findChild<QLineEdit *>();
+    require(list->count() == 3, "C++ outline included a comment, string or control statement, or missed a definition");
+    search->setText("missing");
+    require(!list->currentItem() && list->isHidden(), "empty fuzzy results still selectable");
+    search->setText("RsF");
+    require(list->item(0)->isHidden() && list->currentRow() == 1, "case-insensitive subsequence filtering failed");
+    pressKey(search, Qt::Key_Down);
+    pressKey(search, Qt::Key_Return);
+    require(!dialog->isVisible() && editor.textCursor().blockNumber() == 7 && !editor.document()->isModified(),
+            "keyboard selection did not jump to the chosen overload in a read-only file");
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    for (const auto &path : {"example.js", "App.java"}) {
+        const bool java = QString(path).endsWith(".java");
+        editor.setPlainText(java ? "class App { void readFile() throws IOException {} }"
+                                 : "const readFile = async (path) => path; function run() {}");
+        editor.detectLanguage(path);
+        waitFor([&] { return editor.hasFocus(); }, "focus lost after jumping to a function");
+        dialog = outline();
+        list = dialog->findChild<QListWidget *>();
+        require(list->count() == (java ? 1 : 2) && list->item(0)->text().startsWith("readFile"),
+                "Java method or JavaScript function missing from the outline");
+        dialog->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+}
+
 SftpTextEditor *openEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *item) {
     tree->itemDoubleClicked(item, 0);
     for (auto *topLevel : QApplication::topLevelWidgets()) {
@@ -305,16 +429,35 @@ void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directo
     require(button(dialog, "Save")->isEnabled() && edit->document()->isModified(), "lossy encoding was accepted");
     edit->undo();
     edit->insertPlainText("# end");
+    edit->moveCursor(QTextCursor::Start);
+    edit->moveCursor(QTextCursor::NextBlock);
+    pressKey(edit, Qt::Key_Slash, Qt::ControlModifier);
+    pressKey(edit, Qt::Key_Up, Qt::AltModifier);
+    require(edit->document()->begin().text() == QString::fromUtf8("# echo café"), "loaded shell script ignored editor shortcuts");
+    edit->undo();
     button(dialog, "Save")->click();
     waitFor([&] { return !edit->document()->isModified(); }, "Latin-1 save failed");
     QFile script(fixture + "/one/A/startup");
-    require(script.open(QIODevice::ReadOnly) && script.readAll() == "#!/bin/sh\r\necho caf\xe9\n# end",
+    require(script.open(QIODevice::ReadOnly) && script.readAll() == "#!/bin/sh\r\n# echo caf\xe9\n# end",
             "Latin-1 bytes or mixed endings changed");
     closeEditor(dialog);
 
     dialog = openEditor(window, tree, child(directory, "App.java"));
     edit = dialog->findChild<QPlainTextEdit *>();
     waitFor([&] { return !edit->document()->begin().layout()->formats().isEmpty(); }, "Java highlighting missing");
+    edit->selectAll();
+    edit->insertPlainText(QStringLiteral("class App { /* 🌙 */ void skip() {} void readFile() {} }"));
+    pressKey(edit, Qt::Key_O, Qt::ControlModifier);
+    auto *outline = dialog->findChild<EditorFunctionDialog *>();
+    require(outline && outline->isVisible(), "remote editor did not open the function list");
+    auto *filter = outline->findChild<QLineEdit *>();
+    filter->setText("rF");
+    auto *list = outline->findChild<QListWidget *>();
+    waitFor([&] { return list->currentItem() && list->currentItem()->text().startsWith("readFile"); },
+            "filter typed while parsing was lost");
+    pressKey(filter, Qt::Key_Return);
+    require(edit->textCursor().position() == edit->toPlainText().indexOf("readFile") && edit->document()->isModified(),
+            "outline did not jump to the unsaved remote method");
     edit->selectAll();
     edit->textCursor().removeSelectedText();
     button(dialog, "Save")->click();
@@ -492,5 +635,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setApplicationName("sftp-sidebar");
     checkTree();
     checkWheelZoom();
+    checkFunctionParsing();
+    checkEditorShortcuts();
     if (argc > 1) checkLive(QCoreApplication::arguments());
 }

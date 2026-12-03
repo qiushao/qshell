@@ -55,6 +55,8 @@ set(SRC_FILES main.cpp
         ui/session/SftpFileTree.cpp
         ui/session/PlainTextEditor.cpp
         ui/session/EditorFindDialog.cpp
+        ui/session/EditorFunctionDialog.cpp
+        ui/session/EditorFunctionOutline.cpp
         ui/session/SftpTextEditor.cpp
         ui/session/SessionTabWidget.cpp
         ui/session/SessionTreeWidget.cpp
@@ -118,6 +120,8 @@ endif ()
 target_link_libraries(qshell
         libssh2_static
         qshell_i18n
+        qshell_tree_sitter
+        Qt::Concurrent
         Qt::Core
         Qt::Gui
         Qt::Widgets

@@ -27,4 +27,13 @@
     <file>images/session.png</file>
     <file>images/fullscreen.png</file>
   </qresource>
+  <qresource prefix="/licenses/tree-sitter">
+    <file alias="runtime/LICENSE">../../third_party/tree-sitter/runtime/LICENSE</file>
+    <file alias="runtime/lib/src/unicode/LICENSE">../../third_party/tree-sitter/runtime/lib/src/unicode/LICENSE</file>
+    <file alias="c/LICENSE">../../third_party/tree-sitter/c/LICENSE</file>
+    <file alias="cpp/LICENSE">../../third_party/tree-sitter/cpp/LICENSE</file>
+    <file alias="bash/LICENSE">../../third_party/tree-sitter/bash/LICENSE</file>
+    <file alias="java/LICENSE">../../third_party/tree-sitter/java/LICENSE</file>
+    <file alias="javascript/LICENSE">../../third_party/tree-sitter/javascript/LICENSE</file>
+  </qresource>
 </RCC>

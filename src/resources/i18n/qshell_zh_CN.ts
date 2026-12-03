@@ -1604,6 +1604,29 @@ Remove the old entry from:
         </message>
     </context>
     <context>
+        <name>EditorFunctionDialog</name>
+        <message>
+            <source>Finding functions…</source>
+            <translation>正在查找函数…</translation>
+        </message>
+        <message>
+            <source>Functions</source>
+            <translation>函数列表</translation>
+        </message>
+        <message>
+            <source>Search functions</source>
+            <translation>搜索函数</translation>
+        </message>
+        <message>
+            <source>No matching functions</source>
+            <translation>没有匹配的函数</translation>
+        </message>
+        <message>
+            <source>No functions found</source>
+            <translation>未找到函数</translation>
+        </message>
+    </context>
+    <context>
         <name>EditorFindDialog</name>
         <message>
             <source>Find text</source>

@@ -22,6 +22,7 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build vendored dependencies as static libr
 
 find_package(Qt6 COMPONENTS
         Core
+        Concurrent
         Gui
         Widgets
         Network

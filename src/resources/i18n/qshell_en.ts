@@ -1604,6 +1604,29 @@ Remove the old entry from:
         </message>
     </context>
     <context>
+        <name>EditorFunctionDialog</name>
+        <message>
+            <source>Finding functions…</source>
+            <translation>Finding functions…</translation>
+        </message>
+        <message>
+            <source>Functions</source>
+            <translation>Functions</translation>
+        </message>
+        <message>
+            <source>Search functions</source>
+            <translation>Search functions</translation>
+        </message>
+        <message>
+            <source>No matching functions</source>
+            <translation>No matching functions</translation>
+        </message>
+        <message>
+            <source>No functions found</source>
+            <translation>No functions found</translation>
+        </message>
+    </context>
+    <context>
         <name>EditorFindDialog</name>
         <message>
             <source>Find text</source>

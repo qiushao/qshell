@@ -1,12 +1,14 @@
 #ifndef QSHELL_PLAINTEXTEDITOR_H
 #define QSHELL_PLAINTEXTEDITOR_H
 
+#include "EditorFunctionOutline.h"
 #include <QPlainTextEdit>
 
 class PlainTextEditor : public QPlainTextEdit {
     Q_OBJECT
 public:
     explicit PlainTextEditor(QWidget *parent);
+    EditorLanguage detectLanguage(const QString &path);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -16,9 +18,12 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void moveLines(bool up);
+    void toggleLineComment();
     void highlightCurrentLine();
     void updateLineNumberArea();
 
+    EditorLanguage language_ = EditorLanguage::PlainText;
     QWidget *lineNumberArea_;
     bool lineNumbersVisible_ = true;
 };
