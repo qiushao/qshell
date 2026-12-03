@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as servers:
     read_only.chmod(0o444)
     (base / "one/A/startup").write_bytes("#!/bin/sh\r\necho café\n".encode("latin-1"))
     (base / "one/A/App.java").write_bytes(b"public class App {}\n")
+    (base / "one/A/settings.INI").write_text('[network]\nurl = "https://host/#part;two" ; endpoint\n# disabled\nmode=auto\n')
+    (base / "one/A/settings.JSON").write_text(r'{"a\"b": "true // text", "values": [-1.25e+3, true, false, null]}')
     (base / "one/A/large.txt").write_bytes((b"abcdefgh" * 32 + b"\n") * 2048)
     with (base / "one/A/too-large").open("wb") as file:
         file.truncate(8 * 1024 * 1024 + 1)

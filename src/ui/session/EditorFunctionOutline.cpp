@@ -44,6 +44,8 @@ FunctionQuery functionQuery(EditorLanguage language) {
             (pair key: (_) @name value: [(arrow_function) (function_expression) (generator_function)])
             (assignment_expression left: (_) @name right: [(arrow_function) (function_expression) (generator_function)])
         )"};
+        case EditorLanguage::Ini:
+        case EditorLanguage::Json:
         case EditorLanguage::PlainText: return {};
     }
     return {};

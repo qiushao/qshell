@@ -40,7 +40,11 @@ EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
     static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
     static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
     static const QRegularExpression cppSuffix(R"(^(?:h|cc|hh|cpp|hpp|cxx|hxx)$)");
-    if (shellName.match(suffix).hasMatch() || shellHeader.match(document()->begin().text()).hasMatch())
+    if (suffix == u"ini")
+        language_ = EditorLanguage::Ini;
+    else if (suffix == u"json")
+        language_ = EditorLanguage::Json;
+    else if (shellName.match(suffix).hasMatch() || shellHeader.match(document()->begin().text()).hasMatch())
         language_ = EditorLanguage::Shell;
     else if (extension == u"C" || cppSuffix.match(suffix).hasMatch())
         language_ = EditorLanguage::Cpp;
@@ -95,7 +99,8 @@ void PlainTextEditor::moveLines(bool up) {
 }
 
 void PlainTextEditor::toggleLineComment() {
-    if (isReadOnly() || language_ == EditorLanguage::PlainText) return;
+    if (isReadOnly() || language_ == EditorLanguage::PlainText ||
+        language_ == EditorLanguage::Ini || language_ == EditorLanguage::Json) return;
     const auto marker = language_ == EditorLanguage::Shell ? QStringLiteral("#") : QStringLiteral("//");
     auto selection = textCursor();
     const auto first = document()->findBlock(selection.selectionStart());

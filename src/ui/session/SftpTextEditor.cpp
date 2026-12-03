@@ -22,6 +22,21 @@ class CodeHighlighter : public QSyntaxHighlighter {
 public:
     CodeHighlighter(QTextDocument *document, EditorLanguage language) : QSyntaxHighlighter(document) {
         if (language == EditorLanguage::PlainText) return;
+        if (language == EditorLanguage::Ini) {
+            // Comments, section headers, assignment keys and values.
+            tokens_.setPattern(QStringLiteral(
+                R"re(((?:^\h*|(?<=\h))[;#].*)|(^\h*\[[^\]]+\])|^\h*([^;#:=\s][^:=]*)[:=]|)re"
+                R"re(("(?:\\.|[^"\\]++)*"?|'(?:\\.|[^'\\]++)*'?|[^\s"']+))re"));
+            return;
+        }
+        if (language == EditorLanguage::Json) {
+            const auto stringBody = QStringLiteral(R"re("(?:\\.|[^"\\]++)*)re");
+            // Property names, string values, literals and numbers.
+            tokens_.setPattern(QStringLiteral(
+                R"re((%1")(?=\s*:)|(%1"?)|(\b(?:true|false|null)\b)|(-?\b(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\b))re")
+                                   .arg(stringBody));
+            return;
+        }
         const bool shell = language == EditorLanguage::Shell;
         const QString words = shell
                                       ? QStringLiteral("if|then|else|elif|fi|for|while|until|do|done|case|in|esac|function|return|"
@@ -61,8 +76,9 @@ protected:
             const auto match = matches.next();
             const auto comment = match.capturedView(1);
             if (comment.startsWith(u"/*") && !comment.sliced(2).endsWith(u"*/")) setCurrentBlockState(1);
-            setFormat(static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedLength()),
-                      colors[match.lastCapturedIndex() - 1]);
+            const int group = match.lastCapturedIndex();
+            setFormat(static_cast<int>(match.capturedStart(group)), static_cast<int>(match.capturedLength(group)),
+                      colors[group - 1]);
         }
     }
 

@@ -18,6 +18,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QScrollBar>
+#include <QSet>
 #include <QStackedWidget>
 #include <QDeadlineTimer>
 #include <QKeyEvent>
@@ -351,6 +352,25 @@ void checkReadOnly(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *item)
 void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directory, const QString &fixture) {
     if (!QFileInfo(fixture + "/one/A/readonly.txt").isWritable())
         checkReadOnly(window, tree, child(directory, "readonly.txt"));
+
+    auto checkHighlighting = [&](const QString &name, const QStringList &expected) {
+        auto *config = openEditor(window, tree, child(directory, name));
+        auto *document = config->findChild<QPlainTextEdit *>()->document();
+        waitFor([&] { return !document->begin().layout()->formats().isEmpty(); }, "configuration file did not highlight");
+        QStringList tokens;
+        QSet<QRgb> colors;
+        for (auto block = document->begin(); block.isValid(); block = block.next()) {
+            for (const auto &range : block.layout()->formats()) {
+                tokens.append(block.text().mid(range.start, range.length).trimmed());
+                colors.insert(range.format.foreground().color().rgb());
+            }
+        }
+        require(tokens == expected && colors.size() == 4 && !document->isModified(),
+                qPrintable(name + " has incorrect highlighting: " + tokens.join(" | ")));
+        closeEditor(config);
+    };
+    checkHighlighting("settings.INI", {"[network]", "url", "\"https://host/#part;two\"", "; endpoint", "# disabled", "mode", "auto"});
+    checkHighlighting("settings.JSON", {R"("a\"b")", "\"true // text\"", "\"values\"", "-1.25e+3", "true", "false", "null"});
 
     auto *dialog = openEditor(window, tree, child(directory, "example.cpp"));
     auto *edit = dialog->findChild<QPlainTextEdit *>();
