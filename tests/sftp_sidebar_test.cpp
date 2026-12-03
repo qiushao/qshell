@@ -3,16 +3,31 @@
 #include "ui/session/CollapsibleDockWidget.h"
 #include "ui/session/SessionTreeWidget.h"
 #include "ui/session/SftpFileTree.h"
+#include "ui/session/PlainTextEditor.h"
+#include "ui/session/SftpTextEditor.h"
+#include "ui/session/EditorFindDialog.h"
 #include "ui/terminal/SSHTerminal.h"
 
 #include <QApplication>
 #include <QAction>
+#include <QClipboard>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QListView>
+#include <QScrollBar>
 #include <QDeadlineTimer>
+#include <QKeyEvent>
 #include <QLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextBlock>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStringConverter>
 #include <QStyle>
 #include <QThread>
+#include <QWheelEvent>
 
 namespace {
 void require(bool ok, const char *message) {
@@ -38,6 +53,37 @@ QTreeWidgetItem *child(QTreeWidgetItem *item, const QString &name) {
 void reopen(QTreeWidgetItem *item) {
     item->setExpanded(false);
     item->setExpanded(true);
+}
+
+void checkWheelZoom() {
+    PlainTextEditor editor(nullptr);
+    auto font = editor.font();
+    font.setPointSize(12);
+    editor.setFont(font);
+    editor.setPlainText(QStringLiteral("line\n").repeated(200));
+    editor.show();
+    QApplication::processEvents();
+    auto *gutter = editor.findChild<QWidget *>("lineNumberArea");
+    const int width = gutter->width();
+    auto wheel = [&](int delta, Qt::KeyboardModifiers modifiers) {
+        const QPoint pos = editor.viewport()->rect().center();
+        QWheelEvent event(pos, editor.viewport()->mapToGlobal(pos), {}, QPoint(0, delta),
+                          Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(editor.viewport(), &event);
+    };
+    for (bool readOnly : {false, true}) {
+        editor.setReadOnly(readOnly);
+        wheel(240, Qt::ControlModifier);
+        require(editor.font().pointSizeF() == 14 && editor.document()->defaultFont().pointSizeF() == 14 &&
+                gutter->width() > width, "Ctrl+wheel did not enlarge text and line numbers");
+        wheel(-120, Qt::ControlModifier);
+        wheel(-120, Qt::ControlModifier);
+        require(editor.font().pointSizeF() == 12 && gutter->width() == width, "Ctrl+wheel did not restore the font");
+    }
+    editor.verticalScrollBar()->setValue(0);
+    wheel(-120, Qt::NoModifier);
+    require(editor.verticalScrollBar()->value() > 0 && editor.font().pointSizeF() == 12 &&
+            !editor.document()->isModified(), "wheel zoom affected scrolling or modified the file");
 }
 
 void checkTree() {
@@ -115,6 +161,195 @@ QPushButton *button(QWidget *widget, const QString &caption) {
     qFatal("Cannot find button %s", qPrintable(caption));
 }
 
+void pressKey(QWidget *target, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QKeyEvent press(QEvent::KeyPress, key, modifiers);
+    QApplication::sendEvent(target, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+    QApplication::sendEvent(target, &release);
+}
+
+SftpTextEditor *openEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *item) {
+    tree->itemDoubleClicked(item, 0);
+    for (auto *topLevel : QApplication::topLevelWidgets()) {
+        auto *dialog = qobject_cast<SftpTextEditor *>(topLevel);
+        if (dialog && dialog->isVisible() && dialog->windowTitle().contains(item->text(0))) {
+            require(!dialog->isModal() && window.isEnabled(), "editor blocks the terminal window");
+            return dialog;
+        }
+    }
+    qFatal("double click did not open the editor");
+}
+
+void closeEditor(SftpTextEditor *dialog) {
+    QPointer<SftpTextEditor> guard(dialog);
+    dialog->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(!guard, "editor did not close");
+}
+
+void checkReadOnly(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *item) {
+    auto *dialog = openEditor(window, tree, item);
+    auto *edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return edit->toPlainText() == "view only"; }, "read-only file did not load");
+    require(edit->isReadOnly() && dialog->windowTitle().contains("Read-only"), "file did not open in read-only mode");
+    button(dialog, "Find text")->click();
+    dialog->findChild<QLineEdit *>()->setText("view");
+    button(dialog, "Next")->click();
+    edit->copy();
+    require(QApplication::clipboard()->text() == "view", "cannot search and copy read-only text");
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, "x");
+    QApplication::sendEvent(edit, &key);
+    require(edit->toPlainText() == "view only" && !button(dialog, "Save")->isEnabled(), "read-only editor accepted input");
+    closeEditor(dialog);
+}
+
+void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directory, const QString &fixture) {
+    if (!QFileInfo(fixture + "/one/A/readonly.txt").isWritable())
+        checkReadOnly(window, tree, child(directory, "readonly.txt"));
+
+    auto *dialog = openEditor(window, tree, child(directory, "example.cpp"));
+    auto *edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return !edit->isReadOnly(); }, "text file did not open");
+    require(edit->toPlainText() == "int a; /* comment\nends */ int b;\n", "wrong decoding or newlines");
+    const auto first = edit->document()->begin();
+    waitFor([&] { return first.layout()->formats().size() >= 2; }, "missing syntax highlighting");
+    require(first.next().layout()->formats().size() >= 2, "lost multi-line comment highlighting");
+
+    auto *area = edit->findChild<QWidget *>("lineNumberArea");
+    require(area && area->isVisible() && area->geometry().right() < edit->viewport()->geometry().left(), "missing line numbers");
+    require(dialog->windowFlags().testFlag(Qt::WindowMinimizeButtonHint) &&
+            dialog->windowFlags().testFlag(Qt::WindowMaximizeButtonHint), "missing window controls");
+    dialog->showMaximized();
+    require(dialog->isMaximized(), "editor did not maximize");
+    dialog->showMinimized();
+    require(dialog->isMinimized(), "editor did not minimize");
+    require(openEditor(window, tree, child(directory, "example.cpp")) == dialog && !dialog->isMinimized(),
+            "reopening a minimized file did not restore its existing editor");
+    dialog->showNormal();
+    require(!dialog->isMaximized(), "editor did not restore");
+
+    auto *find = dialog->findChild<EditorFindDialog *>();
+    require(find && !find->isVisible(), "search was not initially hidden");
+    dialog->activateWindow();
+    edit->setFocus();
+    waitFor([&] { return QApplication::activeWindow() == dialog; }, "editor did not gain focus");
+    pressKey(edit, Qt::Key_F, Qt::ControlModifier);
+    waitFor([&] { return find->isVisible() && QApplication::activeWindow() == find; }, "Ctrl+F did not open the search window");
+    auto *search = find->findChild<QLineEdit *>();
+    search->setText("int");
+    for (int pos : {0, 26, 0}) {
+        button(find, "Next")->click();
+        require(edit->textCursor().selectionStart() == pos && edit->textCursor().selectedText() == "int", "find next/wrap failed");
+    }
+    pressKey(search, Qt::Key_F3, Qt::ShiftModifier);
+    require(edit->textCursor().selectionStart() == 26, "Shift+F3 did not find previous");
+    pressKey(search, Qt::Key_F3);
+    require(edit->textCursor().selectionStart() == 0, "F3 did not find next");
+
+    auto *results = find->findChild<QListView *>(QString(), Qt::FindDirectChildrenOnly);
+    button(find, "Find all")->click();
+    require(results->isVisible() && results->model()->rowCount() == 2, "missing search results");
+    results->activated(results->model()->index(0, 0));
+    require(edit->textCursor().selectionStart() == 0, "result did not jump to the selected match");
+    find->close();
+    button(dialog, "Find text")->click();
+    require(search->text() == "int", "search did not prefill selected text");
+    for (auto *box : find->findChildren<QCheckBox *>())
+        if (box->text() == "In selection") box->setChecked(true);
+    button(find, "Find all")->click();
+    require(results->model()->rowCount() == 1, "search escaped its selected range");
+    for (auto *box : find->findChildren<QCheckBox *>())
+        if (box->text() == "In selection") box->setChecked(false);
+    QComboBox *mode = nullptr;
+    for (auto *combo : find->findChildren<QComboBox *>())
+        if (!combo->isEditable()) mode = combo;
+    require(mode, "missing search mode");
+    mode->setCurrentText("Regular expression");
+    search->setText("comment.*ends");
+    for (auto *box : find->findChildren<QCheckBox *>())
+        if (box->text() == "Dot matches newline") box->setChecked(true);
+    button(find, "Next")->click();
+    require(edit->textCursor().selectedText().contains(QChar::ParagraphSeparator), "multiline regex did not match");
+    mode->setCurrentText("Extended (escape sequences)");
+    search->setText("comment\\nends");
+    button(find, "Count")->click();
+    require(results->model()->rowCount() == 1, "extended search count failed");
+    pressKey(search, Qt::Key_Escape);
+    require(!find->isVisible() && dialog->isVisible(), "Esc did not dismiss just the search window");
+
+    edit->moveCursor(QTextCursor::End);
+    edit->insertPlainText(QString::fromUtf8("// 编辑\n"));
+    const auto path = fixture + "/one/A/example.cpp";
+    require(QFile::rename(path, path + ".moved"), "cannot move file before save");
+    button(dialog, "Save")->click();
+    waitFor([&] { return button(dialog, "Save")->isEnabled(); }, "write failure did not allow retry");
+    require(edit->document()->isModified(), "write failure discarded changes");
+    require(QFile::rename(path + ".moved", path), "cannot restore file before retry");
+    button(dialog, "Save")->click();
+    waitFor([&] { return !edit->document()->isModified(); }, "remote save failed");
+    QFile saved(fixture + "/one/A/example.cpp");
+    require(saved.open(QIODevice::ReadOnly), "cannot read saved fixture");
+    const QByteArray expected = QByteArray::fromHex("fffe") + QByteArray(QStringEncoder(QStringConverter::Utf16LE)(
+        QString::fromUtf8("int a; /* comment\r\nends */ int b;\r\n// 编辑\r\n")));
+    require(saved.readAll() == expected && (saved.permissions() & QFile::ExeOwner), "remote bytes or permissions changed");
+    closeEditor(dialog);
+
+    dialog = openEditor(window, tree, child(directory, "startup"));
+    edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return !edit->isReadOnly(); }, "Latin-1 script did not open");
+    require(edit->toPlainText() == QString::fromUtf8("#!/bin/sh\necho café\n"), "Latin-1 misdetected");
+    waitFor([&] { return !edit->document()->begin().next().layout()->formats().isEmpty(); }, "shell shebang ignored");
+    edit->moveCursor(QTextCursor::End);
+    edit->insertPlainText(QString::fromUtf8("中文"));
+    button(dialog, "Save")->click();
+    require(button(dialog, "Save")->isEnabled() && edit->document()->isModified(), "lossy encoding was accepted");
+    edit->undo();
+    edit->insertPlainText("# end");
+    button(dialog, "Save")->click();
+    waitFor([&] { return !edit->document()->isModified(); }, "Latin-1 save failed");
+    QFile script(fixture + "/one/A/startup");
+    require(script.open(QIODevice::ReadOnly) && script.readAll() == "#!/bin/sh\r\necho caf\xe9\n# end",
+            "Latin-1 bytes or mixed endings changed");
+    closeEditor(dialog);
+
+    dialog = openEditor(window, tree, child(directory, "App.java"));
+    edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return !edit->document()->begin().layout()->formats().isEmpty(); }, "Java highlighting missing");
+    edit->selectAll();
+    edit->textCursor().removeSelectedText();
+    button(dialog, "Save")->click();
+    waitFor([&] { return !edit->document()->isModified(); }, "saving an empty file failed");
+    require(QFileInfo(fixture + "/one/A/App.java").size() == 0, "old contents remained after saving");
+    closeEditor(dialog);
+
+    dialog = openEditor(window, tree, child(directory, "large.txt"));
+    edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return !edit->isReadOnly(); }, "large read stalled");
+    auto *largeArea = edit->findChild<QWidget *>("lineNumberArea");
+    require(largeArea->width() >= 4 * edit->fontMetrics().horizontalAdvance('9'), "line number width did not grow");
+    const auto firstPage = largeArea->grab().toImage();
+    edit->verticalScrollBar()->setValue(1000);
+    require(largeArea->grab().toImage() != firstPage, "line numbers did not scroll");
+    const auto large = (QByteArray("abcdefgh").repeated(32) + '\n').repeated(2048);
+    require(edit->toPlainText().toLatin1() == large, "large read lost data");
+    edit->moveCursor(QTextCursor::End);
+    edit->insertPlainText("end");
+    button(dialog, "Save")->click();
+    waitFor([&] { return !edit->document()->isModified(); }, "large write stalled");
+    QFile largeFile(fixture + "/one/A/large.txt");
+    require(largeFile.open(QIODevice::ReadOnly) && largeFile.readAll() == large + "end", "large write lost data");
+    closeEditor(dialog);
+
+    dialog = openEditor(window, tree, child(directory, "too-large"));
+    waitFor([&] { return dialog->findChild<QLabel *>()->text().contains("MiB"); }, "oversized file accepted");
+    closeEditor(dialog);
+
+    dialog = openEditor(window, tree, child(directory, "binary"));
+    waitFor([&] { return dialog->findChild<QLabel *>()->text().contains("Binary"); }, "binary data accepted");
+    require(dialog->findChild<QPlainTextEdit *>()->isReadOnly() && !button(dialog, "Save")->isEnabled(), "binary is editable");
+    closeEditor(dialog);
+}
+
 void checkLive(const QStringList &args) {
     const QString &fixture = args.at(1);
     auto *config = ConfigManager::instance();
@@ -153,6 +388,7 @@ void checkLive(const QStringList &args) {
     auto *a = child(root, "A");
     a->setExpanded(true);
     waitFor([&] { return child(a, "B"); }, "cannot read A");
+    checkEditor(window, tree, a, fixture);
     require(QFile::rename(fixture + "/one/A/before", fixture + "/one/A/after"), "fixture rename failed");
     reopen(a);
     waitFor([&] { return child(a, "after"); }, "renamed file missing");
@@ -201,6 +437,7 @@ void checkLive(const QStringList &args) {
     files->click();
     root = tree->topLevelItem(0);
     waitFor([&] { return child(root, "second-server"); }, "second server missing");
+    checkReadOnly(window, tree, child(root, "second-server"));
     reopen(root);
     require(window.switchToTabIndex(0), "tab switch failed");
     root = tree->topLevelItem(0);
@@ -254,5 +491,6 @@ int main(int argc, char **argv) {
     QCoreApplication::setOrganizationName("qshell-tests");
     QCoreApplication::setApplicationName("sftp-sidebar");
     checkTree();
+    checkWheelZoom();
     if (argc > 1) checkLive(QCoreApplication::arguments());
 }

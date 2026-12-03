@@ -1537,4 +1537,153 @@ Remove the old entry from:
             <translation>Cannot read directory (error %1)</translation>
         </message>
     </context>
+    <context>
+        <name>SftpTextEditor</name>
+        <message>
+            <source>%1 (Read-only)</source>
+            <translation>%1 (Read-only)</translation>
+        </message>
+        <message>
+            <source>Find text</source>
+            <translation>Find text</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Save</translation>
+        </message>
+        <message>
+            <source>Loading…</source>
+            <translation>Loading…</translation>
+        </message>
+        <message>
+            <source>Disconnected. You can copy your changes from the editor.</source>
+            <translation>Disconnected. You can copy your changes from the editor.</translation>
+        </message>
+        <message>
+            <source>File exceeds the %1 MiB editor limit.</source>
+            <translation>File exceeds the %1 MiB editor limit.</translation>
+        </message>
+        <message>
+            <source>Only regular text files can be edited.</source>
+            <translation>Only regular text files can be edited.</translation>
+        </message>
+        <message>
+            <source>Cannot save file (SFTP error %1).</source>
+            <translation>Cannot save file (SFTP error %1).</translation>
+        </message>
+        <message>
+            <source>Cannot read file (SFTP error %1).</source>
+            <translation>Cannot read file (SFTP error %1).</translation>
+        </message>
+        <message>
+            <source>Saved · %1</source>
+            <translation>Saved · %1</translation>
+        </message>
+        <message>
+            <source>Binary file or unsupported text encoding.</source>
+            <translation>Binary file or unsupported text encoding.</translation>
+        </message>
+        <message>
+            <source>Changes cannot be represented in %1.</source>
+            <translation>Changes cannot be represented in %1.</translation>
+        </message>
+        <message>
+            <source>Saving…</source>
+            <translation>Saving…</translation>
+        </message>
+        <message>
+            <source>Save changes before closing?</source>
+            <translation>Save changes before closing?</translation>
+        </message>
+    </context>
+    <context>
+        <name>PlainTextEditor</name>
+        <message>
+            <source>Show line numbers</source>
+            <translation>Show line numbers</translation>
+        </message>
+    </context>
+    <context>
+        <name>EditorFindDialog</name>
+        <message>
+            <source>Find text</source>
+            <translation>Find text</translation>
+        </message>
+        <message>
+            <source>Normal</source>
+            <translation>Normal</translation>
+        </message>
+        <message>
+            <source>Extended (escape sequences)</source>
+            <translation>Extended (escape sequences)</translation>
+        </message>
+        <message>
+            <source>Regular expression</source>
+            <translation>Regular expression</translation>
+        </message>
+        <message>
+            <source>Search mode</source>
+            <translation>Search mode</translation>
+        </message>
+        <message>
+            <source>Match case</source>
+            <translation>Match case</translation>
+        </message>
+        <message>
+            <source>Whole words</source>
+            <translation>Whole words</translation>
+        </message>
+        <message>
+            <source>Wrap around</source>
+            <translation>Wrap around</translation>
+        </message>
+        <message>
+            <source>In selection</source>
+            <translation>In selection</translation>
+        </message>
+        <message>
+            <source>Dot matches newline</source>
+            <translation>Dot matches newline</translation>
+        </message>
+        <message>
+            <source>Previous</source>
+            <translation>Previous</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>Next</translation>
+        </message>
+        <message>
+            <source>Count</source>
+            <translation>Count</translation>
+        </message>
+        <message>
+            <source>Find all</source>
+            <translation>Find all</translation>
+        </message>
+        <message>
+            <source>%1 matches</source>
+            <translation>%1 matches</translation>
+        </message>
+        <message>
+            <source>Enter text to find</source>
+            <translation>Enter text to find</translation>
+        </message>
+        <message>
+            <source>Invalid expression: %1</source>
+            <translation>Invalid expression: %1</translation>
+        </message>
+        <message>
+            <source>Match %1 of %2</source>
+            <translation>Match %1 of %2</translation>
+        </message>
+        <message>
+            <source>No matches</source>
+            <translation>No matches</translation>
+        </message>
+        <message>
+            <source>End of search range</source>
+            <translation>End of search range</translation>
+        </message>
+    </context>
 </TS>

@@ -1537,4 +1537,153 @@ Remove the old entry from:
             <translation>無法讀取目錄（錯誤 %1）</translation>
         </message>
     </context>
+    <context>
+        <name>SftpTextEditor</name>
+        <message>
+            <source>%1 (Read-only)</source>
+            <translation>%1（唯讀）</translation>
+        </message>
+        <message>
+            <source>Find text</source>
+            <translation>尋找文字</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>儲存</translation>
+        </message>
+        <message>
+            <source>Loading…</source>
+            <translation>正在讀取…</translation>
+        </message>
+        <message>
+            <source>Disconnected. You can copy your changes from the editor.</source>
+            <translation>連線已中斷。你可以從編輯器複製修改後的內容。</translation>
+        </message>
+        <message>
+            <source>File exceeds the %1 MiB editor limit.</source>
+            <translation>檔案超過編輯器的 %1 MiB 大小限制。</translation>
+        </message>
+        <message>
+            <source>Only regular text files can be edited.</source>
+            <translation>只能編輯一般文字檔。</translation>
+        </message>
+        <message>
+            <source>Cannot save file (SFTP error %1).</source>
+            <translation>無法儲存檔案（SFTP 錯誤 %1）。</translation>
+        </message>
+        <message>
+            <source>Cannot read file (SFTP error %1).</source>
+            <translation>無法讀取檔案（SFTP 錯誤 %1）。</translation>
+        </message>
+        <message>
+            <source>Saved · %1</source>
+            <translation>已儲存 · %1</translation>
+        </message>
+        <message>
+            <source>Binary file or unsupported text encoding.</source>
+            <translation>二進位檔案或不支援的文字編碼。</translation>
+        </message>
+        <message>
+            <source>Changes cannot be represented in %1.</source>
+            <translation>修改的內容包含 %1 無法表示的字元。</translation>
+        </message>
+        <message>
+            <source>Saving…</source>
+            <translation>正在儲存…</translation>
+        </message>
+        <message>
+            <source>Save changes before closing?</source>
+            <translation>關閉前儲存修改嗎？</translation>
+        </message>
+    </context>
+    <context>
+        <name>PlainTextEditor</name>
+        <message>
+            <source>Show line numbers</source>
+            <translation>顯示行號</translation>
+        </message>
+    </context>
+    <context>
+        <name>EditorFindDialog</name>
+        <message>
+            <source>Find text</source>
+            <translation>尋找文字</translation>
+        </message>
+        <message>
+            <source>Normal</source>
+            <translation>一般</translation>
+        </message>
+        <message>
+            <source>Extended (escape sequences)</source>
+            <translation>擴充（跳脫字元）</translation>
+        </message>
+        <message>
+            <source>Regular expression</source>
+            <translation>正規表示式</translation>
+        </message>
+        <message>
+            <source>Search mode</source>
+            <translation>搜尋模式</translation>
+        </message>
+        <message>
+            <source>Match case</source>
+            <translation>區分大小寫</translation>
+        </message>
+        <message>
+            <source>Whole words</source>
+            <translation>全字匹配</translation>
+        </message>
+        <message>
+            <source>Wrap around</source>
+            <translation>循環尋找</translation>
+        </message>
+        <message>
+            <source>In selection</source>
+            <translation>僅在選取範圍內</translation>
+        </message>
+        <message>
+            <source>Dot matches newline</source>
+            <translation>點號符合換行</translation>
+        </message>
+        <message>
+            <source>Previous</source>
+            <translation>上一處</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>下一處</translation>
+        </message>
+        <message>
+            <source>Count</source>
+            <translation>計數</translation>
+        </message>
+        <message>
+            <source>Find all</source>
+            <translation>尋找全部</translation>
+        </message>
+        <message>
+            <source>%1 matches</source>
+            <translation>%1 個符合項目</translation>
+        </message>
+        <message>
+            <source>Enter text to find</source>
+            <translation>請輸入尋找內容</translation>
+        </message>
+        <message>
+            <source>Invalid expression: %1</source>
+            <translation>無效的正規表示式：%1</translation>
+        </message>
+        <message>
+            <source>Match %1 of %2</source>
+            <translation>第 %1 / %2 個符合項目</translation>
+        </message>
+        <message>
+            <source>No matches</source>
+            <translation>找不到符合項目</translation>
+        </message>
+        <message>
+            <source>End of search range</source>
+            <translation>已到達搜尋範圍邊界</translation>
+        </message>
+    </context>
 </TS>

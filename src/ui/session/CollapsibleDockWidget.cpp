@@ -1,6 +1,7 @@
 // CollapsibleDockWidget.cpp
 #include "CollapsibleDockWidget.h"
 #include "SftpFileTree.h"
+#include "SftpTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QButtonGroup>
 #include <QEvent>
@@ -41,6 +42,10 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
 
     contentWidget_ = new QStackedWidget(this);
     fileTree_ = new SftpFileTree(contentWidget_);
+    connect(fileTree_, &SftpFileTree::openFile, this, [this](const QByteArray &path) {
+        if (terminal_ && !terminal_->sftpHome().isEmpty())
+            SftpTextEditor::openFile(terminal_, path);
+    });
     contentWidget_->addWidget(sessionTree);
     contentWidget_->addWidget(fileTree_);
     setWidget(contentWidget_);

@@ -31,7 +31,14 @@ public:
     const QByteArray &sftpHome() const { return sftpHome_; }
     void listDirectory(quint64 requestId, const QByteArray &path);
 
+    quint64 readFile(const QByteArray &path);
+    quint64 writeFile(const QByteArray &path, const QByteArray &contents);
+    static constexpr int fileTooLarge = -1000;
+    static constexpr int notRegularFile = -1001;
+    static constexpr int maxEditorBytes = 8 * 1024 * 1024;
+
 signals:
+    void fileTransferred(quint64 requestId, const QByteArray &contents, int error, bool writable);
     void sftpHomeChanged();
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
@@ -65,22 +72,32 @@ private:
     void scheduleBufferedReads(bool sftpPumped = false);
     void watchSessionWrite();
     void pumpSftp();
-    void finishDirectory(int error);
+    enum class Operation { List, Read, Write };
+    struct SftpRequest {
+        Operation operation;
+        quint64 id;
+        QByteArray path;
+        QByteArray contents;
+        bool writable = false;
+    };
+    void enqueueSftp(const SftpRequest &request);
+    void finishSftp(int error);
     int sftpError(int rc) const;
     void closeSftp();
 
-    enum class SftpState { Disabled, Init, ResolveHome, Idle, Open, Read, Close };
+    enum class SftpState { Disabled, Init, ResolveHome, Idle, Stat, OpenForEdit, Open, List, Read, CloseProbe,
+                           CreateTemp, Write, SetMode, Close, Rename, StandardRename, RemoveTemp };
     SftpState sftpState_ = SftpState::Disabled;
     LIBSSH2_SFTP *sftp_ = nullptr;
-    LIBSSH2_SFTP_HANDLE *directory_ = nullptr;
+    LIBSSH2_SFTP_HANDLE *sftpHandle_ = nullptr;
     QByteArray sftpHome_;
-    struct DirectoryRequest {
-        quint64 id;
-        QByteArray path;
-    };
-    QQueue<DirectoryRequest> directoryRequests_;
+    QQueue<SftpRequest> sftpRequests_;
+    quint64 nextFileRequest_ = 0;
     QList<SftpEntry> entries_;
-    int directoryError_ = 0;
+    int transferError_ = 0;
+    qsizetype written_ = 0;
+    QByteArray tempPath_;
+    LIBSSH2_SFTP_ATTRIBUTES fileAttrs_{};
 
 private:
     struct X11Forward {

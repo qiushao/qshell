@@ -28,6 +28,10 @@ SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
             if ((*it)->parent() && (*it)->text(0).startsWith('.')) (*it)->setHidden(!show);
         }
     });
+    connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+        if (item->childIndicatorPolicy() == QTreeWidgetItem::DontShowIndicator && item->data(0, PathRole).isValid())
+            emit openFile(item->data(0, PathRole).toByteArray());
+    });
     connect(tree_, &QTreeWidget::itemExpanded, this, &SftpFileTree::requestDirectory);
 }
 

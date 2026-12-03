@@ -19,12 +19,24 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as servers:
     (base / ".ssh").mkdir(mode=0o700)
     (base / "one/A/B").mkdir(parents=True)
     (base / "one/A/before").touch()
+    source = base / "one/A/example.cpp"
+    source.write_bytes(b"\xff\xfe" + "int a; /* comment\r\nends */ int b;\r\n".encode("utf-16le"))
+    source.chmod(0o755)
+    read_only = base / "one/A/readonly.txt"
+    read_only.write_text("view only")
+    read_only.chmod(0o444)
+    (base / "one/A/startup").write_bytes("#!/bin/sh\r\necho café\n".encode("latin-1"))
+    (base / "one/A/App.java").write_bytes(b"public class App {}\n")
+    (base / "one/A/large.txt").write_bytes((b"abcdefgh" * 32 + b"\n") * 2048)
+    with (base / "one/A/too-large").open("wb") as file:
+        file.truncate(8 * 1024 * 1024 + 1)
+    (base / "one/A/binary").write_bytes(b"abc\x00def")
     (base / "one/C").mkdir(mode=0)
     (base / "one/bulk").mkdir()
     for index in range(2048):
         (base / "one/bulk" / str(index)).touch()
     (base / "two").mkdir()
-    (base / "two/second-server").touch()
+    (base / "two/second-server").write_text("view only")
     for name in ("host", "client"):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", base / name], check=True)
 
@@ -46,7 +58,7 @@ AuthenticationMethods publickey
 DisableForwarding yes
 UsePAM no
 SetEnv HISTFILE=/dev/null
-Subsystem sftp internal-sftp -R -d {base}/{name}
+Subsystem sftp internal-sftp {"-R" if name == "two" else ""} -d {base}/{name}
 """)
         process = servers.enter_context(subprocess.Popen([sshd, "-D", "-e", "-f", config], stderr=subprocess.PIPE))
         servers.callback(process.terminate)

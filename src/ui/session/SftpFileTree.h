@@ -19,6 +19,7 @@ public:
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
 signals:
+    void openFile(const QByteArray &path);
     void listDirectory(quint64 requestId, const QByteArray &path);
 
 protected:
