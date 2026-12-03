@@ -111,7 +111,7 @@ private:
     void updateFileTransferMenu();
     static BaseTerminal *createTerminal(const SessionData &session, QWidget *parent);
     QWidget *createEmptySplitPane();
-    void setupTerminal(BaseTerminal *terminal) const;
+    void setupTerminal(BaseTerminal *terminal);
     void setCurrentTerminal(BaseTerminal *terminal);
     void setActiveEmptySplitPane(QWidget *pane);
     bool fillActiveEmptySplitPane(BaseTerminal *terminal);

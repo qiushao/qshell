@@ -67,7 +67,7 @@ void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
     if (terminal_ == terminal) return;
     terminal_ = terminal;
     if (terminal && !fileViews_.contains(terminal)) {
-        auto *tree = new SftpFileTree(contentWidget_);
+        auto *tree = new SftpFileTree(contentWidget_, terminal);
         contentWidget_->addWidget(tree);
         fileViews_.insert(terminal, {tree});
         connect(terminal, &SSHTerminal::directoryListed, tree, &SftpFileTree::directoryListed);
@@ -89,6 +89,15 @@ void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
         });
     }
     updateFileView();
+}
+
+void CollapsibleDockWidget::openDirectory(const QByteArray &path) {
+    if (!terminal_ || terminal_->sftpHome().isEmpty()) return;
+    auto &view = fileViews_[terminal_];
+    if (collapsed_) toggleCollapse();
+    view.showFiles = true;
+    updateFileView();
+    view.tree->openDirectory(path);
 }
 
 void CollapsibleDockWidget::updateFileView() {

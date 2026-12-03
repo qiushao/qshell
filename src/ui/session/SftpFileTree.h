@@ -4,8 +4,13 @@
 #include <QHash>
 #include <QPersistentModelIndex>
 #include <QWidget>
+#include <QPointer>
+#include <functional>
 
 class QAction;
+class QLabel;
+class SSHTerminal;
+class SftpFileJob;
 class QTreeWidget;
 class QTreeWidgetItem;
 struct SftpEntry;
@@ -13,8 +18,9 @@ struct SftpEntry;
 class SftpFileTree : public QWidget {
     Q_OBJECT
 public:
-    explicit SftpFileTree(QWidget *parent = nullptr);
+    explicit SftpFileTree(QWidget *parent = nullptr, SSHTerminal *terminal = nullptr);
     bool hasRoot() const { return !rootPath_.isEmpty(); }
+    void openDirectory(const QByteArray &path);
     void setRootPath(const QByteArray &path);
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
@@ -26,12 +32,30 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    SftpFileJob *beginJob(const QString &title, const QString &status, std::function<void(bool)> complete);
+    void confirmDelete(const QPersistentModelIndex &index);
+    void openInTerminal(const QByteArray &directory);
+    void copy(const QByteArray &path);
+    void paste(const QByteArray &directory);
+    void editName(const QPersistentModelIndex &index, const QString &title, bool rename, bool directory);
+    void properties(const QByteArray &path);
+    void showMenu(const QPoint &position);
+    void refresh(const QByteArray &path);
+    void showMessage(const QString &title, const QString &message, bool error);
+    void openAsRoot(const QByteArray &path);
+    void expandForNavigation(QTreeWidgetItem *item);
     void requestDirectory(QTreeWidgetItem *item);
     static QString errorText(int error);
 
+    QPointer<SSHTerminal> terminal_;
+    SftpFileJob *job_ = nullptr;
+    QLabel *status_;
+    quint64 clipboardRevision_ = 0;
     QAction *showHiddenAction_;
     QTreeWidget *tree_;
     QByteArray rootPath_;
+    QByteArray revealPath_;
+    QPersistentModelIndex revealParent_;
     quint64 nextRequest_ = 0;
     QHash<quint64, QPersistentModelIndex> pending_;
 };

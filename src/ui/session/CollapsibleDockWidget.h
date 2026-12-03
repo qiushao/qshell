@@ -18,6 +18,7 @@ class CollapsibleDockWidget : public QDockWidget {
 
 public:
     explicit CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent = nullptr);
+    void openDirectory(const QByteArray &path);
     void setTerminal(SSHTerminal *terminal);
 
 private slots:

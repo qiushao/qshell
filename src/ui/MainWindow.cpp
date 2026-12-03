@@ -1101,11 +1101,26 @@ QWidget *MainWindow::createEmptySplitPane() {
     return pane;
 }
 
-void MainWindow::setupTerminal(BaseTerminal *terminal) const {
+void MainWindow::setupTerminal(BaseTerminal *terminal) {
     if (terminal == nullptr) {
         return;
     }
 
+    if (auto *ssh = qobject_cast<SSHTerminal *>(terminal)) {
+        connect(ssh, &SSHTerminal::workingDirectoryResolved, this, [this, ssh](const QByteArray &path) {
+            if (currentTab_ != ssh || ssh->sftpHome().isEmpty()) return;
+            if (path.isEmpty()) {
+                auto *box = new QMessageBox(QMessageBox::Warning, tr("Files"),
+                        tr("Could not determine the working directory of this SSH terminal."), QMessageBox::Ok, ssh);
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
+                return;
+            }
+            if (isFullscreen_) exitFullscreen();
+            if (sessionDock_->isHidden()) onToggleSessionManagerAction();
+            sessionDock_->openDirectory(path);
+        });
+    }
     QObject::connect(terminal, &BaseTerminal::onSessionError,
                      this, &MainWindow::onSessionError);
     QObject::connect(terminal, &BaseTerminal::activated,

@@ -11,6 +11,9 @@
 #include "X11RequestFilter.h"
 #include <libssh2_sftp.h>
 #include <QQueue>
+#include <QPointer>
+#include <QSharedPointer>
+#include <functional>
 #include <vector>
 #ifndef Q_OS_WIN
 #include "UnixX11Display.h"
@@ -31,6 +34,12 @@ public:
     const QByteArray &sftpHome() const { return sftpHome_; }
     void listDirectory(quint64 requestId, const QByteArray &path);
 
+    enum class Operation { List, Read, Write, Inspect, Mkdir, Create, Rename, Unlink, Rmdir, Download, Upload };
+    using FileResult = std::function<void(int, const QList<SftpEntry> &, const LIBSSH2_SFTP_ATTRIBUTES &)>;
+    void manageFile(Operation operation, const QByteArray &path, QObject *context, FileResult result,
+                    const QByteArray &destination = {}, const QSharedPointer<QFile> &localFile = {});
+    static constexpr int localIoError = -1002;
+
     quint64 readFile(const QByteArray &path);
     quint64 writeFile(const QByteArray &path, const QByteArray &contents);
     static constexpr int fileTooLarge = -1000;
@@ -40,9 +49,11 @@ public:
 signals:
     void fileTransferred(quint64 requestId, const QByteArray &contents, int error, bool writable);
     void sftpHomeChanged();
+    void workingDirectoryResolved(const QByteArray &path);
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
 protected:
+    void addSessionContextActions(QMenu &menu) override;
     void writeToBackend(const QByteArray &data) override;
 
 private:
@@ -71,21 +82,30 @@ private:
     void scheduleIoPump();
     void scheduleBufferedReads(bool sftpPumped = false);
     void watchSessionWrite();
+    void pumpWorkingDirectory();
+    enum class DirectoryQuery { Idle, Open, Exec, Read, Close };
+    DirectoryQuery directoryQuery_ = DirectoryQuery::Idle;
+    LIBSSH2_CHANNEL *directoryChannel_ = nullptr;
+    QByteArray directoryOutput_;
+
     void pumpSftp();
-    enum class Operation { List, Read, Write };
     struct SftpRequest {
         Operation operation;
         quint64 id;
         QByteArray path;
         QByteArray contents;
         bool writable = false;
+        QByteArray destination;
+        QSharedPointer<QFile> localFile;
+        QPointer<QObject> context;
+        FileResult result;
     };
     void enqueueSftp(const SftpRequest &request);
     void finishSftp(int error);
     int sftpError(int rc) const;
     void closeSftp();
 
-    enum class SftpState { Disabled, Init, ResolveHome, Idle, Stat, OpenForEdit, Open, List, Read, CloseProbe,
+    enum class SftpState { Disabled, Init, ResolveHome, Idle, Dispatch, Stat, OpenForEdit, Open, List, Read, CloseProbe,
                            CreateTemp, Write, SetMode, Close, Rename, StandardRename, RemoveTemp };
     SftpState sftpState_ = SftpState::Disabled;
     LIBSSH2_SFTP *sftp_ = nullptr;

@@ -707,6 +707,14 @@ Do you want to remove it from the recent list?</translation>
             <source>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;版本: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</source>
             <translation>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;Version: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</translation>
         </message>
+        <message>
+            <source>Files</source>
+            <translation>Files</translation>
+        </message>
+        <message>
+            <source>Could not determine the working directory of this SSH terminal.</source>
+            <translation>Could not determine the working directory of this SSH terminal.</translation>
+        </message>
     </context>
     <context>
         <name>QObject</name>
@@ -891,6 +899,10 @@ Remove the old entry from:
         <message>
             <source>Failed to start shell</source>
             <translation>Failed to start shell</translation>
+        </message>
+        <message>
+            <source>Open Current Working Directory in Files</source>
+            <translation>Open Current Working Directory in Files</translation>
         </message>
     </context>
     <context>
@@ -1535,6 +1547,145 @@ Remove the old entry from:
         <message>
             <source>Cannot read directory (error %1)</source>
             <translation>Cannot read directory (error %1)</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>Paste</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>Create directory</source>
+            <translation>Create directory</translation>
+        </message>
+        <message>
+            <source>Create file</source>
+            <translation>Create file</translation>
+        </message>
+        <message>
+            <source>Rename</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>Delete</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>Properties</source>
+            <translation>Properties</translation>
+        </message>
+        <message>
+            <source>Open in terminal</source>
+            <translation>Open in terminal</translation>
+        </message>
+        <message>
+            <source>This path contains terminal control characters.</source>
+            <translation>This path contains terminal control characters.</translation>
+        </message>
+        <message>
+            <source>The terminal is busy or disconnected.</source>
+            <translation>The terminal is busy or disconnected.</translation>
+        </message>
+        <message>
+            <source>Copying…</source>
+            <translation>Copying…</translation>
+        </message>
+        <message>
+            <source>Pasting…</source>
+            <translation>Pasting…</translation>
+        </message>
+        <message>
+            <source>Deleting…</source>
+            <translation>Deleting…</translation>
+        </message>
+        <message>
+            <source>Name</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>Enter a single file or directory name.</source>
+            <translation>Enter a single file or directory name.</translation>
+        </message>
+        <message>
+            <source>%1 (SFTP error %2)</source>
+            <translation>%1 (SFTP error %2)</translation>
+        </message>
+        <message>
+            <source>Path: %1</source>
+            <translation>Path: %1</translation>
+        </message>
+        <message>
+            <source>Other</source>
+            <translation>Other</translation>
+        </message>
+        <message>
+            <source>Directory</source>
+            <translation>Directory</translation>
+        </message>
+        <message>
+            <source>File</source>
+            <translation>File</translation>
+        </message>
+        <message>
+            <source>Symbolic link</source>
+            <translation>Symbolic link</translation>
+        </message>
+        <message>
+            <source>Type: %1</source>
+            <translation>Type: %1</translation>
+        </message>
+        <message>
+            <source>Permissions: %1</source>
+            <translation>Permissions: %1</translation>
+        </message>
+        <message>
+            <source>Size: %1 bytes</source>
+            <translation>Size: %1 bytes</translation>
+        </message>
+        <message>
+            <source>Owner / group: %1 / %2</source>
+            <translation>Owner / group: %1 / %2</translation>
+        </message>
+        <message>
+            <source>Modified: %1</source>
+            <translation>Modified: %1</translation>
+        </message>
+        <message>
+            <source>Permanently delete %1 and its contents?</source>
+            <translation>Permanently delete %1 and its contents?</translation>
+        </message>
+    </context>
+    <context>
+        <name>SftpFileJob</name>
+        <message>
+            <source>Already exists: %1</source>
+            <translation>Already exists: %1</translation>
+        </message>
+        <message>
+            <source>%1 (SFTP error %2)</source>
+            <translation>%1 (SFTP error %2)</translation>
+        </message>
+        <message>
+            <source>Cannot copy this file type: %1</source>
+            <translation>Cannot copy this file type: %1</translation>
+        </message>
+        <message>
+            <source>Cannot read directory: %1</source>
+            <translation>Cannot read directory: %1</translation>
+        </message>
+        <message>
+            <source>Unknown file type: %1</source>
+            <translation>Unknown file type: %1</translation>
+        </message>
+        <message>
+            <source>Invalid local filename: %1</source>
+            <translation>Invalid local filename: %1</translation>
+        </message>
+        <message>
+            <source>Cannot create directory: %1</source>
+            <translation>Cannot create directory: %1</translation>
         </message>
     </context>
     <context>

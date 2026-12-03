@@ -1,4 +1,16 @@
 #include "SftpFileTree.h"
+#include "SftpFileJob.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QDateTime>
+#include <QInputDialog>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <utility>
 #include "ui/terminal/SSHTerminal.h"
 #include <QEvent>
 #include <QAction>
@@ -8,11 +20,40 @@
 #include <QVBoxLayout>
 
 namespace {
+using Operation = SSHTerminal::Operation;
+constexpr auto gnomeFiles = "x-special/gnome-copied-files";
+
+// A clipboard copy needs real local URLs for other applications. Keep the files
+// alive while the clipboard or an in-flight QShell paste still references them.
+class FileClipboardData : public QMimeData {
+public:
+    QSharedPointer<QTemporaryDir> directory;
+};
+
+QList<QUrl> clipboardFiles(const QMimeData *data) {
+    if (!data) return {};
+    auto urls = data->urls();
+    if (urls.isEmpty() && data->hasFormat(gnomeFiles)) {
+        auto lines = data->data(gnomeFiles).split('\n');
+        const auto action = lines.takeFirst().trimmed();
+        if (action != "copy" && action != "cut") return {};
+        for (const auto &line : lines)
+            if (!line.trimmed().isEmpty()) urls.append(QUrl::fromEncoded(line.trimmed()));
+    }
+    for (const auto &url : urls)
+        if (!url.isLocalFile() || !QDir::isAbsolutePath(url.toLocalFile())) return {};
+    return urls;
+}
+
+QByteArray childPath(const QByteArray &parent, const QByteArray &name) {
+    return parent.endsWith('/') ? parent + name : parent + '/' + name;
+}
+
 enum ItemRole { PathRole = Qt::UserRole, RequestRole, ErrorRole };
 
 }
 
-SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
+SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(parent), terminal_(terminal) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     tree_ = new QTreeWidget(this);
@@ -20,7 +61,13 @@ SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
     tree_->setUniformRowHeights(true);
     layout->addWidget(tree_);
 
-    tree_->setContextMenuPolicy(Qt::ActionsContextMenu);
+    status_ = new QLabel(this);
+    status_->setWordWrap(true);
+    status_->hide();
+    layout->addWidget(status_);
+    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardRevision_; });
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &SftpFileTree::showMenu);
     showHiddenAction_ = new QAction(tr("Show hidden files"), tree_);
     tree_->addAction(showHiddenAction_);
     showHiddenAction_->setCheckable(true);
@@ -37,17 +84,56 @@ SftpFileTree::SftpFileTree(QWidget *parent) : QWidget(parent) {
 }
 
 void SftpFileTree::setRootPath(const QByteArray &path) {
+    rootPath_ = path;
+    if (rootPath_.isEmpty()) {
+        delete job_;
+        job_ = nullptr;
+        status_->hide();
+    }
+    revealPath_.clear();
+    revealParent_ = QPersistentModelIndex();
     pending_.clear();
     tree_->clear();
-    rootPath_ = path;
-    if (path.isEmpty()) return;
+    if (rootPath_.isEmpty()) return;
 
-    auto *root = new QTreeWidgetItem(tree_, {QString::fromUtf8(path)});
+    auto *root = new QTreeWidgetItem(tree_, {QString::fromUtf8(rootPath_)});
     root->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
-    root->setData(0, PathRole, path);
+    root->setData(0, PathRole, rootPath_);
     root->setToolTip(0, root->text(0));
     root->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
     root->setExpanded(true);
+}
+
+void SftpFileTree::openAsRoot(const QByteArray &path) {
+    setRootPath(path);
+    tree_->setCurrentItem(tree_->topLevelItem(0));
+}
+
+void SftpFileTree::openDirectory(const QByteArray &path) {
+    if (!path.startsWith('/')) return;
+    // Keep the login tree for its descendants. A directory outside the tree
+    // (or reachable only by its exact path) can be opened as a new root.
+    if (rootPath_.isEmpty() || (path != rootPath_ && !path.startsWith(childPath(rootPath_, {})))) {
+        const auto home = terminal_ ? terminal_->sftpHome() : QByteArray();
+        if (home.isEmpty() || (path != home && !path.startsWith(childPath(home, {})))) return openAsRoot(path);
+        setRootPath(home);
+    }
+    revealPath_ = path;
+    expandForNavigation(tree_->topLevelItem(0));
+}
+
+void SftpFileTree::expandForNavigation(QTreeWidgetItem *item) {
+    if (item->isHidden()) showHiddenAction_->setChecked(true);
+    if (item->data(0, PathRole).toByteArray() == revealPath_) {
+        revealPath_.clear();
+        revealParent_ = QPersistentModelIndex();
+        tree_->setCurrentItem(item);
+        tree_->scrollToItem(item);
+    } else {
+        revealParent_ = tree_->indexFromItem(item);
+    }
+    if (!item->isExpanded()) item->setExpanded(true);
+    else if (!pending_.contains(item->data(0, RequestRole).toULongLong())) requestDirectory(item);
 }
 
 void SftpFileTree::requestDirectory(QTreeWidgetItem *item) {
@@ -78,7 +164,9 @@ void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &en
             existing.insert(child->data(0, PathRole).toByteArray(), child);
         }
     }
+    const bool navigating = !revealPath_.isEmpty() && revealParent_ == tree_->indexFromItem(parent);
     if (error) {
+        if (navigating) return openAsRoot(revealPath_);
         auto *message = new QTreeWidgetItem(parent, {errorText(error)});
         message->setData(0, ErrorRole, error);
         return;
@@ -108,6 +196,19 @@ void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &en
             if (child->text(0).startsWith('.')) child->setHidden(true);
         }
     }
+    if (navigating) {
+        const auto nextSlash = revealPath_.indexOf('/', prefix.size());
+        const auto nextPath = nextSlash < 0 ? revealPath_ : revealPath_.first(nextSlash);
+        for (int i = 0; i < parent->childCount(); ++i) {
+            auto *child = parent->child(i);
+            if (child->data(0, PathRole).toByteArray() == nextPath &&
+                child->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator) {
+                expandForNavigation(child);
+                return;
+            }
+        }
+        openAsRoot(revealPath_);
+    }
 }
 
 void SftpFileTree::changeEvent(QEvent *event) {
@@ -119,4 +220,176 @@ void SftpFileTree::changeEvent(QEvent *event) {
             if (error.isValid()) (*it)->setText(0, errorText(error.toInt()));
         }
     }
+}
+
+void SftpFileTree::showMessage(const QString &title, const QString &message, bool error) {
+    auto *box = new QMessageBox(error ? QMessageBox::Warning : QMessageBox::Information, title, {},
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextFormat(Qt::PlainText);
+    box->setText(message);
+    box->open();
+}
+
+void SftpFileTree::refresh(const QByteArray &path) {
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+        if ((*it)->data(0, PathRole).toByteArray() == path) {
+            if ((*it)->isExpanded()) requestDirectory(*it);
+            else (*it)->setExpanded(true);
+            return;
+        }
+    }
+}
+
+SftpFileJob *SftpFileTree::beginJob(const QString &title, const QString &status, std::function<void(bool)> complete) {
+    job_ = new SftpFileJob(this);
+    status_->setText(status);
+    status_->show();
+    connect(job_, &SftpFileJob::finished, this, [this, title, complete = std::move(complete)](const QString &error) {
+        job_->deleteLater();
+        job_ = nullptr;
+        status_->hide();
+        complete(error.isEmpty());
+        if (!error.isEmpty()) showMessage(title, error, true);
+    });
+    return job_;
+}
+
+void SftpFileTree::copy(const QByteArray &path) {
+    auto data = QSharedPointer<QTemporaryDir>::create();
+    if (!data->isValid()) return showMessage(tr("Copy"), data->errorString(), true);
+    const QString local = data->filePath(QString::fromUtf8(path.mid(path.lastIndexOf('/') + 1)));
+    const auto revision = clipboardRevision_;
+    auto *job = beginJob(tr("Copy"), tr("Copying…"), [this, data, local, revision](bool ok) {
+        if (!ok || clipboardRevision_ != revision) return;
+        auto *mime = new FileClipboardData;
+        mime->directory = data;
+        const auto url = QUrl::fromLocalFile(local);
+        mime->setUrls({url});
+        mime->setData(gnomeFiles, "copy\n" + url.toEncoded());
+        QApplication::clipboard()->setMimeData(mime);
+    });
+    job->start(terminal_, SftpFileJob::Download, {{path, local}});
+}
+
+void SftpFileTree::paste(const QByteArray &directory) {
+    const auto *mime = QApplication::clipboard()->mimeData();
+    const auto urls = clipboardFiles(mime);
+    if (urls.isEmpty()) return;
+    const auto *own = dynamic_cast<const FileClipboardData *>(mime);
+    const auto cache = own ? own->directory : QSharedPointer<QTemporaryDir>();
+    QList<SftpFileJob::Item> items;
+    for (const auto &url : urls) {
+        const auto local = QDir::cleanPath(url.toLocalFile());
+        const auto name = QFileInfo(local).fileName().toUtf8();
+        if (name.isEmpty() || name == "." || name == "..") return;
+        items.append({childPath(directory, name), local});
+    }
+    auto *job = beginJob(tr("Paste"), tr("Pasting…"), [this, cache, directory](bool) { refresh(directory); });
+    job->start(terminal_, SftpFileJob::Upload, items);
+}
+
+void SftpFileTree::editName(const QPersistentModelIndex &index, const QString &title, bool rename, bool directory) {
+    auto *dialog = new QInputDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(title);
+    dialog->setLabelText(tr("Name"));
+    if (rename) dialog->setTextValue(index.data().toString());
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, index, title, rename, directory](const QString &text) {
+        if (!index.isValid() || !terminal_) return;
+        const auto name = text.toUtf8();
+        if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\0'))
+            return showMessage(title, tr("Enter a single file or directory name."), true);
+        const auto parent = (rename ? index.parent() : QModelIndex(index)).data(PathRole).toByteArray();
+        const auto dest = childPath(parent, name);
+        const auto path = rename ? index.data(PathRole).toByteArray() : dest;
+        if (rename && dest == path) return;
+        const auto operation = rename ? Operation::Rename : (directory ? Operation::Mkdir : Operation::Create);
+        terminal_->manageFile(operation, path, this, [this, title, parent, dest](int error, const auto &, const auto &) {
+            if (error) showMessage(title, tr("%1 (SFTP error %2)").arg(QString::fromUtf8(dest)).arg(error), true);
+            refresh(parent);
+        }, dest);
+    });
+    dialog->open();
+}
+
+void SftpFileTree::properties(const QByteArray &path) {
+    terminal_->manageFile(Operation::Inspect, path, this, [this, path](int error, const auto &, const auto &attrs) {
+        if (error) return showMessage(tr("Properties"), tr("%1 (SFTP error %2)").arg(QString::fromUtf8(path)).arg(error), true);
+        QStringList lines{tr("Path: %1").arg(QString::fromUtf8(path))};
+        if (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) {
+            QString type = tr("Other");
+            if (LIBSSH2_SFTP_S_ISDIR(attrs.permissions)) type = tr("Directory");
+            if (LIBSSH2_SFTP_S_ISREG(attrs.permissions)) type = tr("File");
+            if (LIBSSH2_SFTP_S_ISLNK(attrs.permissions)) type = tr("Symbolic link");
+            lines << tr("Type: %1").arg(type) << tr("Permissions: %1").arg(attrs.permissions & 07777, 4, 8, QLatin1Char('0'));
+        }
+        if (attrs.flags & LIBSSH2_SFTP_ATTR_SIZE) lines << tr("Size: %1 bytes").arg(attrs.filesize);
+        if (attrs.flags & LIBSSH2_SFTP_ATTR_UIDGID) lines << tr("Owner / group: %1 / %2").arg(attrs.uid).arg(attrs.gid);
+        if (attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
+            lines << tr("Modified: %1").arg(QLocale().toString(QDateTime::fromSecsSinceEpoch(attrs.mtime), QLocale::ShortFormat));
+        showMessage(tr("Properties"), lines.join('\n'), false);
+    });
+}
+
+void SftpFileTree::confirmDelete(const QPersistentModelIndex &index) {
+    const auto path = index.data(PathRole).toByteArray();
+    auto *box = new QMessageBox(QMessageBox::Question, tr("Delete"), {}, QMessageBox::Yes | QMessageBox::No, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextFormat(Qt::PlainText);
+    box->setText(tr("Permanently delete %1 and its contents?").arg(QString::fromUtf8(path)));
+    box->setDefaultButton(QMessageBox::No);
+    connect(box, &QMessageBox::finished, this, [this, index, path](int result) {
+        if (result != QMessageBox::Yes || !index.isValid() || !terminal_ || job_) return;
+        const auto parent = index.parent().data(PathRole).toByteArray();
+        auto *job = beginJob(tr("Delete"), tr("Deleting…"), [this, parent](bool) { refresh(parent); });
+        job->start(terminal_, SftpFileJob::Delete, {{path, {}}});
+    });
+    box->open();
+}
+
+void SftpFileTree::openInTerminal(const QByteArray &directory) {
+    for (unsigned char ch : directory) {
+        if (ch < 32 || ch == 127)
+            return showMessage(tr("Open in terminal"), tr("This path contains terminal control characters."), true);
+    }
+    auto quoted = directory;
+    quoted.replace("'", "'\\''");
+    if (!terminal_->sendBinaryData("cd '" + quoted + "'\r"))
+        return showMessage(tr("Open in terminal"), tr("The terminal is busy or disconnected."), true);
+    terminal_->setFocus(Qt::OtherFocusReason);
+}
+
+void SftpFileTree::showMenu(const QPoint &position) {
+    auto *item = tree_->itemAt(position);
+    if (!item) item = tree_->topLevelItem(0);
+    if (item) tree_->setCurrentItem(item);
+    const QPersistentModelIndex index(tree_->indexFromItem(item));
+    const bool valid = terminal_ && index.data(PathRole).isValid();
+    const bool entry = valid && index.parent().isValid();
+    const auto dir = item && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator ? index : QPersistentModelIndex(index.parent());
+    const auto path = index.data(PathRole).toByteArray();
+    const auto directory = dir.data(PathRole).toByteArray();
+    auto *menu = new QMenu(tree_);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto action = [&](const QString &text, bool enabled, auto callback) {
+        auto *act = menu->addAction(text, this, [this, index, callback] {
+            if (index.isValid() && terminal_ && !job_) callback();
+        });
+        act->setEnabled(enabled && !job_);
+    };
+    action(tr("Copy"), entry, [this, path] { copy(path); });
+    action(tr("Paste"), valid && !clipboardFiles(QApplication::clipboard()->mimeData()).isEmpty(),
+           [this, directory] { paste(directory); });
+    menu->addSeparator();
+    action(tr("Create directory"), valid, [this, dir] { editName(dir, tr("Create directory"), false, true); });
+    action(tr("Create file"), valid, [this, dir] { editName(dir, tr("Create file"), false, false); });
+    action(tr("Rename"), entry, [this, index] { editName(index, tr("Rename"), true, false); });
+    action(tr("Delete"), entry, [this, index] { confirmDelete(index); });
+    menu->addSeparator();
+    action(tr("Open in terminal"), valid, [this, directory] { openInTerminal(directory); });
+    action(tr("Properties"), valid, [this, path] { properties(path); });
+    menu->addSeparator();
+    menu->addAction(showHiddenAction_);
+    menu->popup(tree_->viewport()->mapToGlobal(position));
 }

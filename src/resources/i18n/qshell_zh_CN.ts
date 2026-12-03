@@ -707,6 +707,14 @@ Do you want to remove it from the recent list?</source>
             <source>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;版本: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</source>
             <translation>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;版本: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</translation>
         </message>
+        <message>
+            <source>Files</source>
+            <translation>文件</translation>
+        </message>
+        <message>
+            <source>Could not determine the working directory of this SSH terminal.</source>
+            <translation>无法获取此 SSH 终端的当前工作目录。</translation>
+        </message>
     </context>
     <context>
         <name>QObject</name>
@@ -891,6 +899,10 @@ Remove the old entry from:
         <message>
             <source>Failed to start shell</source>
             <translation>无法启动 Shell</translation>
+        </message>
+        <message>
+            <source>Open Current Working Directory in Files</source>
+            <translation>在文件中打开当前工作目录</translation>
         </message>
     </context>
     <context>
@@ -1535,6 +1547,145 @@ Remove the old entry from:
         <message>
             <source>Cannot read directory (error %1)</source>
             <translation>无法读取目录（错误 %1）</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>复制</translation>
+        </message>
+        <message>
+            <source>Paste</source>
+            <translation>粘贴</translation>
+        </message>
+        <message>
+            <source>Create directory</source>
+            <translation>创建目录</translation>
+        </message>
+        <message>
+            <source>Create file</source>
+            <translation>创建文件</translation>
+        </message>
+        <message>
+            <source>Rename</source>
+            <translation>重命名</translation>
+        </message>
+        <message>
+            <source>Delete</source>
+            <translation>删除</translation>
+        </message>
+        <message>
+            <source>Properties</source>
+            <translation>属性</translation>
+        </message>
+        <message>
+            <source>Open in terminal</source>
+            <translation>在终端中打开</translation>
+        </message>
+        <message>
+            <source>This path contains terminal control characters.</source>
+            <translation>此路径包含终端控制字符。</translation>
+        </message>
+        <message>
+            <source>The terminal is busy or disconnected.</source>
+            <translation>终端正忙或连接已断开。</translation>
+        </message>
+        <message>
+            <source>Copying…</source>
+            <translation>正在复制…</translation>
+        </message>
+        <message>
+            <source>Pasting…</source>
+            <translation>正在粘贴…</translation>
+        </message>
+        <message>
+            <source>Deleting…</source>
+            <translation>正在删除…</translation>
+        </message>
+        <message>
+            <source>Name</source>
+            <translation>名称</translation>
+        </message>
+        <message>
+            <source>Enter a single file or directory name.</source>
+            <translation>请输入单个文件或目录的名称。</translation>
+        </message>
+        <message>
+            <source>%1 (SFTP error %2)</source>
+            <translation>%1（SFTP 错误 %2）</translation>
+        </message>
+        <message>
+            <source>Path: %1</source>
+            <translation>路径：%1</translation>
+        </message>
+        <message>
+            <source>Other</source>
+            <translation>其他</translation>
+        </message>
+        <message>
+            <source>Directory</source>
+            <translation>目录</translation>
+        </message>
+        <message>
+            <source>File</source>
+            <translation>文件</translation>
+        </message>
+        <message>
+            <source>Symbolic link</source>
+            <translation>符号链接</translation>
+        </message>
+        <message>
+            <source>Type: %1</source>
+            <translation>类型：%1</translation>
+        </message>
+        <message>
+            <source>Permissions: %1</source>
+            <translation>权限：%1</translation>
+        </message>
+        <message>
+            <source>Size: %1 bytes</source>
+            <translation>大小：%1 字节</translation>
+        </message>
+        <message>
+            <source>Owner / group: %1 / %2</source>
+            <translation>用户 / 组：%1 / %2</translation>
+        </message>
+        <message>
+            <source>Modified: %1</source>
+            <translation>修改时间：%1</translation>
+        </message>
+        <message>
+            <source>Permanently delete %1 and its contents?</source>
+            <translation>永久删除 %1 及其内容？</translation>
+        </message>
+    </context>
+    <context>
+        <name>SftpFileJob</name>
+        <message>
+            <source>Already exists: %1</source>
+            <translation>已存在同名文件或目录：%1</translation>
+        </message>
+        <message>
+            <source>%1 (SFTP error %2)</source>
+            <translation>%1（SFTP 错误 %2）</translation>
+        </message>
+        <message>
+            <source>Cannot copy this file type: %1</source>
+            <translation>无法复制此类型的文件：%1</translation>
+        </message>
+        <message>
+            <source>Cannot read directory: %1</source>
+            <translation>无法读取目录：%1</translation>
+        </message>
+        <message>
+            <source>Unknown file type: %1</source>
+            <translation>未知文件类型：%1</translation>
+        </message>
+        <message>
+            <source>Invalid local filename: %1</source>
+            <translation>无效的本地文件名：%1</translation>
+        </message>
+        <message>
+            <source>Cannot create directory: %1</source>
+            <translation>无法创建目录：%1</translation>
         </message>
     </context>
     <context>

@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QAction>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QListView>
@@ -23,6 +24,9 @@
 #include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QTabWidget>
 #include <QTextBlock>
@@ -148,7 +152,7 @@ void checkTree() {
     reopen(a);
     files.directoryListed(id, {{".config", true}, {".profile", false}}, 0);
     auto *action = tree->actions().value(0);
-    require(tree->contextMenuPolicy() == Qt::ActionsContextMenu && action && action->isCheckable(),
+    require(tree->contextMenuPolicy() == Qt::CustomContextMenu && action && action->isCheckable(),
             "missing hidden files context action");
     require(child(a, ".config")->isHidden() && child(a, ".profile")->isHidden(), "dot entries visible by default");
     action->trigger();
@@ -158,6 +162,15 @@ void checkTree() {
     files.setRootPath("/");
     files.directoryListed(old, {{"late", false}}, 0);
     require(tree->topLevelItem(0)->childCount() == 0, "root change accepted an old reply");
+    files.setRootPath("/home/user");
+    files.openDirectory("/opt/project");
+    require(tree->currentItem()->text(0) == "/opt/project" && paths.last() == "/opt/project",
+            "directory outside login home was not opened");
+    files.openDirectory("/opt/project/private/work");
+    files.directoryListed(id, {}, LIBSSH2_FX_PERMISSION_DENIED);
+    require(tree->currentItem()->text(0) == "/opt/project/private/work" && paths.last() == "/opt/project/private/work",
+            "unlistable ancestor prevented direct navigation");
+
 }
 
 QAbstractButton *button(QWidget *widget, const QString &caption) {
@@ -496,6 +509,156 @@ void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directo
     closeEditor(dialog);
 }
 
+void checkFileMenu(QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh, const QString &fixture) {
+    auto run = [&](QTreeWidgetItem *item, const QString &name) {
+        tree->scrollToItem(item);
+        tree->customContextMenuRequested(tree->visualItemRect(item).center());
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        require(menu, "file context menu did not open");
+        QAction *chosen = nullptr;
+        for (auto *action : menu->actions()) {
+            require(action->text() != "Cut", "unexpected cut action");
+            if (action->text() == name) chosen = action;
+        }
+        require(chosen && chosen->isEnabled(), qPrintable("unavailable action " + name));
+        menu->close();
+        chosen->trigger();
+    };
+    auto nameDialog = [&](const QString &name) {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        require(dialog, "name prompt missing");
+        dialog->setTextValue(name);
+        dialog->accept();
+    };
+    auto message = [&] {
+        return qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+    };
+    auto read = [](const QString &path) {
+        QFile file(path);
+        require(file.open(QIODevice::ReadOnly), qPrintable("cannot read " + path));
+        return file.readAll();
+    };
+
+    const QString folder = "menu's files";
+    const QString remote = fixture + "/one/A/" + folder;
+    run(parent, "Create directory");
+    nameDialog(folder);
+    waitFor([&] { return child(parent, folder); }, "created directory not listed");
+    auto *dir = child(parent, folder);
+    run(dir, "Create file");
+    nameDialog("empty");
+    waitFor([&] { return child(dir, "empty"); }, "created file not listed");
+    run(child(dir, "empty"), "Rename");
+    nameDialog("renamed");
+    waitFor([&] { return child(dir, "renamed") && !child(dir, "empty"); }, "renamed file not refreshed");
+    run(child(dir, "renamed"), "Properties");
+    waitFor([&] { return message(); }, "properties did not open");
+    require(message()->text().contains(remote + "/renamed") && message()->text().contains("Size: 0 bytes")
+            && message()->text().contains("Permissions:"), "missing file attributes");
+    message()->accept();
+    run(child(dir, "renamed"), "Open in terminal");
+    require(ssh->sendBinaryData("pwd > terminal-cwd\r"), "cannot verify terminal cwd");
+    waitFor([&] { return QFileInfo(remote + "/terminal-cwd").size() > 0; }, "terminal did not enter containing directory");
+    require(read(remote + "/terminal-cwd").trimmed() == remote.toUtf8(), "incorrect terminal working directory");
+
+    const QString local = fixture + "/local folder";
+    require(QDir().mkpath(local + "/empty"), "cannot set up local source folder");
+    const QByteArray binary = QByteArray("\0\xff", 2).repeated(4 * 1024 * 1024 + 1);
+    QFile source(local + "/.binary");
+    require(source.open(QIODevice::WriteOnly) && source.write(binary) == binary.size(), "cannot populate local source");
+    source.close();
+    auto *mime = new QMimeData;
+    mime->setData("x-special/gnome-copied-files", "copy\n" + QUrl::fromLocalFile(local).toEncoded());
+    QApplication::clipboard()->setMimeData(mime);
+    run(child(dir, "renamed"), "Paste");
+    waitFor([&] { return child(dir, "local folder"); }, "directory upload failed");
+    const auto uploaded = remote + "/local folder";
+    require(QFileInfo(uploaded + "/empty").isDir() && read(uploaded + "/.binary") == binary,
+            "directory upload lost hidden, binary, or empty entries");
+    run(child(dir, "local folder"), "Copy");
+    waitFor([&] { return QApplication::clipboard()->mimeData()->hasUrls(); }, "remote copy did not publish local URLs");
+    const auto cache = QApplication::clipboard()->mimeData()->urls().first().toLocalFile();
+    require(QFileInfo(cache + "/empty").isDir() && read(cache + "/.binary") == binary, "clipboard download lost data");
+    run(parent, "Paste");
+    waitFor([&] { return child(parent, "local folder"); }, "remote to remote paste failed");
+    require(read(fixture + "/one/A/local folder/.binary") == binary, "remote paste lost binary contents");
+    run(dir, "Paste");
+    waitFor([&] { return message(); }, "paste collision not reported");
+    require(message()->text().contains("Already exists"), "missing name conflict explanation");
+    message()->accept();
+    require(read(uploaded + "/.binary") == binary &&
+            QDir(remote).entryList({".qshell-*"}, QDir::AllEntries | QDir::Hidden).isEmpty(),
+            "paste collision replaced existing file or leaked temporary directory");
+
+    const auto unsupported = fixture + "/with-link";
+    require(QDir().mkpath(unsupported + "/empty") && QFile::link(source.fileName(), unsupported + "/link"),
+            "cannot prepare interrupted upload");
+    auto *links = new QMimeData;
+    links->setUrls({QUrl::fromLocalFile(unsupported)});
+    QApplication::clipboard()->setMimeData(links);
+    run(dir, "Paste");
+    waitFor([&] { return message(); }, "unsupported source type was accepted");
+    message()->accept();
+    require(!QFileInfo::exists(remote + "/with-link") &&
+            QDir(remote).entryList({".qshell-*"}, QDir::AllEntries | QDir::Hidden).isEmpty(),
+            "failed paste leaked partial files");
+
+    run(dir, "Delete");
+    message()->button(QMessageBox::No)->click();
+    require(QFileInfo(remote).isDir(), "cancel deleted directory");
+    require(QFile::link(source.fileName(), remote + "/link"), "cannot create symlink fixture");
+    run(dir, "Delete");
+    message()->button(QMessageBox::Yes)->click();
+    waitFor([&] { return !child(parent, folder); }, "recursive delete failed");
+    require(!QFileInfo::exists(remote) && read(source.fileName()) == binary, "delete followed symlink or changed source");
+}
+
+void checkOpenWorkingDirectory(SSHTerminal *ssh, CollapsibleDockWidget *dock, QTreeWidget *tree,
+                               QTreeWidgetItem *parent, const QString &fixture) {
+    const QString target = fixture + "/one/A/.cwd test/deep";
+    require(QDir().mkpath(target), "cannot create working directory");
+    require(ssh->sendBinaryData("cd '" + target.toUtf8() + "' && touch ready\r"), "cannot change shell directory");
+    waitFor([&] { return QFileInfo::exists(target + "/ready"); }, "shell did not enter target directory");
+    require(ssh->sendBinaryData("printf preserved"), "cannot enter partial command");
+
+    button(dock->titleBarWidget(), "Sessions")->click();
+    button(dock->titleBarWidget(), "")->click();
+    dock->hide();
+    QByteArray resolved;
+    bool received = false;
+    const auto connection = QObject::connect(ssh, &SSHTerminal::workingDirectoryResolved, [&](const QByteArray &path) {
+        resolved = path;
+        received = true;
+    });
+    QTimer::singleShot(0, ssh, [] {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        require(menu, "SSH terminal context menu missing");
+        for (auto *action : menu->actions()) {
+            if (action->text() == "Open Current Working Directory in Files") {
+                require(action->isEnabled(), "working directory action disabled");
+                menu->close();
+                action->trigger();
+                return;
+            }
+        }
+        qFatal("missing working directory action");
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(10, 10), ssh->mapToGlobal(QPoint(10, 10)));
+    QApplication::sendEvent(ssh, &event);
+    waitFor([&] { return received; }, "SSH working directory query stalled");
+    QObject::disconnect(connection);
+    require(resolved == target.toUtf8(), qPrintable("unexpected SSH working directory: " + QString::fromUtf8(resolved)));
+    waitFor([&] {
+        require(tree->topLevelItem(0)->text(0) == fixture + "/one", "navigation discarded the login tree");
+        auto *hidden = child(parent, ".cwd test");
+        auto *deep = hidden ? child(hidden, "deep") : nullptr;
+        return deep && tree->isVisible() && !hidden->isHidden() && tree->currentItem() == deep &&
+               deep->isExpanded() && child(deep, "ready");
+    }, "terminal action did not reveal the live working directory");
+    require(ssh->sendBinaryData(" > preserved-input\r"), "cannot finish partial command");
+    waitFor([&] { return QFileInfo(target + "/preserved-input").size() == 9; }, "directory query damaged terminal input");
+}
+
 void checkLive(const QStringList &args) {
     const QString &fixture = args.at(1);
     auto *config = ConfigManager::instance();
@@ -541,6 +704,8 @@ void checkLive(const QStringList &args) {
     auto *a = child(root, "A");
     a->setExpanded(true);
     waitFor([&] { return child(a, "B"); }, "cannot read A");
+    checkFileMenu(tree, a, ssh, fixture);
+    checkOpenWorkingDirectory(ssh, dock, tree, a, fixture);
     checkEditor(window, tree, a, fixture);
     require(QFile::rename(fixture + "/one/A/before", fixture + "/one/A/after"), "fixture rename failed");
     reopen(a);

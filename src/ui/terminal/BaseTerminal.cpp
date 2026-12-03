@@ -1158,6 +1158,8 @@ void BaseTerminal::contextMenuEvent(QContextMenuEvent *event) {
 
     menu.addSeparator();
 
+    addSessionContextActions(menu);
+
     QMenu *splitMenu = menu.addMenu(tr("分屏"));
     QAction *splitLeftRightAction = splitMenu->addAction(tr("左右分屏"));
     QObject::connect(splitLeftRightAction, &QAction::triggered, this, [this]() {

@@ -60,6 +60,7 @@ protected:
 
     void changeEvent(QEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
+    virtual void addSessionContextActions(QMenu &) {}
     void contextMenuEvent(QContextMenuEvent *event) override;
 
 private slots:

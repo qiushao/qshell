@@ -16,6 +16,10 @@
 namespace {
 constexpr qsizetype ioBatchBytes = 256 * 1024;
 constexpr qsizetype sshPacketBytes = 32700;
+
+QByteArray temporarySibling(const QByteArray &path) {
+    return path.first(path.lastIndexOf('/') + 1) + ".qshell-" + QUuid::createUuid().toByteArray(QUuid::Id128);
+}
 }
 
 // ==================== SSHTerminal ====================
@@ -131,6 +135,7 @@ void SSHTerminal::onSocketReadyRead() {
     }
     purgeClosedX11Forwards();
     pumpSftp();
+    pumpWorkingDirectory();
     scheduleBufferedReads(true);
 
     // 重新启用通知
@@ -155,6 +160,12 @@ void SSHTerminal::scheduleBufferedReads(bool sftpPumped) {
     if (libssh2_poll_channel_read(channel_, 0) || libssh2_poll_channel_read(channel_, 1)
         || libssh2_channel_eof(channel_)
         || (waitingForWriteWindow_ && libssh2_channel_window_write(channel_) > 0)) {
+        scheduleIoPump();
+        return;
+    }
+    if (directoryQuery_ != DirectoryQuery::Idle &&
+        (!sftpPumped || (directoryQuery_ == DirectoryQuery::Read &&
+                        (libssh2_poll_channel_read(directoryChannel_, 0) || libssh2_channel_eof(directoryChannel_))))) {
         scheduleIoPump();
         return;
     }
@@ -183,6 +194,82 @@ void SSHTerminal::watchSessionWrite() {
     }
 }
 
+void SSHTerminal::addSessionContextActions(QMenu &menu) {
+    auto *action = menu.addAction(tr("Open Current Working Directory in Files"), this, [this] {
+        if (sftpHome_.isEmpty() || directoryQuery_ != DirectoryQuery::Idle) return;
+        directoryQuery_ = DirectoryQuery::Open;
+        scheduleIoPump();
+    });
+    action->setEnabled(!sftpHome_.isEmpty() && directoryQuery_ == DirectoryQuery::Idle);
+    menu.addSeparator();
+}
+
+void SSHTerminal::pumpWorkingDirectory() {
+    // Each QShell connection has one PTY. On OpenSSH its session leader and
+    // this non-PTY exec channel are children of the same sshd process. Query
+    // the foreground group without touching stdin (even inside an editor).
+    static constexpr char command[] = R"(exec sh -c '
+pid=$(ps -A -o ppid=,tpgid= | awk -v parent="$PPID" "$1")
+case "$pid" in ""|*[!0-9]*) exit 1;; esac
+if cd -P "/proc/$pid/cwd" 2>/dev/null; then
+    printf "\000n%s\000" "$PWD"
+else
+    exec lsof -a -p "$pid" -d cwd -F0n
+fi' sh '$1 == parent && $2 > 0 { pid=$2; n++ } END { if (n == 1) print pid }')";
+    int rc = 0;
+    while (directoryQuery_ != DirectoryQuery::Idle) {
+        switch (directoryQuery_) {
+        case DirectoryQuery::Idle: return;
+        case DirectoryQuery::Open:
+            directoryChannel_ = libssh2_channel_open_session(session_);
+            if (!directoryChannel_) {
+                rc = libssh2_session_last_errno(session_);
+                break;
+            }
+            directoryQuery_ = DirectoryQuery::Exec;
+            continue;
+        case DirectoryQuery::Exec:
+            rc = libssh2_channel_exec(directoryChannel_, command);
+            if (rc != 0) break;
+            directoryQuery_ = DirectoryQuery::Read;
+            continue;
+        case DirectoryQuery::Read: {
+            char buffer[4096];
+            rc = static_cast<int>(libssh2_channel_read(directoryChannel_, buffer, sizeof(buffer)));
+            if (rc > 0 && directoryOutput_.size() + rc <= 65536) {
+                directoryOutput_.append(buffer, rc);
+                continue;
+            }
+            if (rc == 0 && !libssh2_channel_eof(directoryChannel_)) return;
+            break;
+        }
+        case DirectoryQuery::Close:
+            rc = libssh2_channel_free(directoryChannel_);
+            if (rc == LIBSSH2_ERROR_EAGAIN) break;
+            directoryChannel_ = nullptr;
+            directoryQuery_ = DirectoryQuery::Idle;
+            // lsof -F0 and the /proc branch both produce a NUL-delimited name field.
+            const auto start = directoryOutput_.indexOf(QByteArrayLiteral("\0n/"));
+            const auto end = start < 0 ? -1 : directoryOutput_.indexOf('\0', start + 2);
+            const auto path = end < 0 ? QByteArray() : directoryOutput_.mid(start + 2, end - start - 2);
+            directoryOutput_.clear();
+            emit workingDirectoryResolved(path);
+            return;
+        }
+        if (rc == LIBSSH2_ERROR_EAGAIN) {
+            watchSessionWrite();
+            return;
+        }
+        if (rc != 0) directoryOutput_.clear();
+        if (!directoryChannel_) {
+            directoryQuery_ = DirectoryQuery::Idle;
+            emit workingDirectoryResolved({});
+            return;
+        }
+        directoryQuery_ = DirectoryQuery::Close;
+    }
+}
+
 void SSHTerminal::listDirectory(quint64 requestId, const QByteArray &path) {
     enqueueSftp({Operation::List, requestId, path, {}});
 }
@@ -197,11 +284,21 @@ quint64 SSHTerminal::writeFile(const QByteArray &path, const QByteArray &content
     return nextFileRequest_;
 }
 
+void SSHTerminal::manageFile(Operation operation, const QByteArray &path, QObject *context, FileResult result,
+                             const QByteArray &destination, const QSharedPointer<QFile> &localFile) {
+    SftpRequest request{operation, 0, path, {}};
+    request.destination = destination;
+    request.localFile = localFile;
+    request.context = context;
+    request.result = std::move(result);
+    enqueueSftp(request);
+}
+
 void SSHTerminal::enqueueSftp(const SftpRequest &request) {
     if (sftpHome_.isEmpty()) return;
     sftpRequests_.enqueue(request);
     if (sftpState_ == SftpState::Idle)
-        sftpState_ = sftpRequests_.head().operation == Operation::List ? SftpState::Open : SftpState::Stat;
+        sftpState_ = SftpState::Dispatch;
     scheduleIoPump();
 }
 
@@ -221,10 +318,12 @@ void SSHTerminal::finishSftp(int error) {
     written_ = 0;
     sftpState_ = SftpState::Idle;
     if (!sftpRequests_.isEmpty()) {
-        sftpState_ = sftpRequests_.head().operation == Operation::List ? SftpState::Open : SftpState::Stat;
+        sftpState_ = SftpState::Dispatch;
         scheduleIoPump();
     }
-    if (request.operation == Operation::List) emit directoryListed(request.id, entries, error);
+    if (request.result) {
+        if (request.context) request.result(error, entries, fileAttrs_);
+    } else if (request.operation == Operation::List) emit directoryListed(request.id, entries, error);
     else emit fileTransferred(request.id, request.operation == Operation::Read ? request.contents : QByteArray(), error, request.writable);
 }
 
@@ -254,10 +353,47 @@ void SSHTerminal::pumpSftp() {
                 return;
             }
             break;
+        case SftpState::Dispatch: {
+            const auto &request = sftpRequests_.head();
+            if (request.result && !request.context) {
+                finishSftp(0);
+                return;
+            }
+            const auto *path = request.path.constData();
+            switch (request.operation) {
+            case Operation::Mkdir: rc = libssh2_sftp_mkdir(sftp_, path, 0777); break;
+            case Operation::Unlink: rc = libssh2_sftp_unlink(sftp_, path); break;
+            case Operation::Rmdir: rc = libssh2_sftp_rmdir(sftp_, path); break;
+            case Operation::Rename:
+                rc = libssh2_sftp_rename_ex(sftp_, path, request.path.size(), request.destination.constData(),
+                                            request.destination.size(), 0);
+                break;
+            case Operation::Upload:
+                tempPath_ = temporarySibling(request.path);
+                sftpState_ = SftpState::CreateTemp;
+                continue;
+            case Operation::Create:
+            case Operation::List:
+                sftpState_ = SftpState::Open;
+                continue;
+            default:
+                sftpState_ = SftpState::Stat;
+                continue;
+            }
+            if (rc == 0) {
+                finishSftp(0);
+                return;
+            }
+            break;
+        }
         case SftpState::Stat: {
             const auto &request = sftpRequests_.head();
             rc = libssh2_sftp_lstat(sftp_, request.path.constData(), &fileAttrs_);
             if (rc == 0) {
+                if (request.operation == Operation::Inspect) {
+                    finishSftp(0);
+                    return;
+                }
                 if (!(fileAttrs_.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) || !LIBSSH2_SFTP_S_ISREG(fileAttrs_.permissions)) {
                     finishSftp(notRegularFile);
                     return;
@@ -291,12 +427,15 @@ void SSHTerminal::pumpSftp() {
             const auto &request = sftpRequests_.head();
             const bool list = request.operation == Operation::List;
             // Check write access to the original before staging a replacement.
-            const auto flags = request.operation == Operation::Write ? LIBSSH2_FXF_WRITE : LIBSSH2_FXF_READ;
+            auto flags = request.operation == Operation::Write ? LIBSSH2_FXF_WRITE : LIBSSH2_FXF_READ;
+            if (request.operation == Operation::Create) flags = LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL;
             sftpHandle_ = libssh2_sftp_open_ex(sftp_, request.path.constData(), request.path.size(), list ? 0 : flags,
-                                               0, list ? LIBSSH2_SFTP_OPENDIR : LIBSSH2_SFTP_OPENFILE);
+                                               0666, list ? LIBSSH2_SFTP_OPENDIR : LIBSSH2_SFTP_OPENFILE);
             if (sftpHandle_) {
                 if (list) sftpState_ = SftpState::List;
-                else sftpState_ = request.operation == Operation::Read ? SftpState::Read : SftpState::CloseProbe;
+                else if (request.operation == Operation::Create) sftpState_ = SftpState::Close;
+                else if (request.operation == Operation::Write) sftpState_ = SftpState::CloseProbe;
+                else sftpState_ = SftpState::Read;
                 continue;
             }
             rc = libssh2_session_last_errno(session_);
@@ -321,8 +460,15 @@ void SSHTerminal::pumpSftp() {
             break;
         }
         case SftpState::Read: {
-            auto &contents = sftpRequests_.head().contents;
+            auto &request = sftpRequests_.head();
+            auto &contents = request.contents;
             rc = static_cast<int>(libssh2_sftp_read(sftpHandle_, buffer, sizeof(buffer)));
+            if (rc > 0 && request.localFile) {
+                if (request.localFile->write(buffer, rc) == rc) continue;
+                transferError_ = localIoError;
+                sftpState_ = SftpState::Close;
+                continue;
+            }
             if (rc > 0 && contents.size() + rc <= maxEditorBytes) {
                 contents.append(buffer, rc);
                 continue;
@@ -339,7 +485,7 @@ void SSHTerminal::pumpSftp() {
             if (rc != LIBSSH2_ERROR_EAGAIN) sftpHandle_ = nullptr;
             if (rc == 0) {
                 const auto &path = sftpRequests_.head().path;
-                tempPath_ = path.first(path.lastIndexOf('/') + 1) + ".qshell-" + QUuid::createUuid().toByteArray(QUuid::Id128);
+                tempPath_ = temporarySibling(path);
                 sftpState_ = SftpState::CreateTemp;
                 continue;
             }
@@ -354,7 +500,19 @@ void SSHTerminal::pumpSftp() {
             rc = libssh2_session_last_errno(session_);
             break;
         case SftpState::Write: {
-            const auto &data = sftpRequests_.head().contents;
+            auto &request = sftpRequests_.head();
+            auto &data = request.contents;
+            if (request.operation == Operation::Upload && written_ == data.size()) {
+                data.resize(ioBatchBytes);
+                const auto count = request.localFile->read(data.data(), data.size());
+                if (count <= 0) {
+                    if (count < 0) transferError_ = localIoError;
+                    sftpState_ = SftpState::Close;
+                    continue;
+                }
+                data.resize(count);
+                written_ = 0;
+            }
             if (written_ == data.size()) {
                 sftpState_ = SftpState::SetMode;
                 continue;
@@ -384,7 +542,12 @@ void SSHTerminal::pumpSftp() {
             if (rc != LIBSSH2_ERROR_EAGAIN) {
                 sftpHandle_ = nullptr;
                 if (!transferError_) transferError_ = sftpError(rc);
-                if (sftpRequests_.head().operation == Operation::Write) {
+                const auto operation = sftpRequests_.head().operation;
+                if (operation == Operation::Upload) {
+                    sftpState_ = transferError_ ? SftpState::RemoveTemp : SftpState::StandardRename;
+                    continue;
+                }
+                if (operation == Operation::Write) {
                     sftpState_ = transferError_ ? SftpState::RemoveTemp : SftpState::Rename;
                     continue;
                 }
@@ -401,6 +564,8 @@ void SSHTerminal::pumpSftp() {
                     sftpState_ = SftpState::StandardRename;
                     continue;
                 }
+            } else if (sftpRequests_.head().operation == Operation::Upload) {
+                rc = libssh2_sftp_rename_ex(sftp_, tempPath_.constData(), tempPath_.size(), path.constData(), path.size(), 0);
             } else {
                 rc = libssh2_sftp_rename(sftp_, tempPath_.constData(), path.constData());
             }
@@ -1302,6 +1467,12 @@ void SSHTerminal::purgeClosedX11Forwards()
 
 void SSHTerminal::cleanup() {
     running_ = false;
+    directoryQuery_ = DirectoryQuery::Idle;
+    directoryOutput_.clear();
+    if (directoryChannel_) {
+        libssh2_channel_free(directoryChannel_);
+        directoryChannel_ = nullptr;
+    }
     closeSftp();
     pendingWrite_.clear();
     activeWrite_.clear();
