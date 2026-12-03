@@ -41,19 +41,12 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     filesButton_->setEnabled(false);
 
     contentWidget_ = new QStackedWidget(this);
-    fileTree_ = new SftpFileTree(contentWidget_);
-    connect(fileTree_, &SftpFileTree::openFile, this, [this](const QByteArray &path) {
-        if (terminal_ && !terminal_->sftpHome().isEmpty())
-            SftpTextEditor::openFile(terminal_, path);
-    });
     contentWidget_->addWidget(sessionTree);
-    contentWidget_->addWidget(fileTree_);
     setWidget(contentWidget_);
-    connect(filesButton_, &QPushButton::toggled, this, [this, sessionTree](bool checked) {
-        contentWidget_->setCurrentWidget(checked ? fileTree_ : sessionTree);
-        if (checked && terminal_ && !fileTree_->hasRoot()) {
-            fileTree_->setRootPath(terminal_->sftpHome());
-        }
+    connect(group, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *button) {
+        if (!terminal_) return;
+        fileViews_[terminal_].showFiles = button == filesButton_;
+        updateFileView();
     });
 
     setTitleBarWidget(titleBar_);
@@ -65,16 +58,28 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
 
 void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
     if (terminal_ == terminal) return;
-    if (terminal_) {
-        disconnect(terminal_, nullptr, this, nullptr);
-        disconnect(terminal_, nullptr, fileTree_, nullptr);
-        disconnect(fileTree_, nullptr, terminal_, nullptr);
-    }
     terminal_ = terminal;
-    if (terminal) {
-        connect(terminal, &SSHTerminal::sftpHomeChanged, this, &CollapsibleDockWidget::updateFileView);
-        connect(terminal, &SSHTerminal::directoryListed, fileTree_, &SftpFileTree::directoryListed);
-        connect(fileTree_, &SftpFileTree::listDirectory, terminal, &SSHTerminal::listDirectory);
+    if (terminal && !fileViews_.contains(terminal)) {
+        auto *tree = new SftpFileTree(contentWidget_);
+        contentWidget_->addWidget(tree);
+        fileViews_.insert(terminal, {tree});
+        connect(terminal, &SSHTerminal::directoryListed, tree, &SftpFileTree::directoryListed);
+        connect(tree, &SftpFileTree::listDirectory, terminal, &SSHTerminal::listDirectory);
+        connect(tree, &SftpFileTree::openFile, terminal, [terminal](const QByteArray &path) {
+            if (!terminal->sftpHome().isEmpty()) SftpTextEditor::openFile(terminal, path);
+        });
+        connect(terminal, &SSHTerminal::sftpHomeChanged, this, [this, terminal, tree] {
+            if (terminal->sftpHome().isEmpty()) {
+                tree->setRootPath({});
+                fileViews_[terminal].showFiles = false;
+            }
+            if (terminal_ == terminal) updateFileView();
+        });
+        connect(terminal, &QObject::destroyed, this, [this, terminal, tree] {
+            fileViews_.remove(terminal);
+            if (!terminal_) updateFileView();
+            tree->deleteLater();
+        });
     }
     updateFileView();
 }
@@ -82,9 +87,15 @@ void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
 void CollapsibleDockWidget::updateFileView() {
     const bool available = terminal_ && !terminal_->sftpHome().isEmpty();
     filesButton_->setEnabled(available);
-    if (!available) sessionsButton_->setChecked(true);
-    const bool load = available && filesButton_->isChecked();
-    fileTree_->setRootPath(load ? terminal_->sftpHome() : QByteArray());
+    const auto view = fileViews_.value(terminal_);
+    if (available && view.showFiles) {
+        filesButton_->setChecked(true);
+        contentWidget_->setCurrentWidget(view.tree);
+        if (!view.tree->hasRoot()) view.tree->setRootPath(terminal_->sftpHome());
+    } else {
+        sessionsButton_->setChecked(true);
+        contentWidget_->setCurrentIndex(0);
+    }
 }
 
 void CollapsibleDockWidget::toggleCollapse()

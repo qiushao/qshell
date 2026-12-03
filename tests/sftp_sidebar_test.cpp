@@ -17,12 +17,14 @@
 #include <QListView>
 #include <QListWidget>
 #include <QScrollBar>
+#include <QStackedWidget>
 #include <QDeadlineTimer>
 #include <QKeyEvent>
 #include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QTabWidget>
 #include <QTextBlock>
 #include <QMessageBox>
 #include <QPushButton>
@@ -510,8 +512,7 @@ void checkLive(const QStringList &args) {
     int completed = 0;
     MainWindow window;
     auto *dock = window.findChild<CollapsibleDockWidget *>();
-    auto *view = dock->findChild<SftpFileTree *>();
-    auto *tree = view->findChild<QTreeWidget *>();
+    auto *pages = qobject_cast<QStackedWidget *>(dock->widget());
     auto *sessions = dock->findChild<SessionTreeWidget *>();
     auto *files = button(dock, "Files");
     auto *sessionButton = button(dock, "Sessions");
@@ -520,6 +521,8 @@ void checkLive(const QStringList &args) {
     require(window.openSessionById("0"), "first SSH login failed");
     auto *ssh = qobject_cast<SSHTerminal *>(window.getCurrentSession());
     waitFor([&] { return files->isEnabled(); }, "SFTP initialization failed");
+    auto *view = dock->findChild<SftpFileTree *>();
+    auto *tree = view->findChild<QTreeWidget *>();
     require(!tree->topLevelItemCount(), "listed home before opening Files");
     auto *selected = sessions->topLevelItem(0);
     selected->setExpanded(true);
@@ -574,20 +577,38 @@ void checkLive(const QStringList &args) {
     require(sessions->currentItem() == selected && selected->isExpanded(), "session tree state was lost");
     files->click();
 
-    // Switch to another ready SSH tab with a request outstanding.
+    tree->setCurrentItem(child(b, "added"));
+    tree->verticalScrollBar()->setValue(128);
+    const int scroll = tree->verticalScrollBar()->value();
     require(window.openSessionById("1"), "second SSH login failed");
     waitFor([&] { return files->isEnabled(); }, "second SFTP initialization failed");
     files->click();
-    root = tree->topLevelItem(0);
-    waitFor([&] { return child(root, "second-server"); }, "second server missing");
-    checkReadOnly(window, tree, child(root, "second-server"));
-    reopen(root);
+    auto *secondTree = pages->currentWidget()->findChild<QTreeWidget *>();
+    auto *secondRoot = secondTree->topLevelItem(0);
+    waitFor([&] { return child(secondRoot, "second-server"); }, "second server missing");
+    checkReadOnly(window, secondTree, child(secondRoot, "second-server"));
+    QFile lateEntry(fixture + "/two/late-entry");
+    require(lateEntry.open(QIODevice::WriteOnly), "cannot add file to second server");
+    lateEntry.close();
+    reopen(secondRoot);
     require(window.switchToTabIndex(0), "tab switch failed");
     root = tree->topLevelItem(0);
     waitFor([&] { return child(root, "bulk"); }, "first server missing after switching");
     require(!child(root, "second-server"), "previous server populated the active tree");
 
-    child(root, "bulk")->setExpanded(true);
+    a = child(root, "A");
+    require(pages->currentWidget() == view && a && a->isExpanded(), "switching sessions collapsed the first directory");
+    b = child(a, "B");
+    require(b && b->isExpanded() && child(b, "added") && tree->currentItem() == child(b, "added") &&
+            tree->verticalScrollBar()->value() == scroll, "switching sessions lost the nested tree state");
+    waitFor([&] { return child(secondRoot, "late-entry"); }, "background listing did not update its own session");
+    require(!child(root, "late-entry"), "background listing leaked into the active session");
+
+    require(window.switchToTabIndex(1), "cannot return to second server");
+    sessionButton->click();
+    require(window.switchToTabIndex(0) && files->isChecked() && pages->currentWidget() == view,
+            "second session's sidebar choice hid the first file tree");
+    reopen(child(root, "bulk"));
     QApplication::processEvents();
     require(window.disconnectCurrentSession(), "disconnect failed");
     require(!files->isEnabled() && sessionButton->isChecked() && !tree->topLevelItemCount(), "stale disconnected tree");
@@ -601,14 +622,21 @@ void checkLive(const QStringList &args) {
     ssh->splitRequested(ssh, Qt::Horizontal);
     require(!files->isEnabled() && sessionButton->isChecked(), "empty split kept Files enabled");
     ssh->activated(ssh);
-    require(files->isEnabled(), "selecting SSH split did not restore Files");
-    require(window.switchToTabIndex(1), "cannot select second server");
+    require(files->isEnabled() && files->isChecked() && pages->currentWidget() == view, "selecting SSH split did not restore Files");
+    require(window.switchToTabIndex(1) && sessionButton->isChecked(), "second session lost its sidebar choice");
     files->click();
+    ssh->disconnect();
+    require(!tree->topLevelItemCount() && files->isChecked() && secondTree->isVisible(),
+            "disconnecting an inactive session changed the active file tree");
+    QPointer<SftpFileTree> firstView(view);
+    window.findChild<QTabWidget *>()->tabCloseRequested(0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(!firstView && files->isEnabled() && secondTree->isVisible(), "closing a background session kept its tree or hid the active one");
     QTimer acknowledge;
     bool closed = false;
     QObject::connect(&acknowledge, &QTimer::timeout, [&] {
         if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-            require(!files->isEnabled() && !tree->topLevelItemCount(), "remote logout retained the old tree");
+            require(!files->isEnabled() && !secondTree->topLevelItemCount(), "remote logout retained the old tree");
             dialog->accept();
             closed = true;
         }

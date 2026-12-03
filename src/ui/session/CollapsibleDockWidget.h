@@ -3,6 +3,7 @@
 #define COLLAPSIBLEDOCKWIDGET_H
 
 #include <QDockWidget>
+#include <QHash>
 #include <QPointer>
 #include <QPushButton>
 #include <QWidget>
@@ -31,7 +32,11 @@ private:
     QPushButton *sessionsButton_;
     QPushButton *filesButton_;
     QStackedWidget *contentWidget_;
-    SftpFileTree *fileTree_;
+    struct FileView {
+        SftpFileTree *tree = nullptr;
+        bool showFiles = false;
+    };
+    QHash<SSHTerminal *, FileView> fileViews_;
     QPointer<SSHTerminal> terminal_;
     QWidget *titleBar_;
     int expandedWidth_;
