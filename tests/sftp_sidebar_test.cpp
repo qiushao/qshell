@@ -70,11 +70,21 @@ void checkWheelZoom() {
     auto font = editor.font();
     font.setPointSize(12);
     editor.setFont(font);
-    editor.setPlainText(QStringLiteral("line\n").repeated(200));
+    editor.setPlainText(QStringLiteral(" \tX\n    X\n") + QStringLiteral("line\n").repeated(200));
     editor.show();
     QApplication::processEvents();
     auto *gutter = editor.findChild<QWidget *>("lineNumberArea");
     const int width = gutter->width();
+    auto checkTab = [&] {
+        QTextCursor tab(editor.document()->begin());
+        tab.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 2);
+        QTextCursor spaces(editor.document()->begin().next());
+        spaces.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, 4);
+        require(editor.document()->begin().text() == " \tX" &&
+                qAbs(editor.cursorRect(tab).x() - editor.cursorRect(spaces).x()) <= 1,
+                "tab did not align to a four-space stop");
+    };
+    checkTab();
     auto wheel = [&](int delta, Qt::KeyboardModifiers modifiers) {
         const QPoint pos = editor.viewport()->rect().center();
         QWheelEvent event(pos, editor.viewport()->mapToGlobal(pos), {}, QPoint(0, delta),
@@ -84,10 +94,12 @@ void checkWheelZoom() {
     for (bool readOnly : {false, true}) {
         editor.setReadOnly(readOnly);
         wheel(240, Qt::ControlModifier);
+        checkTab();
         require(editor.font().pointSizeF() == 14 && editor.document()->defaultFont().pointSizeF() == 14 &&
                 gutter->width() > width, "Ctrl+wheel did not enlarge text and line numbers");
         wheel(-120, Qt::ControlModifier);
         wheel(-120, Qt::ControlModifier);
+        checkTab();
         require(editor.font().pointSizeF() == 12 && gutter->width() == width, "Ctrl+wheel did not restore the font");
     }
     editor.verticalScrollBar()->setValue(0);

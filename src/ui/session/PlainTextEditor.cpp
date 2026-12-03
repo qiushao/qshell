@@ -30,7 +30,7 @@ PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), line
         if (rect.contains(viewport()->rect())) updateLineNumberArea();
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &PlainTextEditor::highlightCurrentLine);
-    updateLineNumberArea();
+    updateFontMetrics();
     highlightCurrentLine();
 }
 
@@ -142,7 +142,7 @@ void PlainTextEditor::resizeEvent(QResizeEvent *event) {
 
 void PlainTextEditor::changeEvent(QEvent *event) {
     QPlainTextEdit::changeEvent(event);
-    if (event->type() == QEvent::FontChange) updateLineNumberArea();
+    if (event->type() == QEvent::FontChange) updateFontMetrics();
 }
 
 void PlainTextEditor::wheelEvent(QWheelEvent *event) {
@@ -199,6 +199,11 @@ void PlainTextEditor::highlightCurrentLine() {
     selection.cursor = textCursor();
     selection.cursor.clearSelection();
     setExtraSelections({selection});
+}
+
+void PlainTextEditor::updateFontMetrics() {
+    setTabStopDistance(QFontMetricsF(font(), this).horizontalAdvance(QLatin1Char(' ')) * 4);
+    updateLineNumberArea();
 }
 
 void PlainTextEditor::updateLineNumberArea() {

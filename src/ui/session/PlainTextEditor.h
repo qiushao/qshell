@@ -21,6 +21,7 @@ private:
     void moveLines(bool up);
     void toggleLineComment();
     void highlightCurrentLine();
+    void updateFontMetrics();
     void updateLineNumberArea();
 
     EditorLanguage language_ = EditorLanguage::PlainText;
