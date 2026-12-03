@@ -47,7 +47,7 @@ private:
 
     static constexpr int COLLAPSED_WIDTH = 24;
     static constexpr int MIN_WIDTH = 20;
-    static constexpr int MAX_WIDTH = 480;
+    static constexpr int MAX_WIDTH = 720;
 };
 
 
