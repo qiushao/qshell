@@ -9,6 +9,7 @@
 #include <QWidget>
 
 class QStackedWidget;
+class QToolButton;
 class SftpFileTree;
 class SSHTerminal;
 
@@ -27,10 +28,11 @@ protected:
 
 private:
     void updateFileView();
+    void updateButtonLabels();
 
     QPushButton *toggleButton_;
-    QPushButton *sessionsButton_;
-    QPushButton *filesButton_;
+    QToolButton *sessionsButton_;
+    QToolButton *filesButton_;
     QStackedWidget *contentWidget_;
     struct FileView {
         SftpFileTree *tree = nullptr;

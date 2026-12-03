@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QStyle>
 #include <QTimer>
+#include <QToolButton>
 #include <QMainWindow>
 
 CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent)
@@ -25,14 +26,20 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     toggleButton_->setFixedSize(20, 20);
     toggleButton_->setIcon(style()->standardIcon(QStyle::SP_ArrowLeft));
     toggleButton_->setFlat(true);
-    toggleButton_->setToolTip(tr("Collapse/Expand"));
 
     layout->addWidget(toggleButton_);
     layout->addStretch();
-    sessionsButton_ = new QPushButton(tr("Sessions"), titleBar_);
-    filesButton_ = new QPushButton(tr("Files"), titleBar_);
+    sessionsButton_ = new QToolButton(titleBar_);
+    filesButton_ = new QToolButton(titleBar_);
+    sessionsButton_->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
+    filesButton_->setIcon(style()->standardIcon(QStyle::SP_DirIcon));
+    updateButtonLabels();
     auto *group = new QButtonGroup(this);
+    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
     for (auto *button : {sessionsButton_, filesButton_}) {
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIconSize(QSize(iconSize, iconSize));
+        button->setAutoRaise(true);
         button->setCheckable(true);
         group->addButton(button);
         layout->addWidget(button);
@@ -143,9 +150,15 @@ void CollapsibleDockWidget::toggleCollapse()
 
 void CollapsibleDockWidget::changeEvent(QEvent *event) {
     QDockWidget::changeEvent(event);
-    if (event->type() == QEvent::LanguageChange) {
-        sessionsButton_->setText(tr("Sessions"));
-        filesButton_->setText(tr("Files"));
-        toggleButton_->setToolTip(tr("Collapse/Expand"));
+    if (event->type() == QEvent::LanguageChange) updateButtonLabels();
+}
+
+void CollapsibleDockWidget::updateButtonLabels() {
+    toggleButton_->setToolTip(tr("Collapse/Expand"));
+    sessionsButton_->setText(tr("Sessions"));
+    filesButton_->setText(tr("Files"));
+    for (auto *button : {sessionsButton_, filesButton_}) {
+        button->setToolTip(button->text());
+        button->setAccessibleName(button->text());
     }
 }

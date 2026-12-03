@@ -31,6 +31,7 @@
 #include <QStringConverter>
 #include <QStyle>
 #include <QThread>
+#include <QToolButton>
 #include <QWheelEvent>
 
 namespace {
@@ -159,8 +160,8 @@ void checkTree() {
     require(tree->topLevelItem(0)->childCount() == 0, "root change accepted an old reply");
 }
 
-QPushButton *button(QWidget *widget, const QString &caption) {
-    for (auto *candidate : widget->findChildren<QPushButton *>())
+QAbstractButton *button(QWidget *widget, const QString &caption) {
+    for (auto *candidate : widget->findChildren<QAbstractButton *>())
         if (candidate->text() == caption) return candidate;
     qFatal("Cannot find button %s", qPrintable(caption));
 }
@@ -514,8 +515,14 @@ void checkLive(const QStringList &args) {
     auto *dock = window.findChild<CollapsibleDockWidget *>();
     auto *pages = qobject_cast<QStackedWidget *>(dock->widget());
     auto *sessions = dock->findChild<SessionTreeWidget *>();
-    auto *files = button(dock, "Files");
-    auto *sessionButton = button(dock, "Sessions");
+    auto *files = button(dock->titleBarWidget(), "Files");
+    auto *sessionButton = button(dock->titleBarWidget(), "Sessions");
+    for (auto *control : {sessionButton, files}) {
+        auto *tool = qobject_cast<QToolButton *>(control);
+        require(tool && !tool->icon().isNull() && tool->toolButtonStyle() == Qt::ToolButtonIconOnly &&
+                tool->autoRaise() && tool->toolTip() == tool->text() && tool->accessibleName() == tool->text(),
+                "sidebar view button is missing its toolbar icon or label");
+    }
     require(!files->isEnabled() && sessionButton->isChecked(), "incorrect initial sidebar state");
     window.show();
     require(window.openSessionById("0"), "first SSH login failed");
@@ -565,7 +572,7 @@ void checkLive(const QStringList &args) {
     require(ssh->sendBinaryData("printf '%s%s\\n' SFTP_ INTERACTIVE\r"), "shell input failed");
     waitFor([&] { return ssh->getScreenText().contains("SFTP_INTERACTIVE"); }, "terminal I/O stalled");
     waitFor([&] { return bulk->childCount() == 2048; }, "large listing stalled or lost entries");
-    auto *arrow = button(dock, "");
+    auto *arrow = button(dock->titleBarWidget(), "");
     require(files->geometry().right() == dock->titleBarWidget()->layout()->contentsRect().right(),
             "sidebar buttons are not aligned to the right edge");
     arrow->click();
