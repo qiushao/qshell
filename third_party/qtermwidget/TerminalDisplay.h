@@ -21,6 +21,8 @@
 #ifndef TERMINALDISPLAY_H
 #define TERMINALDISPLAY_H
 
+#include <functional>
+#include <utility>
 #include <QColor>
 #include <QPointer>
 #include <QWidget>
@@ -197,6 +199,9 @@ public:
     uint lineSpacing() const;
 
     void emitSelection(bool useXselection,bool appendReturn);
+    void setClipboardTextReader(std::function<QString(QClipboard::Mode)> reader) {
+        _clipboardTextReader = std::move(reader);
+    }
 
     /** change and wrap text corresponding to paste mode **/
     void bracketText(QString& text) const;
@@ -786,6 +791,7 @@ private:
     // the window onto the terminal screen which this display
     // is currently showing.
     QPointer<ScreenWindow> _screenWindow;
+    std::function<QString(QClipboard::Mode)> _clipboardTextReader;
 
     bool _allowBell;
 

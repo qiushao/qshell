@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "SettingDialog.h"
+#include "TerminalDisplay.h"
 #include "command/CommandButtonBar.h"
 #include "core/ConfigManager.h"
 #include "core/LanguageManager.h"
@@ -14,6 +15,7 @@
 #include "ui/terminal/LocalTerminal.h"
 #include "ui/terminal/SSHTerminal.h"
 #include "ui/terminal/SerialTerminal.h"
+#include "ui/terminal/X11Clipboard.h"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -1106,6 +1108,20 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
         return;
     }
 
+    const auto platform = QGuiApplication::platformName();
+    if (platform == QStringLiteral("xcb") || platform == QStringLiteral("windows") || platform == QStringLiteral("cocoa")) {
+        terminal->findChild<TerminalDisplay *>()->setClipboardTextReader([this](QClipboard::Mode mode) {
+            auto *clipboard = QApplication::clipboard();
+            const bool owned = mode == QClipboard::Selection ? clipboard->ownsSelection() : clipboard->ownsClipboard();
+            if (!owned) {
+                const auto sessions = findChildren<SSHTerminal *>();
+                for (const auto *session : sessions) {
+                    if (session->hasX11Clients()) return X11Clipboard::readText(mode);
+                }
+            }
+            return clipboard->text(mode);
+        });
+    }
     if (auto *ssh = qobject_cast<SSHTerminal *>(terminal)) {
         connect(ssh, &SSHTerminal::workingDirectoryResolved, this, [this, ssh](const QByteArray &path) {
             if (currentTab_ != ssh || ssh->sftpHome().isEmpty()) return;

@@ -16,6 +16,15 @@ if (UNIX)
 endif ()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(x11_clipboard_test x11_clipboard_test.cpp ../src/ui/terminal/X11Clipboard.cpp)
+    target_include_directories(x11_clipboard_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(x11_clipboard_test Qt::Gui)
+    # Use a private display so the test never takes over the desktop clipboard.
+    find_program(XVFB_RUN xvfb-run)
+    if (XVFB_RUN)
+        add_test(NAME x11_clipboard_test COMMAND ${XVFB_RUN} -a $<TARGET_FILE:x11_clipboard_test>)
+        set_tests_properties(x11_clipboard_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=xcb" TIMEOUT 20)
+    endif ()
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if (Python3_Interpreter_FOUND)
         add_test(NAME lua_serial_integration_test

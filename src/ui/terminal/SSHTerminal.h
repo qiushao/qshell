@@ -31,6 +31,7 @@ public:
     ~SSHTerminal() override;
     void connect() override;
     void disconnect() override;
+    bool hasX11Clients() const { return !x11Chans_.empty(); }
     const QByteArray &sftpHome() const { return sftpHome_; }
     void listDirectory(quint64 requestId, const QByteArray &path);
 

@@ -6,6 +6,7 @@
 #include "ui/MainWindow.h"
 #include "core/ConfigManager.h"
 #include "core/LanguageManager.h"
+#include "ui/terminal/X11Clipboard.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -42,6 +43,10 @@ int main(int argc, char *argv[])
 {
     Q_INIT_RESOURCE(qtermwidget);
     QApplication a(argc, argv);
+    const auto arguments = QCoreApplication::arguments();
+    if (arguments.size() == 3 && arguments.at(1) == X11Clipboard::readerOption) {
+        return X11Clipboard::writeTextToStdout(arguments.at(2));
+    }
 
     // 设置应用信息
     QCoreApplication::setApplicationName("qshell");

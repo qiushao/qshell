@@ -69,6 +69,7 @@ set(SRC_FILES main.cpp
         ui/terminal/LocalTerminal.cpp
         ui/terminal/SSHTerminal.h
         ui/terminal/SSHTerminal.cpp
+        ui/terminal/X11Clipboard.cpp
         ui/terminal/SshSocket.h
         ui/command/CommandHistoryDialog.cpp
         ui/command/CommandWindow.cpp

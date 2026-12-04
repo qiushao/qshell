@@ -3033,8 +3033,11 @@ void TerminalDisplay::emitSelection(bool useXselection, bool appendReturn) {
         return;
 
     // Paste Clipboard by simulating keypress events
-    QString text = QApplication::clipboard()->text(
-            useXselection ? QClipboard::Selection : QClipboard::Clipboard);
+    QPointer<TerminalDisplay> display(this);
+    const auto mode = useXselection ? QClipboard::Selection : QClipboard::Clipboard;
+    QString text = _clipboardTextReader ? _clipboardTextReader(mode) : QApplication::clipboard()->text(mode);
+    if (!display || !_screenWindow)
+        return;
     if (!text.isEmpty()) {
         text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
         text.replace(QLatin1Char('\n'), QLatin1Char('\r'));
