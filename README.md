@@ -13,6 +13,7 @@
 - 历史命令记录与前缀补全
 - Lua script engine
 - x11 转发
+- sftp
 - XMODEM、YMODEM、ZMODEM 文件上传和下载
 - 本地 MCP 终端控制接口
 
