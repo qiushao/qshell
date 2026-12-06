@@ -46,6 +46,7 @@
 #include <QtDebug>
 
 #include "Filter.h"
+#include "Screen.h"
 #include "ScreenWindow.h"
 #include "TerminalCharacterDecoder.h"
 
@@ -1242,7 +1243,9 @@ void TerminalDisplay::updateImage() {
     // optimization - scroll the existing image where possible and
     // avoid expensive text drawing for parts of the image that
     // can simply be moved up or down
-    scrollImage(_screenWindow->scrollCount(), _screenWindow->scrollRegion());
+    const bool screenCleared = _screenWindow->screen()->wasCleared();
+    if (!screenCleared)
+        scrollImage(_screenWindow->scrollCount(), _screenWindow->scrollRegion());
     _screenWindow->resetScrollCount();
 
     if (!_image) {
@@ -1411,7 +1414,11 @@ void TerminalDisplay::updateImage() {
     dirtyRegion |= _inputMethodData.previousPreeditRect;
 
     // update the parts of the display which have changed
-    update(dirtyRegion);
+    // A full erase also clears strokes that extended outside the changed rows.
+    if (screenCleared)
+        update();
+    else
+        update(dirtyRegion);
 
     if (_hasBlinker && !_blinkTimer->isActive())
         _blinkTimer->start(TEXT_BLINK_DELAY);

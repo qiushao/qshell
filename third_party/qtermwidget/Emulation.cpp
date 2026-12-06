@@ -284,6 +284,7 @@ void Emulation::showBulk() {
 
     _currentScreen->resetScrolledLines();
     _currentScreen->resetDroppedLines();
+    _currentScreen->resetClearFlag();
 }
 
 void Emulation::bufferedUpdate() {

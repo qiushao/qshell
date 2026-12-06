@@ -558,6 +558,9 @@ public:
      */
     void resetDroppedLines();
 
+    bool wasCleared() const { return wasCleared_; }
+    void resetClearFlag() { wasCleared_ = false; }
+
     /**
       * Fills the buffer @p dest with @p count instances of the default (ie. blank)
       * Character style.
@@ -653,6 +656,7 @@ private:
     QRect _lastScrolledRegion;
 
     int _droppedLines;
+    bool wasCleared_ = false;
 
     QVarLengthArray<LineProperty,64> lineProperties;
     QVector<qint64> lineTimestamps_;

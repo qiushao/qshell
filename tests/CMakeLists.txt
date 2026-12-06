@@ -72,6 +72,11 @@ add_test(NAME terminal_timestamp_test COMMAND terminal_timestamp_test)
 set_tests_properties(terminal_timestamp_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(terminal_clear_test terminal_clear_test.cpp)
+target_link_libraries(terminal_clear_test Qt::Widgets qtermwidget)
+add_test(NAME terminal_clear_test COMMAND terminal_clear_test)
+set_tests_properties(terminal_clear_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(zmodem_transfer_test
         zmodem_transfer_test.cpp
         ../src/core/zmodem/ZmodemProtocol.cpp

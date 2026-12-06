@@ -885,6 +885,9 @@ int Screen::getCursorX() const { return cuX; }
 int Screen::getCursorY() const { return cuY; }
 
 void Screen::clearImage(int loca, int loce, char c) {
+    if (loca == 0 && loce == loc(columns - 1, lines - 1))
+        wasCleared_ = true;
+
     int scr_TL = loc(0, history->getLines());
     // FIXME: check positions
 
