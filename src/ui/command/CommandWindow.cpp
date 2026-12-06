@@ -1,4 +1,5 @@
 #include "CommandWindow.h"
+#include "ui/InterfaceTheme.h"
 #include <QEvent>
 #include "CommandHistoryDialog.h"
 #include "CommandCompletionPopup.h"
@@ -22,14 +23,16 @@ CommandWindow::CommandWindow(QWidget *parent)
     // 创建编辑器
     commandEditor_ = new QTextEdit(this);
     commandEditor_->setObjectName(QStringLiteral("commandInput"));
-    commandEditor_->document()->setDocumentMargin(8);
-    commandEditor_->setMinimumHeight(commandEditor_->fontMetrics().lineSpacing() + 22);
     commandEditor_->setPlaceholderText(tr("Enter command here... (Press Enter to send, Ctrl+Enter for new line)"));
     commandEditor_->installEventFilter(this);
 
     // 布局
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(8, 4, 8, 4);
+    InterfaceTheme::bind(this, [this, layout](bool classic) {
+        commandEditor_->document()->setDocumentMargin(classic ? 4 : 8);
+        commandEditor_->setMinimumHeight(classic ? 30 : commandEditor_->fontMetrics().lineSpacing() + 22);
+        layout->setContentsMargins(classic ? QMargins() : QMargins(8, 4, 8, 4));
+    });
     layout->addWidget(commandEditor_);
 
     // 设置右键菜单

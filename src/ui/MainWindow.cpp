@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "InterfaceTheme.h"
 #include "SettingDialog.h"
 #include "TerminalDisplay.h"
 #include "command/CommandButtonBar.h"
@@ -335,8 +336,15 @@ MainWindow::MainWindow(QWidget *parent)
     QIcon windowIcon(":/images/application.png");
     setWindowIcon(windowIcon);
 
+    InterfaceTheme::bind(this, [](bool classic) {
+        QString stylesheet;
+        if (!classic) {
+            QFile file(QStringLiteral(":/interface.qss"));
+            if (file.open(QIODevice::ReadOnly)) stylesheet = QString::fromUtf8(file.readAll());
+        }
+        if (qApp->styleSheet() != stylesheet) qApp->setStyleSheet(stylesheet);
+    });
     initLuaEngine();
-    initIcons();
     initActions();
     initMenu();
     initToolbar();
@@ -374,27 +382,6 @@ void MainWindow::initLuaEngine() {
     });
 }
 
-void MainWindow::initIcons() {
-    connectIcon_ = new QIcon(":/images/connect.png");
-    disconnectIcon_ = new QIcon(":/images/disconnect.png");
-    connectStateIcon_ = new QIcon(":/images/connect_state.png");
-    disconnectStateIcon_ = new QIcon(":/images/disconnect_state.png");
-
-    settingsIcon_ = new QIcon(":/images/setting.png");
-    exitIcon_ = new QIcon(":/images/exit.png");
-
-    copySelectedIcon_ = new QIcon(":/images/copy.png");
-    copyAllIcon_ = new QIcon(":/images/copy_all.png");
-    pasteIcon_ = new QIcon(":/images/paste.png");
-    findIcon_ = new QIcon(":/images/find.png");
-    clearScreenIcon_ = new QIcon(":/images/clear.png");
-
-    toggleOnIcon_ = new QIcon(":/images/toggle_on.png");
-    toggleOffIcon_ = new QIcon(":/images/toggle_off.png");
-
-    fullscreenIcon_ = new QIcon(":/images/fullscreen.png");
-}
-
 void MainWindow::initTableWidget() {
     tabWidget_ = new SessionTabWidget(this);
     tabWidget_->setTabsClosable(true);
@@ -428,8 +415,12 @@ void MainWindow::initTableWidget() {
     workspace->addWidget(empty);
     workspace->addWidget(tabWidget_);
     setCentralWidget(workspace);
-    connect(tabWidget_->tabBar(), &QTabBar::currentChanged, workspace, [workspace, empty, this](int index) {
-        workspace->setCurrentWidget(index < 0 ? empty : static_cast<QWidget *>(tabWidget_));
+    const auto showWorkspace = [workspace, empty, this](bool classic) {
+        workspace->setCurrentWidget(!classic && tabWidget_->count() == 0 ? empty : static_cast<QWidget *>(tabWidget_));
+    };
+    InterfaceTheme::bind(workspace, showWorkspace);
+    connect(tabWidget_->tabBar(), &QTabBar::currentChanged, workspace, [showWorkspace](int) {
+        showWorkspace(ConfigManager::instance()->globalSettings().classicTheme);
     });
 
     connect(tabWidget_, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -482,7 +473,7 @@ void MainWindow::onSessionError(BaseTerminal *terminal) {
     terminal->disconnect();
     const int index = tabIndexForTerminal(terminal);
     if (index >= 0) {
-        tabWidget_->setTabIcon(index, *disconnectStateIcon_);
+        tabWidget_->setTabIcon(index, disconnectStateIcon_);
     }
     if (terminal == currentTab_) {
         setCurrentTerminal(terminal);
@@ -572,22 +563,22 @@ void MainWindow::restoreLayoutState() {
     auto layout = config->getWindowLayout();
     if (!layout.showToolBar) {
         toolBar_->hide();
-        toggleToolbarAction_->setIcon(*toggleOffIcon_);
+        toggleToolbarAction_->setIcon(toggleOffIcon_);
     }
 
     if (!layout.showSessions) {
         sessionDock_->hide();
-        toggleSessionManagerAction_->setIcon(*toggleOffIcon_);
+        toggleSessionManagerAction_->setIcon(toggleOffIcon_);
     }
 
     if (!layout.showCommandWindow) {
         commandWindowDock_->hide();
-        toggleCommandWindowAction_->setIcon(*toggleOffIcon_);
+        toggleCommandWindowAction_->setIcon(toggleOffIcon_);
     }
 
     if (!layout.showCommandButton) {
         commandButtonBar_->hide();
-        toggleCommandButtonAction_->setIcon(*toggleOffIcon_);
+        toggleCommandButtonAction_->setIcon(toggleOffIcon_);
     }
 
     resizeDocks({sessionDock_}, {300}, Qt::Horizontal);
@@ -658,7 +649,7 @@ void MainWindow::onCommandSend(const QString &command) {
 }
 
 void MainWindow::initActions() {
-    settingsAction_ = new QAction(*settingsIcon_, tr("Setting"), this);
+    settingsAction_ = new QAction(tr("Setting"), this);
     connect(settingsAction_, &QAction::triggered, this, &MainWindow::onSettingsAction);
 
     importConfigAction_ = new QAction(tr("Import Config..."), this);
@@ -667,51 +658,51 @@ void MainWindow::initActions() {
     exportConfigAction_ = new QAction(tr("Export Config..."), this);
     connect(exportConfigAction_, &QAction::triggered, this, &MainWindow::onExportConfigAction);
 
-    connectAction_ = new QAction(*connectIcon_, tr("Connect"), this);
+    connectAction_ = new QAction(tr("Connect"), this);
     connectAction_->setEnabled(false);
     connect(connectAction_, &QAction::triggered, this, &MainWindow::onConnectAction);
 
-    disConnectAction_ = new QAction(*disconnectIcon_, tr("Disconnect"), this);
+    disConnectAction_ = new QAction(tr("Disconnect"), this);
     disConnectAction_->setEnabled(false);
     connect(disConnectAction_, &QAction::triggered, this, &MainWindow::onDisconnectAction);
 
-    exitAction_ = new QAction(*exitIcon_, tr("Exit"), this);
+    exitAction_ = new QAction(QIcon(QStringLiteral(":/images/exit.png")), tr("Exit"), this);
     connect(exitAction_, &QAction::triggered, this, &MainWindow::onExitAction);
 
 
-    copySelectedAction_ = new QAction(*copySelectedIcon_, tr("Copy Selected"), this);
+    copySelectedAction_ = new QAction(tr("Copy Selected"), this);
     connect(copySelectedAction_, &QAction::triggered, this, &MainWindow::onCopySelectedAction);
     copySelectedAction_->setShortcut(QApplication::translate("MainWindow", "Ctrl+Shift+C", nullptr));
 
-    copyAllAction_ = new QAction(*copyAllIcon_, tr("Copy All"), this);
+    copyAllAction_ = new QAction(tr("Copy All"), this);
     connect(copyAllAction_, &QAction::triggered, this, &MainWindow::onCopyAllAction);
     copyAllAction_->setShortcut(QApplication::translate("MainWindow", "Ctrl+Shift+A", nullptr));
 
-    pasteAction_ = new QAction(*pasteIcon_, tr("Paste"), this);
+    pasteAction_ = new QAction(tr("Paste"), this);
     connect(pasteAction_, &QAction::triggered, this, &MainWindow::onPasteAction);
     pasteAction_->setShortcut(QApplication::translate("MainWindow", "Ctrl+Shift+V", nullptr));
 
-    findAction_ = new QAction(*findIcon_, tr("Find"), this);
+    findAction_ = new QAction(tr("Find"), this);
     connect(findAction_, &QAction::triggered, this, &MainWindow::onFindAction);
     findAction_->setShortcut(QApplication::translate("MainWindow", "Ctrl+F", nullptr));
 
-    clearScreenAction_ = new QAction(*clearScreenIcon_, tr("Clear Screen"), this);
+    clearScreenAction_ = new QAction(tr("Clear Screen"), this);
     connect(clearScreenAction_, &QAction::triggered, this, &MainWindow::onClearScreenAction);
     clearScreenAction_->setShortcut(QApplication::translate("MainWindow", "Ctrl+Shift+X", nullptr));
 
-    toggleToolbarAction_ = new QAction(*toggleOnIcon_, tr("Toolbar"), this);
+    toggleToolbarAction_ = new QAction(toggleOnIcon_, tr("Toolbar"), this);
     connect(toggleToolbarAction_, &QAction::triggered, this, &MainWindow::onToggleToolbarAction);
 
-    toggleSessionManagerAction_ = new QAction(*toggleOnIcon_, tr("Session Manager"), this);
+    toggleSessionManagerAction_ = new QAction(toggleOnIcon_, tr("Session Manager"), this);
     connect(toggleSessionManagerAction_, &QAction::triggered, this, &MainWindow::onToggleSessionManagerAction);
 
-    toggleCommandWindowAction_ = new QAction(*toggleOnIcon_, tr("Command Window"), this);
+    toggleCommandWindowAction_ = new QAction(toggleOnIcon_, tr("Command Window"), this);
     connect(toggleCommandWindowAction_, &QAction::triggered, this, &MainWindow::onToggleCommandWindowAction);
 
-    toggleCommandButtonAction_ = new QAction(*toggleOnIcon_, tr("Command Button"), this);
+    toggleCommandButtonAction_ = new QAction(toggleOnIcon_, tr("Command Button"), this);
     connect(toggleCommandButtonAction_, &QAction::triggered, this, &MainWindow::onToggleCommandButtonAction);
 
-    fullscreenAction_ = new QAction(*fullscreenIcon_, tr("Fullscreen"), this);
+    fullscreenAction_ = new QAction(tr("Fullscreen"), this);
     fullscreenAction_->setShortcut(QApplication::translate("MainWindow", "F11", nullptr));
     connect(fullscreenAction_, &QAction::triggered, this, &MainWindow::onFullscreenAction);
 
@@ -868,7 +859,6 @@ void MainWindow::updateFileTransferMenu() {
 void MainWindow::initToolbar() {
     toolBar_ = new QToolBar(this);
     toolBar_->setObjectName(QStringLiteral("sessionToolbar"));
-    toolBar_->setIconSize(QSize(20, 20));
     toolBar_->setMovable(false);
     addToolBar(Qt::TopToolBarArea, toolBar_);
     toolBar_->addAction(connectAction_);
@@ -886,6 +876,36 @@ void MainWindow::initToolbar() {
     toolBar_->addWidget(spacer);
     toolBar_->addAction(settingsAction_);
     toolBar_->addAction(fullscreenAction_);
+    auto *settingsSeparator = toolBar_->insertSeparator(connectAction_);
+    InterfaceTheme::bind(toolBar_, [this, settingsSeparator](bool classic) {
+        toolBar_->setIconSize(classic ? QSize() : QSize(20, 20));
+        toolBar_->insertAction(classic ? connectAction_ : fullscreenAction_, settingsAction_);
+        if (classic) toolBar_->insertAction(connectAction_, settingsSeparator);
+        settingsSeparator->setVisible(classic);
+        const auto icon = [classic](const QString &name) { return InterfaceTheme::icon(name, classic); };
+        settingsAction_->setIcon(icon(QStringLiteral("setting")));
+        connectAction_->setIcon(icon(QStringLiteral("connect")));
+        disConnectAction_->setIcon(icon(QStringLiteral("disconnect")));
+        copySelectedAction_->setIcon(icon(QStringLiteral("copy")));
+        copyAllAction_->setIcon(icon(QStringLiteral("copy_all")));
+        pasteAction_->setIcon(icon(QStringLiteral("paste")));
+        findAction_->setIcon(icon(QStringLiteral("find")));
+        clearScreenAction_->setIcon(icon(QStringLiteral("clear")));
+        fullscreenAction_->setIcon(icon(QStringLiteral("fullscreen")));
+        const auto previousConnected = connectStateIcon_.cacheKey();
+        connectStateIcon_ = icon(QStringLiteral("connect_state"));
+        disconnectStateIcon_ = icon(QStringLiteral("disconnect_state"));
+        if (tabWidget_) {
+            for (int i = 0; i < tabWidget_->count(); ++i) {
+                const bool connected = tabWidget_->tabIcon(i).cacheKey() == previousConnected;
+                tabWidget_->setTabIcon(i, connected ? connectStateIcon_ : disconnectStateIcon_);
+            }
+        }
+        if (fullscreenWidget_) {
+            const bool connected = fullscreenWidget_->property("tabIcon").value<QIcon>().cacheKey() == previousConnected;
+            fullscreenWidget_->setProperty("tabIcon", connected ? connectStateIcon_ : disconnectStateIcon_);
+        }
+    });
 }
 
 void MainWindow::onSettingsAction() {
@@ -923,10 +943,10 @@ void MainWindow::onImportConfigAction() {
     sessionDock_->setVisible(layout.showSessions);
     commandWindowDock_->setVisible(layout.showCommandWindow);
     commandButtonBar_->setVisible(layout.showCommandButton);
-    toggleToolbarAction_->setIcon(layout.showToolBar ? *toggleOnIcon_ : *toggleOffIcon_);
-    toggleSessionManagerAction_->setIcon(layout.showSessions ? *toggleOnIcon_ : *toggleOffIcon_);
-    toggleCommandWindowAction_->setIcon(layout.showCommandWindow ? *toggleOnIcon_ : *toggleOffIcon_);
-    toggleCommandButtonAction_->setIcon(layout.showCommandButton ? *toggleOnIcon_ : *toggleOffIcon_);
+    toggleToolbarAction_->setIcon(layout.showToolBar ? toggleOnIcon_ : toggleOffIcon_);
+    toggleSessionManagerAction_->setIcon(layout.showSessions ? toggleOnIcon_ : toggleOffIcon_);
+    toggleCommandWindowAction_->setIcon(layout.showCommandWindow ? toggleOnIcon_ : toggleOffIcon_);
+    toggleCommandButtonAction_->setIcon(layout.showCommandButton ? toggleOnIcon_ : toggleOffIcon_);
     resizeDocks({sessionDock_}, {layout.sessionDockWidth}, Qt::Horizontal);
     resizeDocks({commandWindowDock_}, {layout.commandWindowHeight}, Qt::Vertical);
 
@@ -966,9 +986,9 @@ void MainWindow::onConnectAction() {
     if (currentTab_->isConnect()) {
         connectAction_->setEnabled(false);
         disConnectAction_->setEnabled(true);
-        tabWidget_->setTabIcon(tabWidget_->currentIndex(), *connectStateIcon_);
+        tabWidget_->setTabIcon(tabWidget_->currentIndex(), connectStateIcon_);
     } else {
-        tabWidget_->setTabIcon(tabWidget_->currentIndex(), *disconnectStateIcon_);
+        tabWidget_->setTabIcon(tabWidget_->currentIndex(), disconnectStateIcon_);
     }
 }
 
@@ -982,7 +1002,7 @@ void MainWindow::onDisconnectAction() const {
         connectAction_->setEnabled(true);
         disConnectAction_->setEnabled(false);
     }
-    tabWidget_->setTabIcon(tabWidget_->currentIndex(), *disconnectStateIcon_);
+    tabWidget_->setTabIcon(tabWidget_->currentIndex(), disconnectStateIcon_);
 }
 
 void MainWindow::onExitAction() {
@@ -1029,10 +1049,10 @@ void MainWindow::onClearScreenAction() {
 void MainWindow::onToggleToolbarAction() {
     if (toolBar_->isHidden()) {
         toolBar_->show();
-        toggleToolbarAction_->setIcon(*toggleOnIcon_);
+        toggleToolbarAction_->setIcon(toggleOnIcon_);
     } else {
         toolBar_->hide();
-        toggleToolbarAction_->setIcon(*toggleOffIcon_);
+        toggleToolbarAction_->setIcon(toggleOffIcon_);
     }
     ConfigManager::instance()->showToolBar(!toolBar_->isHidden());
 }
@@ -1040,10 +1060,10 @@ void MainWindow::onToggleToolbarAction() {
 void MainWindow::onToggleSessionManagerAction() {
     if (sessionDock_->isHidden()) {
         sessionDock_->show();
-        toggleSessionManagerAction_->setIcon(*toggleOnIcon_);
+        toggleSessionManagerAction_->setIcon(toggleOnIcon_);
     } else {
         sessionDock_->hide();
-        toggleSessionManagerAction_->setIcon(*toggleOffIcon_);
+        toggleSessionManagerAction_->setIcon(toggleOffIcon_);
     }
     ConfigManager::instance()->showSessions(!sessionDock_->isHidden());
 }
@@ -1051,10 +1071,10 @@ void MainWindow::onToggleSessionManagerAction() {
 void MainWindow::onToggleCommandWindowAction() {
     if (commandWindowDock_->isHidden()) {
         commandWindowDock_->show();
-        toggleCommandWindowAction_->setIcon(*toggleOnIcon_);
+        toggleCommandWindowAction_->setIcon(toggleOnIcon_);
     } else {
         commandWindowDock_->hide();
-        toggleCommandWindowAction_->setIcon(*toggleOffIcon_);
+        toggleCommandWindowAction_->setIcon(toggleOffIcon_);
     }
     ConfigManager::instance()->showCommandWindow(!commandWindowDock_->isHidden());
 }
@@ -1062,10 +1082,10 @@ void MainWindow::onToggleCommandWindowAction() {
 void MainWindow::onToggleCommandButtonAction() {
     if (commandButtonBar_->isHidden()) {
         commandButtonBar_->show();
-        toggleCommandButtonAction_->setIcon(*toggleOnIcon_);
+        toggleCommandButtonAction_->setIcon(toggleOnIcon_);
     } else {
         commandButtonBar_->hide();
-        toggleCommandButtonAction_->setIcon(*toggleOffIcon_);
+        toggleCommandButtonAction_->setIcon(toggleOffIcon_);
     }
     ConfigManager::instance()->showCommandButton(!commandButtonBar_->isHidden());
 }
@@ -1205,7 +1225,7 @@ void MainWindow::setCurrentTerminal(BaseTerminal *terminal) {
     if (index >= 0) {
         tabWidget_->setTabIcon(
                 index,
-                connected ? *connectStateIcon_ : *disconnectStateIcon_);
+                connected ? connectStateIcon_ : disconnectStateIcon_);
     }
 }
 
@@ -1263,7 +1283,7 @@ bool MainWindow::fillActiveEmptySplitPane(BaseTerminal *terminal) {
         setActiveEmptySplitPane(nullptr);
         pane->deleteLater();
         tabWidget_->insertTab(
-                tabIndex, terminal, *disconnectStateIcon_,
+                tabIndex, terminal, disconnectStateIcon_,
                 terminal->getSessionName());
         tabWidget_->setCurrentIndex(tabIndex);
         terminal->show();
@@ -1645,7 +1665,9 @@ void MainWindow::onFullscreenAction() {
     auto *exitBtn =
             new DraggablePushButton(fullscreenWindow);
     exitBtn->setObjectName("exitFullscreenBtn");
-    exitBtn->setIcon(QIcon(":/images/fullscreen.png"));
+    InterfaceTheme::bind(exitBtn, [exitBtn](bool classic) {
+        exitBtn->setIcon(InterfaceTheme::icon(QStringLiteral("fullscreen"), classic));
+    });
     exitBtn->setIconSize(QSize(24, 24));
     exitBtn->setFixedSize(40, 40);
     exitBtn->setToolTip(tr("Exit Fullscreen (Esc)"));
@@ -1977,7 +1999,7 @@ bool MainWindow::openSessionById(const QString &sessionId) {
             fillActiveEmptySplitPane(terminal);
     if (!openedInSplitPane) {
         tabWidget_->addTab(
-                terminal, *connectStateIcon_, session.name);
+                terminal, connectStateIcon_, session.name);
         tabWidget_->setCurrentWidget(terminal);
     }
     setCurrentTerminal(terminal);

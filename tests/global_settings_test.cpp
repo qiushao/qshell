@@ -4,6 +4,11 @@
 
 int main() {
     const GlobalSettings defaults;
+    if (defaults.classicTheme || GlobalSettings::fromJson({}).classicTheme ||
+        GlobalSettings::fromJson(QJsonObject{{"interfaceTheme", "unknown"}}).classicTheme) {
+        qCritical() << "new, legacy and unknown theme settings must use the modern UI";
+        return 1;
+    }
     if (defaults.commandHistorySize != 10000 ||
         GlobalSettings::fromJson(QJsonObject()).commandHistorySize != 10000) {
         qCritical() << "command history size must default to 10000 for new and legacy settings";
@@ -30,6 +35,7 @@ int main() {
     }
 
     GlobalSettings configured;
+    configured.classicTheme = true;
     configured.autoSaveLog = true;
     configured.autoSaveLogDirectory = QStringLiteral("/tmp/qshell-logs");
     configured.terminalTimestamp = true;
@@ -38,7 +44,7 @@ int main() {
 
     const GlobalSettings restored =
             GlobalSettings::fromJson(configured.toJson());
-    if (!restored.autoSaveLog || !restored.terminalTimestamp || restored.commandHistoryCompletion ||
+    if (!restored.classicTheme || !restored.autoSaveLog || !restored.terminalTimestamp || restored.commandHistoryCompletion ||
         restored.commandHistorySize != configured.commandHistorySize ||
         restored.autoSaveLogDirectory != configured.autoSaveLogDirectory) {
         qCritical() << "global settings did not survive JSON round trip";

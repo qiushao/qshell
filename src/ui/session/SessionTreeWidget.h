@@ -44,6 +44,7 @@ private:
     void loadData();
 
     void refreshTree();
+    void updateIcons(bool classic);
 
     QTreeWidgetItem *findGroupItem(const QString &groupId) const;
 

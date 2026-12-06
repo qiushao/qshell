@@ -113,8 +113,7 @@ SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QString::fromUtf8(path) + QStringLiteral("[*]"));
     resize(800, 560);
-    auto *layout = DialogLayout::body(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    auto *layout = DialogLayout::body(this, QMargins());
     editor_ = new PlainTextEditor(this);
     editor_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -126,7 +125,9 @@ SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
     status_->setWordWrap(true);
     bar->addWidget(status_, 1);
     auto *find = new QPushButton(tr("Find text"), this);
-    find->setIcon(QIcon(QStringLiteral(":/images/find.png")));
+    InterfaceTheme::bind(find, [find](bool classic) {
+        find->setIcon(classic ? QIcon() : QIcon(QStringLiteral(":/images/find.png")));
+    });
     find->setAutoDefault(false);
     bar->addWidget(find);
     save_ = new QPushButton(tr("Save"), this);

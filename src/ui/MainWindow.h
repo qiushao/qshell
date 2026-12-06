@@ -1,6 +1,7 @@
 #ifndef QSHELL_MAINWINDOW_H
 #define QSHELL_MAINWINDOW_H
 
+#include <QIcon>
 #include <QMainWindow>
 #include <QPointer>
 #include <QShortcut>
@@ -99,7 +100,6 @@ private:
     void changeEvent(QEvent *event) override;
     void retranslateUi();
     void initLuaEngine();
-    void initIcons();
     void initActions();
     void initMenu();
     void initToolbar();
@@ -137,10 +137,8 @@ private:
 
     bool eventFilter(QObject *watched, QEvent *event) override;
 
-    QIcon *connectIcon_ = nullptr;
-    QIcon *disconnectIcon_ = nullptr;
-    QIcon *connectStateIcon_ = nullptr;
-    QIcon *disconnectStateIcon_ = nullptr;
+    QIcon connectStateIcon_;
+    QIcon disconnectStateIcon_;
 
     QMenuBar *mainMenuBar_ = nullptr;
     QMenu *fileMenu_ = nullptr;
@@ -152,19 +150,10 @@ private:
     QMenu *languageMenu_ = nullptr;
 
     QToolBar *toolBar_ = nullptr;
-    QIcon *settingsIcon_ = nullptr;
-    QIcon *exitIcon_ = nullptr;
 
-    QIcon *copySelectedIcon_ = nullptr;
-    QIcon *copyAllIcon_ = nullptr;
-    QIcon *pasteIcon_ = nullptr;
-    QIcon *findIcon_ = nullptr;
-    QIcon *clearScreenIcon_ = nullptr;
 
-    QIcon *toggleOnIcon_ = nullptr;
-    QIcon *toggleOffIcon_ = nullptr;
-
-    QIcon *fullscreenIcon_ = nullptr;
+    QIcon toggleOnIcon_{QStringLiteral(":/images/toggle_on.png")};
+    QIcon toggleOffIcon_{QStringLiteral(":/images/toggle_off.png")};
 
     QAction *settingsAction_ = nullptr;
     QAction *importConfigAction_ = nullptr;

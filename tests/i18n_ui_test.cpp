@@ -121,6 +121,15 @@ int main(int argc, char *argv[]) {
         require(languages->language() == QString::fromLocal8Bit(argv[2]), "language was not restored on restart");
         return 0;
     }
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "--check-classic") {
+        MainWindow window;
+        SettingDialog settings(&window);
+        auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
+        require(theme && theme->currentData().toBool() && app.styleSheet().isEmpty() &&
+                        !settings.findChild<QListWidget *>("navigation"),
+                "restart did not restore the classic interface");
+        return 0;
+    }
     require(LanguageManager::languageForLocale(QLocale("zh_CN")) == "zh_CN", "simplified locale detection");
     require(LanguageManager::languageForLocale(QLocale("zh_SG")) == "zh_CN", "Singapore locale detection");
     require(LanguageManager::languageForLocale(QLocale("zh_TW")) == "zh_TW", "traditional locale detection");
@@ -232,21 +241,35 @@ int main(int argc, char *argv[]) {
     const QString previous = languages->language();
     {
         SettingDialog settings(&window);
+        auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
+        require(theme && !theme->currentData().toBool() && !app.styleSheet().isEmpty(), "modern theme not selected by default");
+        theme->setCurrentIndex(theme->findData(true));
         settings.findChild<QSpinBox *>("commandHistorySize")->setValue(12345);
-        for (auto *button : settings.findChildren<QPushButton *>()) {
-            if (button->text() == SettingDialog::tr("OK")) button->click();
-        }
+        settings.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         auto *config = ConfigManager::instance();
-        require(config->load() && config->globalSettings().commandHistorySize == 12345,
-                "settings dialog did not persist the configured history capacity");
+        require(config->load() && config->globalSettings().commandHistorySize == 12345 &&
+                        config->globalSettings().classicTheme && app.styleSheet().isEmpty(),
+                "settings did not persist history capacity or apply the classic theme");
+        require(window.getCurrentSession() == terminal && terminal->isConnect() &&
+                        editor->toPlainText() == "echo keep this input 中文", "theme change interrupted a live session");
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {"--check-classic"});
+        require(child.waitForFinished(5000) && child.exitCode() == 0, "classic theme restart check failed");
         SettingDialog reopened(&window);
         auto *historySize = reopened.findChild<QSpinBox *>("commandHistorySize");
         require(historySize->value() == 12345, "settings dialog did not restore the configured history capacity");
         historySize->setValue(1);
-        for (auto *button : reopened.findChildren<QPushButton *>()) {
-            if (button->text() == SettingDialog::tr("Cancel")) button->click();
-        }
-        require(config->globalSettings().commandHistorySize == 12345, "cancelling settings changed history capacity");
+        theme = reopened.findChild<QComboBox *>("interfaceTheme");
+        theme->setCurrentIndex(theme->findData(false));
+        reopened.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->click();
+        require(config->globalSettings().commandHistorySize == 12345 && config->globalSettings().classicTheme &&
+                        app.styleSheet().isEmpty(), "cancelling settings changed the theme or history capacity");
+        SettingDialog restore(&window);
+        theme = restore.findChild<QComboBox *>("interfaceTheme");
+        theme->setCurrentIndex(theme->findData(false));
+        restore.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        require(!config->globalSettings().classicTheme && !app.styleSheet().isEmpty() &&
+                        window.getCurrentSession() == terminal, "returning to the modern theme failed");
     }
     require(!languages->setLanguage("unsupported") && languages->language() == previous,
             "invalid language changed state");

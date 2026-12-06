@@ -23,6 +23,7 @@ SettingDialog::SettingDialog(QWidget *parent) : QDialog(parent) {
     fillColorScheme();
     const auto config = ConfigManager::instance();
     const GlobalSettings settings = config->globalSettings();
+    interfaceThemeEdit_->setCurrentIndex(interfaceThemeEdit_->findData(settings.classicTheme));
     fontFamilyEdit_->setCurrentText(settings.fontFamily);
     fontSizeEdit_->setText(QString::number(settings.fontSize));
     colorSchemeEdit_->setCurrentText(settings.colorScheme);
@@ -40,7 +41,7 @@ SettingDialog::SettingDialog(QWidget *parent) : QDialog(parent) {
 
 SettingDialog::~SettingDialog() = default;
 
-void SettingDialog::initWidgets() {
+void SettingDialog::buildModernLayout(QVBoxLayout *layout, QHBoxLayout *directoryRow, QHBoxLayout *tokenRow) {
     resize(780, 520);
     setStyleSheet(QStringLiteral(R"(
         QWidget#sidebar, QFrame#settingsCard { background: palette(base); }
@@ -63,7 +64,6 @@ void SettingDialog::initWidgets() {
         QWidget#settingsFooter QPushButton:pressed { background: palette(midlight); color: palette(button-text); }
     )"));
 
-    auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     auto *body = new QHBoxLayout;
@@ -129,39 +129,94 @@ void SettingDialog::initWidgets() {
 
     auto *terminal = addPage(tr("Terminal"), QStringLiteral(":/images/settings_terminal.png"));
     auto *appearance = addGroup(terminal, tr("Appearance"));
-    fontFamilyEdit_ = new QFontComboBox;
+    appearance->addRow(tr("Interface Theme:"), interfaceThemeEdit_);
     fontFamilyEdit_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    fontSizeEdit_ = new QLineEdit;
-    fontSizeEdit_->setMaximumWidth(100);
-    colorSchemeEdit_ = new QComboBox;
     appearance->addRow(tr("Font Family:"), fontFamilyEdit_);
+    fontSizeEdit_->setMaximumWidth(100);
     appearance->addRow(tr("Font Size:"), fontSizeEdit_);
     appearance->addRow(tr("Color Scheme:"), colorSchemeEdit_);
 
     auto *input = addGroup(terminal, tr("Input and clipboard"));
+    input->addRow(copyOnSelectCheckBox_);
+    input->addRow(commandHistoryCompletionCheckBox_);
+    input->addRow(tr("Command History Size:"), commandHistorySizeSpinBox_);
+
+    auto *logging = addPage(tr("Logging"), QStringLiteral(":/images/settings_log.png"));
+    auto *output = addGroup(logging, tr("Session output"));
+    output->addRow(terminalTimestampCheckBox_);
+    output->addRow(autoSaveLogCheckBox_);
+    output->addRow(tr("Log Directory:"), directoryRow);
+    addGroup(logging, tr("Diagnostics"))->addRow(debugCheckBox_);
+
+    auto *mcp = addPage(tr("MCP"), QStringLiteral(":/images/settings_endpoint.png"));
+    auto *endpoint = addGroup(mcp, tr("Local endpoint"));
+    endpoint->addRow(mcpEnabledCheckBox_);
+    mcpPortEdit_->setMaximumWidth(100);
+    endpoint->addRow(tr("MCP Port:"), mcpPortEdit_);
+    endpoint->addRow(tr("MCP Token:"), tokenRow);
+
+    sidebar->setFixedWidth(qMax(156, navigation->sizeHintForColumn(0) + 32));
+    connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
+    navigation->setCurrentRow(0);
+}
+
+void SettingDialog::buildClassicLayout(QVBoxLayout *layout, QHBoxLayout *directoryRow, QHBoxLayout *tokenRow) {
+    auto *form = new QFormLayout;
+    layout->addLayout(form);
+    form->addRow(tr("Interface Theme:"), interfaceThemeEdit_);
+    form->addRow(tr("Font Family:"), fontFamilyEdit_);
+    form->addRow(tr("Font Size:"), fontSizeEdit_);
+    form->addRow(tr("Color Scheme:"), colorSchemeEdit_);
+    for (auto *box : {copyOnSelectCheckBox_, commandHistoryCompletionCheckBox_, debugCheckBox_,
+                      terminalTimestampCheckBox_, autoSaveLogCheckBox_, mcpEnabledCheckBox_}) {
+        box->setAccessibleName(box->text());
+        box->setText(QString());
+    }
+    form->addRow(tr("Copy on Select:"), copyOnSelectCheckBox_);
+    auto *history = new QHBoxLayout;
+    history->addWidget(commandHistoryCompletionCheckBox_);
+    history->addWidget(new QLabel(tr("Command History Size:")));
+    history->addWidget(commandHistorySizeSpinBox_);
+    form->addRow(tr("Command History Completion:"), history);
+    form->addRow(tr("Enable debug"), debugCheckBox_);
+    form->addRow(tr("Terminal Timestamp:"), terminalTimestampCheckBox_);
+    directoryRow->insertWidget(0, new QLabel(tr("Log Directory:")));
+    directoryRow->insertWidget(0, autoSaveLogCheckBox_);
+    form->addRow(tr("Auto Save Log:"), directoryRow);
+    auto *endpoint = new QHBoxLayout;
+    endpoint->addWidget(mcpEnabledCheckBox_);
+    endpoint->addWidget(new QLabel(tr("MCP Port:")));
+    endpoint->addWidget(mcpPortEdit_, 1);
+    form->addRow(tr("Enable MCP:"), endpoint);
+    mcpBearerTokenEdit_->setMinimumWidth(420);
+    form->addRow(tr("MCP Token:"), tokenRow);
+}
+
+void SettingDialog::initWidgets() {
+    interfaceThemeEdit_ = new QComboBox;
+    interfaceThemeEdit_->setObjectName(QStringLiteral("interfaceTheme"));
+    interfaceThemeEdit_->addItem(tr("Modern"), false);
+    interfaceThemeEdit_->addItem(tr("Classic"), true);
+    fontFamilyEdit_ = new QFontComboBox;
+    fontSizeEdit_ = new QLineEdit;
+    colorSchemeEdit_ = new QComboBox;
+
     copyOnSelectCheckBox_ = new QCheckBox(tr("Copy selected text to clipboard"));
     copyOnSelectCheckBox_->setToolTip(tr("Automatically copy selected text to clipboard"));
-    input->addRow(copyOnSelectCheckBox_);
     commandHistoryCompletionCheckBox_ = new QCheckBox(tr("Suggest commands from history"));
     commandHistoryCompletionCheckBox_->setToolTip(tr("Show command history suggestions in terminals and the command input box"));
-    input->addRow(commandHistoryCompletionCheckBox_);
     commandHistorySizeSpinBox_ = new QSpinBox;
     commandHistorySizeSpinBox_->setObjectName(QStringLiteral("commandHistorySize"));
     commandHistorySizeSpinBox_->setRange(1, std::numeric_limits<int>::max());
     commandHistorySizeSpinBox_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     commandHistorySizeSpinBox_->setToolTip(tr("Maximum number of commands to keep. The oldest commands are removed when the limit is exceeded."));
-    input->addRow(tr("Command History Size:"), commandHistorySizeSpinBox_);
 
-    auto *logging = addPage(tr("Logging"), QStringLiteral(":/images/settings_log.png"));
-    auto *output = addGroup(logging, tr("Session output"));
     terminalTimestampCheckBox_ = new QCheckBox(tr("Show terminal timestamps"));
     terminalTimestampCheckBox_->setToolTip(
             tr("Show timestamps beside terminal output lines for all sessions (MM-dd hh:mm:ss). "
                "Saved logs use the same timestamps."));
-    output->addRow(terminalTimestampCheckBox_);
     autoSaveLogCheckBox_ = new QCheckBox(tr("Save logs for new sessions"));
     autoSaveLogCheckBox_->setToolTip(tr("Automatically save logs for newly opened sessions"));
-    output->addRow(autoSaveLogCheckBox_);
     autoSaveLogDirectoryEdit_ = new QLineEdit;
     autoSaveLogDirectoryEdit_->setAccessibleName(tr("Log Directory:"));
     autoSaveLogDirectoryEdit_->setReadOnly(true);
@@ -170,21 +225,13 @@ void SettingDialog::initWidgets() {
     directoryRow->setSpacing(8);
     directoryRow->addWidget(autoSaveLogDirectoryEdit_, 1);
     directoryRow->addWidget(browse);
-    output->addRow(tr("Log Directory:"), directoryRow);
 
-    auto *diagnostics = addGroup(logging, tr("Diagnostics"));
     debugCheckBox_ = new QCheckBox(tr("Enable debug log console"));
-    diagnostics->addRow(debugCheckBox_);
 
-    auto *mcp = addPage(tr("MCP"), QStringLiteral(":/images/settings_endpoint.png"));
-    auto *endpoint = addGroup(mcp, tr("Local endpoint"));
     mcpEnabledCheckBox_ = new QCheckBox(tr("Enable local MCP server"));
     mcpEnabledCheckBox_->setToolTip(tr("Enable local MCP control endpoint on 127.0.0.1"));
-    endpoint->addRow(mcpEnabledCheckBox_);
     mcpPortEdit_ = new QLineEdit;
     mcpPortEdit_->setValidator(new QIntValidator(1, 65535, mcpPortEdit_));
-    mcpPortEdit_->setMaximumWidth(100);
-    endpoint->addRow(tr("MCP Port:"), mcpPortEdit_);
     mcpBearerTokenEdit_ = new QLineEdit;
     mcpBearerTokenEdit_->setAccessibleName(tr("MCP Token:"));
     mcpBearerTokenEdit_->setReadOnly(true);
@@ -193,16 +240,17 @@ void SettingDialog::initWidgets() {
     tokenRow->setSpacing(8);
     tokenRow->addWidget(mcpBearerTokenEdit_, 1);
     tokenRow->addWidget(regenerate);
-    endpoint->addRow(tr("MCP Token:"), tokenRow);
 
-    sidebar->setFixedWidth(qMax(156, navigation->sizeHintForColumn(0) + 32));
-    connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
-    navigation->setCurrentRow(0);
+    const bool classic = ConfigManager::instance()->globalSettings().classicTheme;
+    auto *layout = new QVBoxLayout(this);
+    if (classic) buildClassicLayout(layout, directoryRow, tokenRow);
+    else buildModernLayout(layout, directoryRow, tokenRow);
 
     auto *footer = new QWidget(this);
     footer->setObjectName(QStringLiteral("settingsFooter"));
     auto *actions = new QHBoxLayout(footer);
-    actions->setContentsMargins(16, 12, 24, 12);
+    if (classic) actions->setContentsMargins(0, 0, 0, 0);
+    else actions->setContentsMargins(16, 12, 24, 12);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("OK"));
     buttons->button(QDialogButtonBox::Ok)->setObjectName(QStringLiteral("settingsOk"));
@@ -256,6 +304,7 @@ void SettingDialog::fillColorScheme() {
 
 void SettingDialog::onOK() {
     GlobalSettings settings;
+    settings.classicTheme = interfaceThemeEdit_->currentData().toBool();
     settings.fontFamily = fontFamilyEdit_->currentText();
     settings.fontSize = fontSizeEdit_->text().toInt();
     settings.colorScheme = colorSchemeEdit_->currentText();

@@ -12,6 +12,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QStyle>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 // 自定义数据角色
@@ -32,6 +34,7 @@ SessionTreeWidget::SessionTreeWidget(QWidget *parent)
 
     // 连接配置管理器信号
     auto config = ConfigManager::instance();
+    connect(config, &ConfigManager::interfaceThemeChanged, this, &SessionTreeWidget::updateIcons);
     connect(config, &ConfigManager::sessionTreeUpdated, this, &SessionTreeWidget::refreshTree);
 }
 
@@ -73,7 +76,6 @@ void SessionTreeWidget::refreshTree() {
         item->setText(0, group.name);
         item->setData(0, ItemTypeRole, GroupItem);
         item->setData(0, ItemIdRole, group.id);
-        item->setIcon(0, QIcon(QStringLiteral(":/images/category.png")));
         item->setExpanded(true);
         item->setFlags(item->flags() | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled);
         groupItems[group.id] = item;
@@ -98,8 +100,15 @@ void SessionTreeWidget::refreshTree() {
         item->setData(0, ItemTypeRole, SessionItem);
         item->setData(0, ItemIdRole, session.id);
         item->setFlags(item->flags() | Qt::ItemIsDragEnabled);
+    }
+    updateIcons(config->globalSettings().classicTheme);
+}
 
-        item->setIcon(0, QIcon(QStringLiteral(":/images/settings_terminal.png")));
+void SessionTreeWidget::updateIcons(bool classic) {
+    const auto folder = classic ? style()->standardIcon(QStyle::SP_DirIcon) : QIcon(QStringLiteral(":/images/category.png"));
+    const auto session = classic ? style()->standardIcon(QStyle::SP_ComputerIcon) : QIcon(QStringLiteral(":/images/settings_terminal.png"));
+    for (QTreeWidgetItemIterator it(this); *it; ++it) {
+        (*it)->setIcon(0, (*it)->data(0, ItemTypeRole).toInt() == GroupItem ? folder : session);
     }
 }
 

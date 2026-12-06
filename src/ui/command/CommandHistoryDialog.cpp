@@ -29,7 +29,8 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
     searchEdit_->setObjectName(QStringLiteral("commandHistorySearch"));
     searchEdit_->setPlaceholderText(tr("Search commands..."));
     searchEdit_->setClearButtonEnabled(true);
-    searchEdit_->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
+    auto *searchIcon = searchEdit_->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
+    InterfaceTheme::bind(searchIcon, [searchIcon](bool classic) { searchIcon->setVisible(!classic); });
     layout->addWidget(searchEdit_);
     connect(searchEdit_, &QLineEdit::textChanged, this, [this]() {
         currentPage_ = 0;
@@ -88,7 +89,9 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
 
     auto *clearButton = new QPushButton(tr("Clear History"), this);
     clearButton->setAutoDefault(false);
-    clearButton->setIcon(QIcon(QStringLiteral(":/images/clear.png")));
+    InterfaceTheme::bind(clearButton, [clearButton](bool classic) {
+        clearButton->setIcon(classic ? QIcon::fromTheme(QStringLiteral("edit-clear")) : QIcon(QStringLiteral(":/images/clear.png")));
+    });
     connect(clearButton, &QPushButton::clicked, this, &CommandHistoryDialog::onClearHistory);
 
     auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);

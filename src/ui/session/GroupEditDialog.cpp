@@ -15,7 +15,7 @@ GroupEditDialog::GroupEditDialog(QWidget *parent)
 }
 
 void GroupEditDialog::setupUI() {
-    setMinimumWidth(340);
+    if (!ConfigManager::instance()->globalSettings().classicTheme) setMinimumWidth(340);
     auto *mainLayout = DialogLayout::body(this);
 
     auto *formLayout = DialogLayout::form();

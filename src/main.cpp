@@ -1,7 +1,6 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
-#include <QFile>
 #include <QTimer>
 #include "ui/MainWindow.h"
 #include "core/ConfigManager.h"
@@ -77,10 +76,6 @@ int main(int argc, char *argv[])
 
     const QString startupScriptPath = parser.value(scriptOption).trimmed();
     const QStringList startupScriptArgs = parser.positionalArguments();
-
-    QFile theme(QStringLiteral(":/interface.qss"));
-    if (theme.open(QIODevice::ReadOnly))
-        a.setStyleSheet(QString::fromUtf8(theme.readAll()));
 
     MainWindow w;
     w.show();

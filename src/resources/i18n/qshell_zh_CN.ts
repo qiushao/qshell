@@ -1215,6 +1215,42 @@ Remove the old entry from:
     <context>
         <name>SettingDialog</name>
         <message>
+            <source>Copy on Select:</source>
+            <translation>选中即复制：</translation>
+        </message>
+        <message>
+            <source>Command History Completion:</source>
+            <translation>命令历史补全：</translation>
+        </message>
+        <message>
+            <source>Enable debug</source>
+            <translation>启用调试</translation>
+        </message>
+        <message>
+            <source>Terminal Timestamp:</source>
+            <translation>终端时间戳：</translation>
+        </message>
+        <message>
+            <source>Auto Save Log:</source>
+            <translation>自动保存日志：</translation>
+        </message>
+        <message>
+            <source>Enable MCP:</source>
+            <translation>启用 MCP：</translation>
+        </message>
+        <message>
+            <source>Interface Theme:</source>
+            <translation>界面主题：</translation>
+        </message>
+        <message>
+            <source>Modern</source>
+            <translation>新版</translation>
+        </message>
+        <message>
+            <source>Classic</source>
+            <translation>经典</translation>
+        </message>
+        <message>
             <source>Save logs for new sessions</source>
             <translation>自动保存新会话日志</translation>
         </message>

@@ -1215,6 +1215,42 @@ Remove the old entry from:
     <context>
         <name>SettingDialog</name>
         <message>
+            <source>Copy on Select:</source>
+            <translation>選中即複製：</translation>
+        </message>
+        <message>
+            <source>Command History Completion:</source>
+            <translation>命令歷史補全：</translation>
+        </message>
+        <message>
+            <source>Enable debug</source>
+            <translation>啓用調試</translation>
+        </message>
+        <message>
+            <source>Terminal Timestamp:</source>
+            <translation>終端時間戳：</translation>
+        </message>
+        <message>
+            <source>Auto Save Log:</source>
+            <translation>自動保存日誌：</translation>
+        </message>
+        <message>
+            <source>Enable MCP:</source>
+            <translation>啓用 MCP：</translation>
+        </message>
+        <message>
+            <source>Interface Theme:</source>
+            <translation>介面主題：</translation>
+        </message>
+        <message>
+            <source>Modern</source>
+            <translation>新版</translation>
+        </message>
+        <message>
+            <source>Classic</source>
+            <translation>經典</translation>
+        </message>
+        <message>
             <source>Save logs for new sessions</source>
             <translation>自動儲存新工作階段日誌</translation>
         </message>

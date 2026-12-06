@@ -27,9 +27,8 @@ namespace {
 
 class FlowLayout : public QLayout {
 public:
-    explicit FlowLayout(QWidget *parent, int spacing)
-        : QLayout(parent)
-        , spacing_(spacing) {
+    explicit FlowLayout(QWidget *parent)
+        : QLayout(parent) {
     }
 
     ~FlowLayout() override {
@@ -106,11 +105,11 @@ private:
 
         for (auto *item : items_) {
             const QSize itemSize = item->sizeHint();
-            int nextX = x + itemSize.width() + spacing_;
-            if (x > effectiveRect.x() && nextX - spacing_ > effectiveRect.right()) {
+            int nextX = x + itemSize.width() + spacing();
+            if (x > effectiveRect.x() && nextX - spacing() > effectiveRect.right()) {
                 x = effectiveRect.x();
-                y += lineHeight + spacing_;
-                nextX = x + itemSize.width() + spacing_;
+                y += lineHeight + spacing();
+                nextX = x + itemSize.width() + spacing();
                 lineHeight = 0;
             }
 
@@ -129,7 +128,6 @@ private:
     }
 
     QList<QLayoutItem*> items_;
-    int spacing_ = 0;
 };
 
 } // namespace
@@ -168,7 +166,11 @@ void CommandButtonBar::setupUI() {
     // 按钮容器
     buttonContainer_ = new QWidget(this);
     buttonContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    buttonLayout_ = new FlowLayout(buttonContainer_, 6);
+    buttonLayout_ = new FlowLayout(buttonContainer_);
+    InterfaceTheme::bind(buttonLayout_, [this](bool classic) {
+        buttonLayout_->setSpacing(classic ? 4 : 6);
+        QTimer::singleShot(0, this, &CommandButtonBar::updateButtonBarHeight);
+    });
     buttonLayout_->setContentsMargins(0, 0, 0, 0);
     addWidget(buttonContainer_);
 }
@@ -402,14 +404,17 @@ bool CommandButtonBar::editButton(const QString &title, QuickButton &button) {
     QDialog dialog(this);
     dialog.setWindowTitle(title);
     dialog.setObjectName(QStringLiteral("quickCommand"));
-    dialog.resize(440, 244);
+    const bool classic = ConfigManager::instance()->globalSettings().classicTheme;
+    if (classic) dialog.setMinimumWidth(400);
+    else dialog.resize(440, 244);
     auto *body = DialogLayout::body(&dialog);
     auto *form = DialogLayout::form();
     body->addLayout(form);
     auto *name = new QLineEdit(button.name, &dialog);
     form->addRow(tr("按钮名称:"), name);
     auto *command = new QTextEdit(&dialog);
-    command->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    if (classic) command->setMaximumHeight(100);
+    else command->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     command->setPlainText(button.command);
     form->addRow(tr("命令:"), command);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);

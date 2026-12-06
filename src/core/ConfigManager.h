@@ -95,6 +95,7 @@ signals:
     void buttonGroupsChanged();
     void quickButtonsChanged();
     void globalSettingsChanged();
+    void interfaceThemeChanged(bool classic);
 
 private:
     explicit ConfigManager(QObject* parent = nullptr);

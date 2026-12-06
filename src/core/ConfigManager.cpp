@@ -213,6 +213,8 @@ bool ConfigManager::importConfig(const QString& filePath, QString* errorMessage)
         return false;
     }
 
+    if (oldGlobalSettings.classicTheme != globalSettings_.classicTheme)
+        emit interfaceThemeChanged(globalSettings_.classicTheme);
     emit sessionTreeUpdated();
     emit buttonGroupsChanged();
     emit quickButtonsChanged();
@@ -887,7 +889,9 @@ GlobalSettings ConfigManager::globalSettings() const {
 }
 
 void ConfigManager::setGlobalSettings(const GlobalSettings& settings) {
+    const bool themeChanged = globalSettings_.classicTheme != settings.classicTheme;
     globalSettings_ = settings;
+    if (themeChanged) emit interfaceThemeChanged(settings.classicTheme);
     emit globalSettingsChanged();
     save();
 }
