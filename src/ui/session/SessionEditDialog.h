@@ -8,7 +8,6 @@ class QLineEdit;
 class QComboBox;
 class QSpinBox;
 class QCheckBox;
-class QStackedWidget;
 class QGroupBox;
 
 class SessionEditDialog : public QDialog {
@@ -22,7 +21,6 @@ public:
     void setGroupId(const QString& groupId);
 
 private slots:
-    void onProtocolChanged(int index);
     void onBrowseKeyPath();
     void onRefreshPorts();
 
@@ -40,14 +38,12 @@ private:
     QComboBox* protocolCombo_ = nullptr;
 
     // 协议参数区域
-    QStackedWidget* protocolStack_ = nullptr;
 
     // SSH
     QLineEdit* hostEdit_ = nullptr;
     QSpinBox* portSpin_ = nullptr;
     QLineEdit* usernameEdit_ = nullptr;
     QComboBox* authMethodCombo_ = nullptr;
-    QStackedWidget* authStack_ = nullptr;
     QLineEdit* passwordEdit_ = nullptr;
     QLineEdit* keyPathEdit_ = nullptr;
     QLineEdit* passphraseEdit_ = nullptr;

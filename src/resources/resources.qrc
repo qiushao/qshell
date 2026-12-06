@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/">
+    <file>interface.qss</file>
     <file>settings.json</file>
     <file>images/disable_log_session.png</file>
     <file>images/log_session.png</file>
@@ -26,6 +27,9 @@
     <file>images/toggle_on.png</file>
     <file>images/toggle_off.png</file>
     <file>images/exit.png</file>
+    <file>images/sidebar_collapse.png</file>
+    <file>images/sidebar_expand.png</file>
+    <file>images/tab_close.png</file>
     <file>images/category.png</file>
     <file>images/session.png</file>
     <file>images/fullscreen.png</file>

@@ -17,6 +17,8 @@ SessionTabWidget::SessionTabWidget(QWidget *parent)
     tabBar()->setElideMode(Qt::ElideNone);
 #endif
 
+    setDocumentMode(true);
+    tabBar()->setExpanding(false);
     tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
 
     connect(tabBar(), &QTabBar::customContextMenuRequested,

@@ -462,6 +462,14 @@ Current path: %1</translation>
     <context>
         <name>MainWindow</name>
         <message>
+            <source>No open sessions</source>
+            <translation>No open sessions</translation>
+        </message>
+        <message>
+            <source>Double-click a session in the sidebar to open it.</source>
+            <translation>Double-click a session in the sidebar to open it.</translation>
+        </message>
+        <message>
             <source>脚本执行错误</source>
             <translation>Script Execution Error</translation>
         </message>

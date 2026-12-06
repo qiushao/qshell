@@ -1,4 +1,6 @@
 #include "CommandButtonBar.h"
+#include "ui/DialogLayout.h"
+#include <QFontDatabase>
 #include <QEvent>
 #include "core/ConfigManager.h"
 
@@ -166,7 +168,7 @@ void CommandButtonBar::setupUI() {
     // 按钮容器
     buttonContainer_ = new QWidget(this);
     buttonContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    buttonLayout_ = new FlowLayout(buttonContainer_, 4);
+    buttonLayout_ = new FlowLayout(buttonContainer_, 6);
     buttonLayout_->setContentsMargins(0, 0, 0, 0);
     addWidget(buttonContainer_);
 }
@@ -386,41 +388,39 @@ void CommandButtonBar::onAddButton() {
         }
     }
 
-    // 创建添加按钮对话框
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("添加命令按钮"));
-    dialog.setMinimumWidth(400);
-
-    auto *layout = new QFormLayout(&dialog);
-
-    auto *nameEdit = new QLineEdit(&dialog);
-    layout->addRow(tr("按钮名称:"), nameEdit);
-
-    auto *commandEdit = new QTextEdit(&dialog);
-    commandEdit->setMaximumHeight(100);
-    layout->addRow(tr("命令:"), commandEdit);
-
-    auto *buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addRow(buttonBox);
-
-    if (dialog.exec() == QDialog::Accepted) {
-        QString name = nameEdit->text().trimmed();
-        QString command = commandEdit->toPlainText();
-
-        if (name.isEmpty()) {
-            QMessageBox::warning(this, tr("错误"), tr("按钮名称不能为空"));
-            return;
-        }
-
-        QuickButton btn;
-        btn.name = name;
-        btn.command = command;
-        btn.groupId = groupId;
-        ConfigManager::instance()->addQuickButton(btn);
+    QuickButton button;
+    button.groupId = groupId;
+    if (!editButton(tr("添加命令按钮"), button)) return;
+    if (button.name.isEmpty()) {
+        QMessageBox::warning(this, tr("错误"), tr("按钮名称不能为空"));
+        return;
     }
+    ConfigManager::instance()->addQuickButton(button);
+}
+
+bool CommandButtonBar::editButton(const QString &title, QuickButton &button) {
+    QDialog dialog(this);
+    dialog.setWindowTitle(title);
+    dialog.setObjectName(QStringLiteral("quickCommand"));
+    dialog.resize(440, 244);
+    auto *body = DialogLayout::body(&dialog);
+    auto *form = DialogLayout::form();
+    body->addLayout(form);
+    auto *name = new QLineEdit(button.name, &dialog);
+    form->addRow(tr("按钮名称:"), name);
+    auto *command = new QTextEdit(&dialog);
+    command->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    command->setPlainText(button.command);
+    form->addRow(tr("命令:"), command);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setProperty("primary", true);
+    DialogLayout::footer(&dialog)->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return false;
+    button.name = name->text().trimmed();
+    button.command = command->toPlainText();
+    return true;
 }
 
 void CommandButtonBar::onButtonContextMenu(const QPoint &pos) {
@@ -436,34 +436,8 @@ void CommandButtonBar::onButtonContextMenu(const QPoint &pos) {
     connect(editAction, &QAction::triggered, this, [this, buttonId]() {
         auto button = ConfigManager::instance()->quickButton(buttonId);
 
-        QDialog dialog(this);
-        dialog.setWindowTitle(tr("编辑命令按钮"));
-        dialog.setMinimumWidth(400);
-
-        auto *layout = new QFormLayout(&dialog);
-
-        auto *nameEdit = new QLineEdit(button.name, &dialog);
-        layout->addRow(tr("按钮名称:"), nameEdit);
-
-        auto *commandEdit = new QTextEdit(&dialog);
-        commandEdit->setPlainText(button.command);
-        commandEdit->setMaximumHeight(100);
-        layout->addRow(tr("命令:"), commandEdit);
-
-        auto *buttonBox = new QDialogButtonBox(
-            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        layout->addRow(buttonBox);
-
-        if (dialog.exec() == QDialog::Accepted) {
-            button.name = nameEdit->text().trimmed();
-            button.command = commandEdit->toPlainText();
-
-            if (!button.name.isEmpty()) {
-                ConfigManager::instance()->updateQuickButton(button);
-            }
-        }
+        if (editButton(tr("编辑命令按钮"), button) && !button.name.isEmpty())
+            ConfigManager::instance()->updateQuickButton(button);
     });
 
     // 删除

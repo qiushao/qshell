@@ -1,0 +1,80 @@
+/* Workspace */
+QMainWindow::separator { background: palette(midlight); width: 3px; height: 3px; }
+QMainWindow::separator:hover { background: palette(highlight); }
+QToolBar#sessionToolbar, CommandButtonBar {
+    background: palette(base);
+    border: 0;
+    padding: 4px 8px;
+    spacing: 4px;
+}
+QToolBar#sessionToolbar { border-bottom: 1px solid palette(midlight); }
+CommandButtonBar { border-top: 1px solid palette(midlight); }
+QToolBar#sessionToolbar::separator, CommandButtonBar::separator {
+    width: 1px; background: palette(midlight); margin: 5px 7px;
+}
+QToolBar#sessionToolbar QToolButton, QWidget#sidebarHeader QToolButton, QPushButton#collapseSidebar {
+    border: 1px solid transparent; border-radius: 4px; padding: 5px;
+}
+QToolBar#sessionToolbar QToolButton:hover, QWidget#sidebarHeader QToolButton:hover,
+QPushButton#collapseSidebar:hover { background: palette(alternate-base); border-color: palette(midlight); }
+QWidget#sidebarHeader QToolButton:checked { background: palette(alternate-base); border-color: palette(highlight); }
+QWidget#sidebarHeader { background: palette(base); border-bottom: 1px solid palette(midlight); }
+QLabel#sidebarTitle { font-weight: bold; }
+SessionTreeWidget, QTreeWidget#remoteFiles { border: 0; padding: 4px 2px; }
+SessionTreeWidget::item, QTreeWidget#remoteFiles::item { padding: 4px 2px; }
+SessionTabWidget::pane { border: 0; }
+SessionTabWidget QTabBar::tab {
+    background: palette(window); color: palette(window-text); min-height: 24px; padding: 6px 10px;
+    border: 0; border-bottom: 2px solid transparent;
+}
+SessionTabWidget QTabBar::tab:selected { background: palette(base); border-bottom-color: palette(highlight); }
+SessionTabWidget QTabBar::tab:!selected:hover { background: palette(alternate-base); }
+SessionTabWidget QTabBar::close-button { image: url(:/images/tab_close.png); width: 14px; height: 14px; }
+SessionTabWidget QTabBar::close-button:hover { background: palette(midlight); border-radius: 3px; }
+QWidget#emptyWorkspace { background: palette(base); }
+QLabel#workspaceTitle { font-weight: bold; }
+QTextEdit#commandInput, QListWidget#commandCompletionPopup {
+    background: palette(base); border: 1px solid palette(midlight); border-radius: 5px;
+}
+QTextEdit#commandInput:focus { border-color: palette(highlight); }
+CommandButtonBar QPushButton[buttonId] {
+    background: palette(button); border: 1px solid palette(midlight); border-radius: 4px; padding: 4px 10px;
+}
+CommandButtonBar QPushButton[buttonId]:hover, CommandButtonBar QPushButton[buttonId]:focus { border-color: palette(highlight); }
+
+SearchBar QLineEdit { min-height: 24px; }
+SearchBar QToolButton { padding: 4px; }
+
+/* Dialog content and actions */
+SessionEditDialog QGroupBox {
+    background: palette(base); border: 1px solid palette(midlight); border-radius: 6px;
+    margin-top: 8px; padding: 12px 6px 4px 6px;
+}
+SessionEditDialog QGroupBox::title {
+    subcontrol-origin: margin; subcontrol-position: top left; left: 12px;
+    background: palette(base); padding: 0 5px; font-weight: bold;
+}
+QFrame#dialogFooter { background: palette(base); border-top: 1px solid palette(midlight); }
+QFrame#dialogFooter QPushButton, QPushButton#newSession {
+    background: palette(button); color: palette(button-text); border: 1px solid palette(midlight);
+    border-radius: 4px; padding: 5px 12px; min-width: 48px;
+}
+QFrame#dialogFooter QPushButton:hover, QFrame#dialogFooter QPushButton:focus { border-color: palette(highlight); }
+QPushButton#newSession, QFrame#dialogFooter QPushButton[primary="true"]:enabled {
+    background: palette(highlight); border-color: palette(highlight); color: palette(highlighted-text);
+}
+QPushButton#newSession:focus { border-color: palette(text); }
+QFrame#dialogFooter QPushButton:pressed, QPushButton#newSession:pressed { background: palette(mid); }
+QFrame#dialogFooter QPushButton:disabled { color: palette(mid); }
+SessionEditDialog QLineEdit, GroupEditDialog QLineEdit, QDialog#quickCommand QLineEdit,
+CommandHistoryDialog QLineEdit, EditorFunctionDialog QLineEdit { min-height: 24px; }
+QListWidget#commandCompletionPopup::item, QListWidget#commandHistoryList::item,
+EditorFunctionDialog QListWidget::item, QListView#searchResults::item { padding: 4px 8px; }
+CommandHistoryDialog QListWidget, EditorFunctionDialog QListWidget, QListView#searchResults {
+    background: palette(base); border: 1px solid palette(midlight); border-radius: 5px;
+}
+QInputDialog QLineEdit { min-height: 24px; }
+QMessageBox QPushButton, QInputDialog QDialogButtonBox QPushButton, QProgressDialog QPushButton { min-height: 24px; }
+
+QMenu { padding: 3px 0; }
+QMenu::separator { height: 1px; background: palette(midlight); margin: 4px 8px; }

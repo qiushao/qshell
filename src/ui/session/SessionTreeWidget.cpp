@@ -73,7 +73,7 @@ void SessionTreeWidget::refreshTree() {
         item->setText(0, group.name);
         item->setData(0, ItemTypeRole, GroupItem);
         item->setData(0, ItemIdRole, group.id);
-        item->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+        item->setIcon(0, QIcon(QStringLiteral(":/images/category.png")));
         item->setExpanded(true);
         item->setFlags(item->flags() | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled);
         groupItems[group.id] = item;
@@ -99,7 +99,7 @@ void SessionTreeWidget::refreshTree() {
         item->setData(0, ItemIdRole, session.id);
         item->setFlags(item->flags() | Qt::ItemIsDragEnabled);
 
-        item->setIcon(0, style()->standardIcon(QStyle::SP_ComputerIcon));
+        item->setIcon(0, QIcon(QStringLiteral(":/images/settings_terminal.png")));
     }
 }
 

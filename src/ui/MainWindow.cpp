@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFrame>
+#include <QFontInfo>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenuBar>
@@ -34,6 +35,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -338,8 +340,8 @@ MainWindow::MainWindow(QWidget *parent)
     initActions();
     initMenu();
     initToolbar();
-    initTableWidget();
     initSessionTree();
+    initTableWidget();
     initCommandWindow();
     initButtonBar();
     restoreLayoutState();
@@ -397,7 +399,38 @@ void MainWindow::initTableWidget() {
     tabWidget_ = new SessionTabWidget(this);
     tabWidget_->setTabsClosable(true);
     tabWidget_->setMovable(true);
-    setCentralWidget(tabWidget_);
+    auto *workspace = new QStackedWidget(this);
+    auto *empty = new QWidget(workspace);
+    empty->setObjectName(QStringLiteral("emptyWorkspace"));
+    auto *layout = new QVBoxLayout(empty);
+    layout->setContentsMargins(16, 16, 16, 16);
+    layout->setSpacing(10);
+    layout->addStretch();
+    auto *mark = new QLabel(empty);
+    mark->setPixmap(QIcon(":/images/settings_terminal.png").pixmap(QSize(48, 48), devicePixelRatioF()));
+    layout->addWidget(mark, 0, Qt::AlignHCenter);
+    workspaceTitle_ = new QLabel(tr("No open sessions"), empty);
+    workspaceTitle_->setObjectName(QStringLiteral("workspaceTitle"));
+    auto titleFont = workspaceTitle_->font();
+    titleFont.setPointSizeF(QFontInfo(titleFont).pointSizeF() * 1.5);
+    workspaceTitle_->setFont(titleFont);
+    layout->addWidget(workspaceTitle_, 0, Qt::AlignHCenter);
+    workspaceHint_ = new QLabel(tr("Double-click a session in the sidebar to open it."), empty);
+    workspaceHint_->setWordWrap(true);
+    workspaceHint_->setAlignment(Qt::AlignCenter);
+    layout->addWidget(workspaceHint_);
+    layout->addSpacing(6);
+    newSessionButton_ = new QPushButton(SessionTreeWidget::tr("New Session..."), empty);
+    newSessionButton_->setObjectName(QStringLiteral("newSession"));
+    connect(newSessionButton_, &QPushButton::clicked, sessionTree_, &SessionTreeWidget::createNewSession);
+    layout->addWidget(newSessionButton_, 0, Qt::AlignHCenter);
+    layout->addStretch();
+    workspace->addWidget(empty);
+    workspace->addWidget(tabWidget_);
+    setCentralWidget(workspace);
+    connect(tabWidget_->tabBar(), &QTabBar::currentChanged, workspace, [workspace, empty, this](int index) {
+        workspace->setCurrentWidget(index < 0 ? empty : static_cast<QWidget *>(tabWidget_));
+    });
 
     connect(tabWidget_, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
     connect(tabWidget_, &QTabWidget::tabCloseRequested, this, &MainWindow::onTabCloseRequested);
@@ -639,7 +672,7 @@ void MainWindow::initActions() {
     connect(connectAction_, &QAction::triggered, this, &MainWindow::onConnectAction);
 
     disConnectAction_ = new QAction(*disconnectIcon_, tr("Disconnect"), this);
-    disConnectAction_->setEnabled(true);
+    disConnectAction_->setEnabled(false);
     connect(disConnectAction_, &QAction::triggered, this, &MainWindow::onDisconnectAction);
 
     exitAction_ = new QAction(*exitIcon_, tr("Exit"), this);
@@ -770,6 +803,9 @@ void MainWindow::initMenu() {
 }
 
 void MainWindow::retranslateUi() {
+    workspaceTitle_->setText(tr("No open sessions"));
+    workspaceHint_->setText(tr("Double-click a session in the sidebar to open it."));
+    newSessionButton_->setText(SessionTreeWidget::tr("New Session..."));
     settingsAction_->setText(tr("Setting"));
     importConfigAction_->setText(tr("Import Config..."));
     exportConfigAction_->setText(tr("Export Config..."));
@@ -831,10 +867,10 @@ void MainWindow::updateFileTransferMenu() {
 
 void MainWindow::initToolbar() {
     toolBar_ = new QToolBar(this);
+    toolBar_->setObjectName(QStringLiteral("sessionToolbar"));
+    toolBar_->setIconSize(QSize(20, 20));
     toolBar_->setMovable(false);
     addToolBar(Qt::TopToolBarArea, toolBar_);
-    toolBar_->addAction(settingsAction_);
-    toolBar_->addSeparator();
     toolBar_->addAction(connectAction_);
     toolBar_->addAction(disConnectAction_);
     toolBar_->addSeparator();
@@ -848,6 +884,7 @@ void MainWindow::initToolbar() {
     auto *spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolBar_->addWidget(spacer);
+    toolBar_->addAction(settingsAction_);
     toolBar_->addAction(fullscreenAction_);
 }
 

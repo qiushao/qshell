@@ -5,6 +5,7 @@
 #include <QComboBox>
 #include <QMap>
 
+struct QuickButton;
 class QPushButton;
 class QLayout;
 class QWidget;
@@ -34,6 +35,7 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    bool editButton(const QString &title, QuickButton &button);
     void setupUI();
     void clearButtons();
     void updateButtonBarHeight();

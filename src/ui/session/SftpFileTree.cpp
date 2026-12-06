@@ -57,6 +57,7 @@ SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(par
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     tree_ = new QTreeWidget(this);
+    tree_->setObjectName(QStringLiteral("remoteFiles"));
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     layout->addWidget(tree_);

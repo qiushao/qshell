@@ -462,6 +462,14 @@
     <context>
         <name>MainWindow</name>
         <message>
+            <source>No open sessions</source>
+            <translation>尚未打开会话</translation>
+        </message>
+        <message>
+            <source>Double-click a session in the sidebar to open it.</source>
+            <translation>双击侧栏中的会话即可打开。</translation>
+        </message>
+        <message>
             <source>脚本执行错误</source>
             <translation>脚本执行错误</translation>
         </message>

@@ -1,4 +1,5 @@
 #include "SftpTextEditor.h"
+#include "ui/DialogLayout.h"
 #include "EditorFindDialog.h"
 #include "PlainTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -112,23 +113,27 @@ SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QString::fromUtf8(path) + QStringLiteral("[*]"));
     resize(800, 560);
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = DialogLayout::body(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     editor_ = new PlainTextEditor(this);
     editor_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
     editor_->setReadOnly(true);
     layout->addWidget(editor_);
-    auto *bar = new QHBoxLayout;
+    auto *bar = DialogLayout::footer(this);
     status_ = new QLabel(tr("Loading…"), this);
+    status_->setObjectName(QStringLiteral("fileStatus"));
+    status_->setWordWrap(true);
     bar->addWidget(status_, 1);
     auto *find = new QPushButton(tr("Find text"), this);
+    find->setIcon(QIcon(QStringLiteral(":/images/find.png")));
     find->setAutoDefault(false);
     bar->addWidget(find);
     save_ = new QPushButton(tr("Save"), this);
+    save_->setProperty("primary", true);
     save_->setAutoDefault(false);
     save_->setEnabled(false);
     bar->addWidget(save_);
-    layout->addLayout(bar);
 
     auto *search = new EditorFindDialog(editor_);
     connect(find, &QPushButton::clicked, search, &EditorFindDialog::present);

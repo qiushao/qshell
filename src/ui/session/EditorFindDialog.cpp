@@ -1,4 +1,6 @@
 #include "EditorFindDialog.h"
+#include "ui/DialogLayout.h"
+#include <QGridLayout>
 #include <QAbstractListModel>
 #include <QCheckBox>
 #include <QComboBox>
@@ -64,8 +66,8 @@ QString decodeEscapes(const QString &text) {
 EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
     : QDialog(editor, Qt::Tool), editor_(editor) {
     setWindowTitle(tr("Find text"));
-    auto *layout = new QVBoxLayout(this);
-    auto *form = new QFormLayout;
+    auto *layout = DialogLayout::body(this);
+    auto *form = DialogLayout::form();
     query_ = new QComboBox(this);
     query_->setEditable(true);
     query_->setInsertPolicy(QComboBox::NoInsert);
@@ -76,7 +78,9 @@ EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
     form->addRow(tr("Search mode"), mode_);
     layout->addLayout(form);
 
-    auto *options = new QHBoxLayout;
+    auto *options = new QGridLayout;
+    options->setHorizontalSpacing(16);
+    options->setVerticalSpacing(8);
     matchCase_ = new QCheckBox(tr("Match case"), this);
     wholeWord_ = new QCheckBox(tr("Whole words"), this);
     wrap_ = new QCheckBox(tr("Wrap around"), this);
@@ -84,10 +88,14 @@ EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
     inSelection_ = new QCheckBox(tr("In selection"), this);
     dotNewline_ = new QCheckBox(tr("Dot matches newline"), this);
     dotNewline_->setEnabled(false);
-    for (auto *box : {matchCase_, wholeWord_, wrap_, inSelection_, dotNewline_}) options->addWidget(box);
+    options->addWidget(matchCase_, 0, 0);
+    options->addWidget(wholeWord_, 0, 1);
+    options->addWidget(wrap_, 0, 2);
+    options->addWidget(inSelection_, 1, 0);
+    options->addWidget(dotNewline_, 1, 1, 1, 2);
     layout->addLayout(options);
 
-    auto *actions = new QHBoxLayout;
+    auto *actions = DialogLayout::footer(this);
     for (const bool backwards : {true, false}) {
         auto *button = new QPushButton(backwards ? tr("Previous") : tr("Next"), this);
         button->setAutoDefault(false);
@@ -104,16 +112,17 @@ EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
             connect(shortcut, &QShortcut::activated, this, [this, backwards] { find(backwards); });
         }
     }
+    actions->addStretch();
     auto *count = new QPushButton(tr("Count"), this);
     auto *all = new QPushButton(tr("Find all"), this);
     for (auto *button : {count, all}) {
         button->setAutoDefault(false);
         actions->addWidget(button);
     }
-    layout->addLayout(actions);
     status_ = new QLabel(this);
     layout->addWidget(status_);
     results_ = new QListView(this);
+    results_->setObjectName(QStringLiteral("searchResults"));
     results_->setUniformItemSizes(true);
     matches_ = new EditorMatchList(editor->document(), this);
     results_->setModel(matches_);

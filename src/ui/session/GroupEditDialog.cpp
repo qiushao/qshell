@@ -1,4 +1,6 @@
 #include "GroupEditDialog.h"
+#include "ui/DialogLayout.h"
+#include <QPushButton>
 
 #include <QVBoxLayout>
 #include <QFormLayout>
@@ -13,9 +15,10 @@ GroupEditDialog::GroupEditDialog(QWidget *parent)
 }
 
 void GroupEditDialog::setupUI() {
-    auto *mainLayout = new QVBoxLayout(this);
+    setMinimumWidth(340);
+    auto *mainLayout = DialogLayout::body(this);
 
-    auto *formLayout = new QFormLayout();
+    auto *formLayout = DialogLayout::form();
 
     nameEdit_ = new QLineEdit(this);
     formLayout->addRow(tr("Name:"), nameEdit_);
@@ -33,7 +36,8 @@ void GroupEditDialog::setupUI() {
         accept();
     });
     connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttonBox);
+    buttonBox->button(QDialogButtonBox::Ok)->setProperty("primary", true);
+    DialogLayout::footer(this)->addWidget(buttonBox);
 }
 
 void GroupEditDialog::setGroupData(const GroupData &data) {

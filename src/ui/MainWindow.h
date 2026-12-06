@@ -9,6 +9,8 @@
 #include <QAbstractNativeEventFilter>
 #endif
 
+class QLabel;
+class QPushButton;
 class SessionTabWidget;
 class SessionTreeWidget;
 class CommandButtonBar;
@@ -199,6 +201,9 @@ private:
     BaseTerminal *currentTab_ = nullptr;
     QPointer<QWidget> activeEmptySplitPane_;
     SessionTabWidget *tabWidget_ = nullptr;
+    QLabel *workspaceTitle_ = nullptr;
+    QLabel *workspaceHint_ = nullptr;
+    QPushButton *newSessionButton_ = nullptr;
     SessionTreeWidget *treeWidget_ = nullptr;
 
     // session manager

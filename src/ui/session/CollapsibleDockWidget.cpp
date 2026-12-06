@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QMainWindow>
+#include <QLabel>
 
 CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent)
     : QDockWidget(parent)
@@ -18,21 +19,26 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     , collapsed_(false)
 {
     titleBar_ = new QWidget(this);
+    titleBar_->setObjectName(QStringLiteral("sidebarHeader"));
     auto *layout = new QHBoxLayout(titleBar_);
-    layout->setContentsMargins(2, 2, 2, 2);
-    layout->setSpacing(0);
+    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setSpacing(4);
 
     toggleButton_ = new QPushButton(this);
-    toggleButton_->setFixedSize(20, 20);
-    toggleButton_->setIcon(style()->standardIcon(QStyle::SP_ArrowLeft));
+    toggleButton_->setObjectName(QStringLiteral("collapseSidebar"));
+    toggleButton_->setFixedSize(24, 26);
+    toggleButton_->setIcon(QIcon(QStringLiteral(":/images/sidebar_collapse.png")));
     toggleButton_->setFlat(true);
 
     layout->addWidget(toggleButton_);
+    title_ = new QLabel(titleBar_);
+    title_->setObjectName(QStringLiteral("sidebarTitle"));
+    layout->addWidget(title_);
     layout->addStretch();
     sessionsButton_ = new QToolButton(titleBar_);
     filesButton_ = new QToolButton(titleBar_);
-    sessionsButton_->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
-    filesButton_->setIcon(style()->standardIcon(QStyle::SP_DirIcon));
+    sessionsButton_->setIcon(QIcon(QStringLiteral(":/images/settings_terminal.png")));
+    filesButton_->setIcon(QIcon(QStringLiteral(":/images/category.png")));
     updateButtonLabels();
     auto *group = new QButtonGroup(this);
     const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
@@ -44,6 +50,9 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
         group->addButton(button);
         layout->addWidget(button);
     }
+    connect(filesButton_, &QToolButton::toggled, this, [this](bool files) {
+        title_->setText(files ? filesButton_->text() : sessionsButton_->text());
+    });
     sessionsButton_->setChecked(true);
     filesButton_->setEnabled(false);
 
@@ -122,6 +131,7 @@ void CollapsibleDockWidget::toggleCollapse()
         // 折叠
         expandedWidth_ = width();
         collapsed_ = true;
+        title_->hide();
         sessionsButton_->hide();
         filesButton_->hide();
 
@@ -129,14 +139,15 @@ void CollapsibleDockWidget::toggleCollapse()
 
         setMinimumWidth(COLLAPSED_WIDTH);
         setMaximumWidth(COLLAPSED_WIDTH);
-        toggleButton_->setIcon(style()->standardIcon(QStyle::SP_ArrowRight));
+        toggleButton_->setIcon(QIcon(QStringLiteral(":/images/sidebar_expand.png")));
 
     } else {
         // 展开
         collapsed_ = false;
+        title_->show();
         sessionsButton_->show();
         filesButton_->show();
-        toggleButton_->setIcon(style()->standardIcon(QStyle::SP_ArrowLeft));
+        toggleButton_->setIcon(QIcon(QStringLiteral(":/images/sidebar_collapse.png")));
 
         // 1. 先完全解除宽度限制
         setMinimumWidth(0);
@@ -168,6 +179,7 @@ void CollapsibleDockWidget::updateButtonLabels() {
     toggleButton_->setToolTip(tr("Collapse/Expand"));
     sessionsButton_->setText(tr("Sessions"));
     filesButton_->setText(tr("Files"));
+    title_->setText(filesButton_->isChecked() ? filesButton_->text() : sessionsButton_->text());
     for (auto *button : {sessionsButton_, filesButton_}) {
         button->setToolTip(button->text());
         button->setAccessibleName(button->text());

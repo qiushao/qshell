@@ -1,4 +1,5 @@
 #include "CommandHistoryDialog.h"
+#include "ui/DialogLayout.h"
 #include "core/CommandHistory.h"
 #include <QShortcut>
 
@@ -22,12 +23,13 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
     setWindowTitle(tr("Command History"));
     setMinimumSize(500, 400);
 
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = DialogLayout::body(this);
 
     searchEdit_ = new QLineEdit(this);
     searchEdit_->setObjectName(QStringLiteral("commandHistorySearch"));
     searchEdit_->setPlaceholderText(tr("Search commands..."));
     searchEdit_->setClearButtonEnabled(true);
+    searchEdit_->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
     layout->addWidget(searchEdit_);
     connect(searchEdit_, &QLineEdit::textChanged, this, [this]() {
         currentPage_ = 0;
@@ -70,7 +72,7 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
     });
 
     // 按钮
-    auto *buttonLayout = new QHBoxLayout();
+    auto *buttonLayout = DialogLayout::footer(this);
 
     auto *deleteButton = new QPushButton(tr("Delete Selected"), this);
     deleteButton->setObjectName(QStringLiteral("deleteHistorySelection"));
@@ -86,7 +88,7 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
 
     auto *clearButton = new QPushButton(tr("Clear History"), this);
     clearButton->setAutoDefault(false);
-    clearButton->setIcon(QIcon::fromTheme("edit-clear"));
+    clearButton->setIcon(QIcon(QStringLiteral(":/images/clear.png")));
     connect(clearButton, &QPushButton::clicked, this, &CommandHistoryDialog::onClearHistory);
 
     auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -97,7 +99,6 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
     buttonLayout->addStretch();
     buttonLayout->addWidget(buttonBox);
 
-    layout->addLayout(buttonLayout);
 
     connect(listWidget_, &QListWidget::itemDoubleClicked,
             this, &CommandHistoryDialog::onItemDoubleClicked);

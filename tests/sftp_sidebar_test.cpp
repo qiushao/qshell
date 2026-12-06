@@ -537,11 +537,11 @@ void checkEditor(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *directo
     closeEditor(dialog);
 
     dialog = openEditor(window, tree, child(directory, "too-large"));
-    waitFor([&] { return dialog->findChild<QLabel *>()->text().contains("MiB"); }, "oversized file accepted");
+    waitFor([&] { return dialog->findChild<QLabel *>("fileStatus")->text().contains("MiB"); }, "oversized file accepted");
     closeEditor(dialog);
 
     dialog = openEditor(window, tree, child(directory, "binary"));
-    waitFor([&] { return dialog->findChild<QLabel *>()->text().contains("Binary"); }, "binary data accepted");
+    waitFor([&] { return dialog->findChild<QLabel *>("fileStatus")->text().contains("Binary"); }, "binary data accepted");
     require(dialog->findChild<QPlainTextEdit *>()->isReadOnly() && !button(dialog, "Save")->isEnabled(), "binary is editable");
     closeEditor(dialog);
 }

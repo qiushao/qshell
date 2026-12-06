@@ -1,4 +1,5 @@
 #include "EditorFunctionDialog.h"
+#include "ui/DialogLayout.h"
 #include "EditorFunctionOutline.h"
 #include <QApplication>
 #include <QFutureWatcher>
@@ -30,13 +31,15 @@ EditorFunctionDialog::EditorFunctionDialog(QPlainTextEdit *editor, EditorLanguag
     });
     setWindowTitle(tr("Functions"));
     resize(440, 320);
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = DialogLayout::body(this);
     auto *search = new QLineEdit(this);
+    search->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
     search->setPlaceholderText(tr("Search functions"));
     layout->addWidget(search);
     layout->addWidget(functions_);
     auto *empty = new QLabel(this);
-    layout->addWidget(empty);
+    empty->setAlignment(Qt::AlignCenter);
+    layout->addWidget(empty, 1);
     auto *watcher = new QFutureWatcher<QList<EditorFunction>>(this);
     auto filter = [this, empty, watcher](const QString &query) {
         QListWidgetItem *first = nullptr;

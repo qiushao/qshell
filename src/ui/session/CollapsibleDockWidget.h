@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QWidget>
 
+class QLabel;
 class QStackedWidget;
 class QToolButton;
 class SftpFileTree;
@@ -42,10 +43,11 @@ private:
     QHash<SSHTerminal *, FileView> fileViews_;
     QPointer<SSHTerminal> terminal_;
     QWidget *titleBar_;
+    QLabel *title_;
     int expandedWidth_;
     bool collapsed_;
 
-    static constexpr int COLLAPSED_WIDTH = 24;
+    static constexpr int COLLAPSED_WIDTH = 32;
     static constexpr int MIN_WIDTH = 20;
     static constexpr int MAX_WIDTH = 720;
 };

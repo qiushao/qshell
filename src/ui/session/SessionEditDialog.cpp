@@ -1,4 +1,5 @@
 #include "SessionEditDialog.h"
+#include "ui/DialogLayout.h"
 #include "core/ConfigManager.h"
 
 #include <QVBoxLayout>
@@ -9,7 +10,6 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include <QPushButton>
-#include <QStackedWidget>
 #include <QGroupBox>
 #include <QLabel>
 #include <QFileDialog>
@@ -25,34 +25,28 @@ SessionEditDialog::SessionEditDialog(QWidget* parent)
 }
 
 void SessionEditDialog::setupUI() {
-    auto* mainLayout = new QVBoxLayout(this);
+    auto* mainLayout = DialogLayout::body(this);
 
     // 通用设置区域
     mainLayout->addWidget(createGeneralSection());
 
-    // 协议参数堆栈
-    protocolStack_ = new QStackedWidget(this);
-
-    // Local Shell 页面（空白或提示）
-    auto* localShellPage = new QWidget();
-    auto* localShellLayout = new QVBoxLayout(localShellPage);
-    auto* localShellLabel = new QLabel(tr("No additional settings required for Local Shell."), localShellPage);
-    localShellLabel->setAlignment(Qt::AlignCenter);
-    localShellLabel->setStyleSheet("color: gray;");
-    localShellLayout->addWidget(localShellLabel);
-    localShellLayout->addStretch();
-    protocolStack_->addWidget(localShellPage);
-
-    // SSH 页面
-    protocolStack_->addWidget(createSSHSection());
-
-    // Serial 页面
-    protocolStack_->addWidget(createSerialSection());
-
-    mainLayout->addWidget(protocolStack_);
-
-    // 弹性空间
+    auto *local = new QLabel(tr("No additional settings required for Local Shell."), this);
+    local->setWordWrap(true);
+    auto *ssh = createSSHSection();
+    auto *serial = createSerialSection();
+    mainLayout->addWidget(local);
+    mainLayout->addWidget(ssh);
+    mainLayout->addWidget(serial);
     mainLayout->addStretch();
+    const auto showProtocol = [this, local, ssh, serial]() {
+        const auto type = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
+        local->setVisible(type == ProtocolType::LocalShell);
+        ssh->setVisible(type == ProtocolType::SSH);
+        serial->setVisible(type == ProtocolType::Serial);
+        if (isVisible()) resize(width(), sizeHint().height());
+    };
+    connect(protocolCombo_, &QComboBox::currentIndexChanged, this, showProtocol);
+    showProtocol();
 
     // 按钮
     auto* buttonBox = new QDialogButtonBox(
@@ -66,15 +60,13 @@ void SessionEditDialog::setupUI() {
         accept();
     });
     connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttonBox);
-
-    // 初始化协议切换
-    onProtocolChanged(0);
+    buttonBox->button(QDialogButtonBox::Ok)->setProperty("primary", true);
+    DialogLayout::footer(this)->addWidget(buttonBox);
 }
 
 QWidget* SessionEditDialog::createGeneralSection() {
     auto* groupBox = new QGroupBox(tr("General"), this);
-    auto* layout = new QFormLayout(groupBox);
+    auto* layout = DialogLayout::form(groupBox);
 
     nameEdit_ = new QLineEdit(groupBox);
     layout->addRow(tr("Name:"), nameEdit_);
@@ -91,8 +83,6 @@ QWidget* SessionEditDialog::createGeneralSection() {
     protocolCombo_->addItem(tr("Local Shell"), static_cast<int>(ProtocolType::LocalShell));
     protocolCombo_->addItem(tr("SSH"), static_cast<int>(ProtocolType::SSH));
     protocolCombo_->addItem(tr("Serial"), static_cast<int>(ProtocolType::Serial));
-    connect(protocolCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &SessionEditDialog::onProtocolChanged);
     layout->addRow(tr("Protocol:"), protocolCombo_);
 
     return groupBox;
@@ -100,7 +90,7 @@ QWidget* SessionEditDialog::createGeneralSection() {
 
 QWidget* SessionEditDialog::createSSHSection() {
     auto* groupBox = new QGroupBox(tr("SSH Settings"), this);
-    auto* layout = new QFormLayout(groupBox);
+    auto* layout = DialogLayout::form(groupBox);
 
     hostEdit_ = new QLineEdit(groupBox);
     layout->addRow(tr("Host:"), hostEdit_);
@@ -118,39 +108,36 @@ QWidget* SessionEditDialog::createSSHSection() {
     authMethodCombo_->addItem(tr("Public Key"), static_cast<int>(SSHAuthMethod::PublicKey));
     layout->addRow(tr("Auth Method:"), authMethodCombo_);
 
-    authStack_ = new QStackedWidget(groupBox);
-
-    // 密码认证页面
-    auto* passwordPage = new QWidget();
-    auto* passLayout = new QFormLayout(passwordPage);
-    passLayout->setContentsMargins(0, 0, 0, 0);
-    passwordEdit_ = new QLineEdit(passwordPage);
+    passwordEdit_ = new QLineEdit(groupBox);
     passwordEdit_->setEchoMode(QLineEdit::Password);
-    passLayout->addRow(tr("Password:"), passwordEdit_);
-    authStack_->addWidget(passwordPage);
+    layout->addRow(tr("Password:"), passwordEdit_);
 
-    // 密钥认证页面
-    auto* keyPage = new QWidget();
-    auto* keyLayout = new QFormLayout(keyPage);
-    keyLayout->setContentsMargins(0, 0, 0, 0);
-
-    auto* keyPathLayout = new QHBoxLayout();
-    keyPathEdit_ = new QLineEdit(keyPage);
-    auto* browseKeyBtn = new QPushButton(tr("Browse..."), keyPage);
+    auto *keyField = new QWidget(groupBox);
+    auto *keyRow = new QHBoxLayout(keyField);
+    keyRow->setContentsMargins(0, 0, 0, 0);
+    keyPathEdit_ = new QLineEdit(keyField);
+    auto *browseKeyBtn = new QPushButton(tr("Browse..."), keyField);
     connect(browseKeyBtn, &QPushButton::clicked, this, &SessionEditDialog::onBrowseKeyPath);
-    keyPathLayout->addWidget(keyPathEdit_);
-    keyPathLayout->addWidget(browseKeyBtn);
-    keyLayout->addRow(tr("Private Key:"), keyPathLayout);
+    keyRow->addWidget(keyPathEdit_, 1);
+    keyRow->addWidget(browseKeyBtn);
+    layout->addRow(tr("Private Key:"), keyField);
+    keyField->setFocusProxy(keyPathEdit_);
 
-    passphraseEdit_ = new QLineEdit(keyPage);
+    passphraseEdit_ = new QLineEdit(groupBox);
     passphraseEdit_->setEchoMode(QLineEdit::Password);
-    keyLayout->addRow(tr("Passphrase:"), passphraseEdit_);
-    authStack_->addWidget(keyPage);
+    layout->addRow(tr("Passphrase:"), passphraseEdit_);
 
-    layout->addRow(authStack_);
-
-    connect(authMethodCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            authStack_, &QStackedWidget::setCurrentIndex);
+    const auto showAuthFields = [this, layout, keyField]() {
+        const bool useKey = authMethodCombo_->currentData().toInt() == static_cast<int>(SSHAuthMethod::PublicKey);
+        for (QWidget *field : {static_cast<QWidget *>(passwordEdit_), keyField, static_cast<QWidget *>(passphraseEdit_)}) {
+            const bool visible = field == passwordEdit_ ? !useKey : useKey;
+            field->setVisible(visible);
+            layout->labelForField(field)->setVisible(visible);
+        }
+        if (isVisible()) resize(width(), sizeHint().height());
+    };
+    connect(authMethodCombo_, &QComboBox::currentIndexChanged, this, showAuthFields);
+    showAuthFields();
 
     return groupBox;
 }
@@ -164,7 +151,7 @@ static QList<qint32> standardBaudRates() {
 
 QWidget* SessionEditDialog::createSerialSection() {
     auto* groupBox = new QGroupBox(tr("Serial Settings"), this);
-    auto* layout = new QFormLayout(groupBox);
+    auto* layout = DialogLayout::form(groupBox);
 
     auto* portLayout = new QHBoxLayout();
     portNameCombo_ = new QComboBox(groupBox);
@@ -222,23 +209,6 @@ QWidget* SessionEditDialog::createSerialSection() {
     onRefreshPorts();
 
     return groupBox;
-}
-
-void SessionEditDialog::onProtocolChanged(int index) {
-    auto type = static_cast<ProtocolType>(protocolCombo_->itemData(index).toInt());
-
-    // 切换显示对应的协议设置面板
-    switch (type) {
-        case ProtocolType::LocalShell:
-            protocolStack_->setCurrentIndex(0);
-            break;
-        case ProtocolType::SSH:
-            protocolStack_->setCurrentIndex(1);
-            break;
-        case ProtocolType::Serial:
-            protocolStack_->setCurrentIndex(2);
-            break;
-    }
 }
 
 void SessionEditDialog::onBrowseKeyPath() {
