@@ -31,7 +31,7 @@ bool verifyClear(QTermWidget &terminal) {
         // A full paint (e.g. exposing the window) can draw bold box strokes
         // beyond the grid cells that change during a subsequent clear.
         const QByteArray content = u8"\033[3;1H\033[1m││││││││\033[0m\033[H";
-        terminal.recvData(content.constData(), content.size());
+        terminal.recvData(content.constData(), static_cast<int>(content.size()));
         settle();
         terminal.findChild<TerminalDisplay *>()->repaint();
         if (displayedImage(terminal) == blank) {
@@ -41,7 +41,7 @@ bool verifyClear(QTermWidget &terminal) {
         if (clear.isEmpty())
             terminal.clear();
         else
-            terminal.recvData(clear.constData(), clear.size());
+            terminal.recvData(clear.constData(), static_cast<int>(clear.size()));
         settle();
         if (displayedImage(terminal) != blank) {
             qCritical() << "Clear left pixels on the terminal" << clear.toHex();
