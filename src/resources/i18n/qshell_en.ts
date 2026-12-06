@@ -1207,6 +1207,46 @@ Remove the old entry from:
     <context>
         <name>SettingDialog</name>
         <message>
+            <source>Save logs for new sessions</source>
+            <translation>Save logs for new sessions</translation>
+        </message>
+        <message>
+            <source>Enable local MCP server</source>
+            <translation>Enable local MCP server</translation>
+        </message>
+        <message>
+            <source>Terminal</source>
+            <translation>Terminal</translation>
+        </message>
+        <message>
+            <source>Logging</source>
+            <translation>Logging</translation>
+        </message>
+        <message>
+            <source>MCP</source>
+            <translation>MCP</translation>
+        </message>
+        <message>
+            <source>Appearance</source>
+            <translation>Appearance</translation>
+        </message>
+        <message>
+            <source>Input and clipboard</source>
+            <translation>Input and clipboard</translation>
+        </message>
+        <message>
+            <source>Session output</source>
+            <translation>Session output</translation>
+        </message>
+        <message>
+            <source>Diagnostics</source>
+            <translation>Diagnostics</translation>
+        </message>
+        <message>
+            <source>Local endpoint</source>
+            <translation>Local endpoint</translation>
+        </message>
+        <message>
             <source>Command History Size:</source>
             <translation>Command History Size:</translation>
         </message>
@@ -1235,32 +1275,28 @@ Remove the old entry from:
             <translation>Automatically copy selected text to clipboard</translation>
         </message>
         <message>
-            <source>Copy on Select:</source>
-            <translation>Copy on Select:</translation>
+            <source>Copy selected text to clipboard</source>
+            <translation>Copy selected text to clipboard</translation>
         </message>
         <message>
             <source>Show command history suggestions in terminals and the command input box</source>
             <translation>Show command history suggestions in terminals and the command input box</translation>
         </message>
         <message>
-            <source>Command History Completion:</source>
-            <translation>Command History Completion:</translation>
+            <source>Suggest commands from history</source>
+            <translation>Suggest commands from history</translation>
         </message>
         <message>
             <source>Enable debug log console</source>
             <translation>Enable debug log console</translation>
         </message>
         <message>
-            <source>Enable debug</source>
-            <translation>Enable debug</translation>
-        </message>
-        <message>
             <source>Show timestamps beside terminal output lines for all sessions (MM-dd hh:mm:ss). Saved logs use the same timestamps.</source>
             <translation>Show timestamps beside terminal output lines for all sessions (MM-dd hh:mm:ss). Saved logs use the same timestamps.</translation>
         </message>
         <message>
-            <source>Terminal Timestamp:</source>
-            <translation>Terminal Timestamp:</translation>
+            <source>Show terminal timestamps</source>
+            <translation>Show terminal timestamps</translation>
         </message>
         <message>
             <source>Automatically save logs for newly opened sessions</source>
@@ -1275,20 +1311,12 @@ Remove the old entry from:
             <translation>Log Directory:</translation>
         </message>
         <message>
-            <source>Auto Save Log:</source>
-            <translation>Auto Save Log:</translation>
-        </message>
-        <message>
             <source>Enable local MCP control endpoint on 127.0.0.1</source>
             <translation>Enable local MCP control endpoint on 127.0.0.1</translation>
         </message>
         <message>
             <source>MCP Port:</source>
             <translation>MCP Port:</translation>
-        </message>
-        <message>
-            <source>Enable MCP:</source>
-            <translation>Enable MCP:</translation>
         </message>
         <message>
             <source>Regenerate</source>

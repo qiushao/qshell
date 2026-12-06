@@ -1207,6 +1207,46 @@ Remove the old entry from:
     <context>
         <name>SettingDialog</name>
         <message>
+            <source>Save logs for new sessions</source>
+            <translation>自動儲存新工作階段日誌</translation>
+        </message>
+        <message>
+            <source>Enable local MCP server</source>
+            <translation>啟用本機 MCP 服務</translation>
+        </message>
+        <message>
+            <source>Terminal</source>
+            <translation>終端機</translation>
+        </message>
+        <message>
+            <source>Logging</source>
+            <translation>日誌</translation>
+        </message>
+        <message>
+            <source>MCP</source>
+            <translation>MCP</translation>
+        </message>
+        <message>
+            <source>Appearance</source>
+            <translation>外觀</translation>
+        </message>
+        <message>
+            <source>Input and clipboard</source>
+            <translation>輸入與剪貼簿</translation>
+        </message>
+        <message>
+            <source>Session output</source>
+            <translation>工作階段輸出</translation>
+        </message>
+        <message>
+            <source>Diagnostics</source>
+            <translation>診斷</translation>
+        </message>
+        <message>
+            <source>Local endpoint</source>
+            <translation>本機端點</translation>
+        </message>
+        <message>
             <source>Command History Size:</source>
             <translation>命令歷史記錄大小：</translation>
         </message>
@@ -1235,32 +1275,28 @@ Remove the old entry from:
             <translation>自動將選中的文本複製到剪貼板</translation>
         </message>
         <message>
-            <source>Copy on Select:</source>
-            <translation>選中即複製：</translation>
+            <source>Copy selected text to clipboard</source>
+            <translation>選取時複製到剪貼簿</translation>
         </message>
         <message>
             <source>Show command history suggestions in terminals and the command input box</source>
             <translation>在終端和命令輸入框中顯示命令歷史建議</translation>
         </message>
         <message>
-            <source>Command History Completion:</source>
-            <translation>命令歷史補全：</translation>
+            <source>Suggest commands from history</source>
+            <translation>輸入時提示歷史命令</translation>
         </message>
         <message>
             <source>Enable debug log console</source>
             <translation>啓用調試日誌控制檯</translation>
         </message>
         <message>
-            <source>Enable debug</source>
-            <translation>啓用調試</translation>
-        </message>
-        <message>
             <source>Show timestamps beside terminal output lines for all sessions (MM-dd hh:mm:ss). Saved logs use the same timestamps.</source>
             <translation>在所有會話的終端輸出行旁顯示時間戳（MM-dd hh:mm:ss）。保存的日誌使用相同的時間戳。</translation>
         </message>
         <message>
-            <source>Terminal Timestamp:</source>
-            <translation>終端時間戳：</translation>
+            <source>Show terminal timestamps</source>
+            <translation>顯示終端時間戳記</translation>
         </message>
         <message>
             <source>Automatically save logs for newly opened sessions</source>
@@ -1275,20 +1311,12 @@ Remove the old entry from:
             <translation>日誌目錄：</translation>
         </message>
         <message>
-            <source>Auto Save Log:</source>
-            <translation>自動保存日誌：</translation>
-        </message>
-        <message>
             <source>Enable local MCP control endpoint on 127.0.0.1</source>
             <translation>啓用監聽 127.0.0.1 的本地 MCP 控制端點</translation>
         </message>
         <message>
             <source>MCP Port:</source>
             <translation>MCP 端口：</translation>
-        </message>
-        <message>
-            <source>Enable MCP:</source>
-            <translation>啓用 MCP：</translation>
         </message>
         <message>
             <source>Regenerate</source>

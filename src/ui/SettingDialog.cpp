@@ -3,11 +3,18 @@
 #include "core/McpShellEnvironment.h"
 #include "qtermwidget.h"
 
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFontInfo>
+#include <QFormLayout>
 #include <QIntValidator>
 #include <QLabel>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStackedWidget>
 #include <limits>
 
 SettingDialog::SettingDialog(QWidget *parent) : QDialog(parent) {
@@ -34,91 +41,177 @@ SettingDialog::SettingDialog(QWidget *parent) : QDialog(parent) {
 SettingDialog::~SettingDialog() = default;
 
 void SettingDialog::initWidgets() {
-    mainLayout_ = new QVBoxLayout(this);
-    setLayout(mainLayout_);
+    resize(780, 520);
+    setStyleSheet(QStringLiteral(R"(
+        QWidget#sidebar, QFrame#settingsCard { background: palette(base); }
+        QWidget#sidebar { border-right: 1px solid palette(midlight); }
+        QListWidget#navigation { border: none; background: transparent; }
+        QListWidget#navigation::item { padding: 9px 8px; margin: 2px 0; border-left: 3px solid transparent; border-radius: 5px; }
+        QListWidget#navigation::item:hover { background: palette(alternate-base); }
+        QListWidget#navigation::item:selected { background: palette(alternate-base); border-left-color: palette(highlight); color: palette(text); }
+        QFrame#settingsCard { border: 1px solid palette(midlight); border-radius: 8px; }
+        QWidget#settingsFooter { background: palette(base); border-top: 1px solid palette(midlight); }
+        QWidget#settingsFooter QPushButton {
+            min-width: 64px; min-height: 30px; padding: 0 8px; border-radius: 4px;
+            background: palette(button); border: 1px solid palette(midlight);
+        }
+        QWidget#settingsFooter QPushButton:focus { border-color: palette(highlight); }
+        QWidget#settingsFooter QPushButton#settingsOk {
+            background: palette(highlight); color: palette(highlighted-text);
+            border-color: palette(highlight);
+        }
+        QWidget#settingsFooter QPushButton:pressed { background: palette(midlight); color: palette(button-text); }
+    )"));
 
-    formLayout_ = new QFormLayout(this);
-    mainLayout_->addLayout(formLayout_);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto *body = new QHBoxLayout;
+    body->setSpacing(0);
+    layout->addLayout(body, 1);
 
-    fontFamilyEdit_ = new QFontComboBox(this);
-    formLayout_->addRow(tr("Font Family:"), fontFamilyEdit_);
+    auto *sidebar = new QWidget(this);
+    sidebar->setObjectName(QStringLiteral("sidebar"));
+    auto *sideLayout = new QVBoxLayout(sidebar);
+    sideLayout->setContentsMargins(12, 22, 12, 16);
+    sideLayout->setSpacing(16);
+    auto *title = new QLabel(windowTitle(), sidebar);
+    QFont headingFont = title->font();
+    headingFont.setPointSizeF(QFontInfo(headingFont).pointSizeF() * 1.4);
+    headingFont.setBold(true);
+    title->setFont(headingFont);
+    title->setIndent(10);
+    sideLayout->addWidget(title);
+    auto *navigation = new QListWidget(sidebar);
+    navigation->setObjectName(QStringLiteral("navigation"));
+    navigation->setIconSize(QSize(20, 20));
+    navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sideLayout->addWidget(navigation);
+    body->addWidget(sidebar);
 
-    fontSizeEdit_ = new QLineEdit(this);
-    formLayout_->addRow(tr("Font Size:"), fontSizeEdit_);
+    auto *pages = new QStackedWidget(this);
+    body->addWidget(pages, 1);
+    const auto addPage = [&](const QString &name, const QString &icon) {
+        new QListWidgetItem(QIcon(icon), name, navigation);
+        auto *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto *page = new QWidget;
+        auto *content = new QVBoxLayout(page);
+        content->setAlignment(Qt::AlignTop);
+        content->setContentsMargins(24, 22, 24, 22);
+        content->setSpacing(14);
+        auto *heading = new QLabel(name, page);
+        heading->setFont(headingFont);
+        content->addWidget(heading);
+        scroll->setWidget(page);
+        pages->addWidget(scroll);
+        return content;
+    };
+    const auto addGroup = [](QVBoxLayout *page, const QString &name) {
+        auto *card = new QFrame;
+        card->setObjectName(QStringLiteral("settingsCard"));
+        auto *form = new QFormLayout(card);
+        form->setContentsMargins(18, 14, 18, 16);
+        form->setHorizontalSpacing(20);
+        form->setVerticalSpacing(10);
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        auto *heading = new QLabel(name, card);
+        auto font = heading->font();
+        font.setBold(true);
+        heading->setFont(font);
+        form->addRow(heading);
+        page->addWidget(card);
+        return form;
+    };
 
-    colorSchemeEdit_ = new QComboBox(this);
-    formLayout_->addRow(tr("Color Scheme:"), colorSchemeEdit_);
+    auto *terminal = addPage(tr("Terminal"), QStringLiteral(":/images/settings_terminal.png"));
+    auto *appearance = addGroup(terminal, tr("Appearance"));
+    fontFamilyEdit_ = new QFontComboBox;
+    fontFamilyEdit_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    fontSizeEdit_ = new QLineEdit;
+    fontSizeEdit_->setMaximumWidth(100);
+    colorSchemeEdit_ = new QComboBox;
+    appearance->addRow(tr("Font Family:"), fontFamilyEdit_);
+    appearance->addRow(tr("Font Size:"), fontSizeEdit_);
+    appearance->addRow(tr("Color Scheme:"), colorSchemeEdit_);
 
-    copyOnSelectCheckBox_ = new QCheckBox(this);
+    auto *input = addGroup(terminal, tr("Input and clipboard"));
+    copyOnSelectCheckBox_ = new QCheckBox(tr("Copy selected text to clipboard"));
     copyOnSelectCheckBox_->setToolTip(tr("Automatically copy selected text to clipboard"));
-    formLayout_->addRow(tr("Copy on Select:"), copyOnSelectCheckBox_);
-
-    commandHistoryCompletionCheckBox_ = new QCheckBox(this);
+    input->addRow(copyOnSelectCheckBox_);
+    commandHistoryCompletionCheckBox_ = new QCheckBox(tr("Suggest commands from history"));
     commandHistoryCompletionCheckBox_->setToolTip(tr("Show command history suggestions in terminals and the command input box"));
-
-    commandHistorySizeSpinBox_ = new QSpinBox(this);
+    input->addRow(commandHistoryCompletionCheckBox_);
+    commandHistorySizeSpinBox_ = new QSpinBox;
     commandHistorySizeSpinBox_->setObjectName(QStringLiteral("commandHistorySize"));
     commandHistorySizeSpinBox_->setRange(1, std::numeric_limits<int>::max());
+    commandHistorySizeSpinBox_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     commandHistorySizeSpinBox_->setToolTip(tr("Maximum number of commands to keep. The oldest commands are removed when the limit is exceeded."));
-    auto *commandHistoryLayout = new QHBoxLayout();
-    commandHistoryLayout->addWidget(commandHistoryCompletionCheckBox_);
-    commandHistoryLayout->addWidget(new QLabel(tr("Command History Size:"), this));
-    commandHistoryLayout->addWidget(commandHistorySizeSpinBox_);
-    formLayout_->addRow(tr("Command History Completion:"), commandHistoryLayout);
+    input->addRow(tr("Command History Size:"), commandHistorySizeSpinBox_);
 
-    debugCheckBox_ = new QCheckBox(this);
-    debugCheckBox_->setToolTip(tr("Enable debug log console"));
-    formLayout_->addRow(tr("Enable debug"), debugCheckBox_);
-
-    terminalTimestampCheckBox_ = new QCheckBox(this);
+    auto *logging = addPage(tr("Logging"), QStringLiteral(":/images/settings_log.png"));
+    auto *output = addGroup(logging, tr("Session output"));
+    terminalTimestampCheckBox_ = new QCheckBox(tr("Show terminal timestamps"));
     terminalTimestampCheckBox_->setToolTip(
             tr("Show timestamps beside terminal output lines for all sessions (MM-dd hh:mm:ss). "
                "Saved logs use the same timestamps."));
-    formLayout_->addRow(tr("Terminal Timestamp:"), terminalTimestampCheckBox_);
-
-    autoSaveLogCheckBox_ = new QCheckBox(this);
+    output->addRow(terminalTimestampCheckBox_);
+    autoSaveLogCheckBox_ = new QCheckBox(tr("Save logs for new sessions"));
     autoSaveLogCheckBox_->setToolTip(tr("Automatically save logs for newly opened sessions"));
-
-    autoSaveLogDirectoryEdit_ = new QLineEdit(this);
+    output->addRow(autoSaveLogCheckBox_);
+    autoSaveLogDirectoryEdit_ = new QLineEdit;
+    autoSaveLogDirectoryEdit_->setAccessibleName(tr("Log Directory:"));
     autoSaveLogDirectoryEdit_->setReadOnly(true);
-    selectAutoSaveLogDirectoryButton_ = new QPushButton(tr("Browse..."), this);
-    autoSaveLogDirectoryLayout_ = new QHBoxLayout();
-    autoSaveLogDirectoryLayout_->addWidget(autoSaveLogCheckBox_);
-    autoSaveLogDirectoryLayout_->addWidget(new QLabel(tr("Log Directory:"), this));
-    autoSaveLogDirectoryLayout_->addWidget(autoSaveLogDirectoryEdit_);
-    autoSaveLogDirectoryLayout_->addWidget(selectAutoSaveLogDirectoryButton_);
-    formLayout_->addRow(tr("Auto Save Log:"), autoSaveLogDirectoryLayout_);
+    auto *browse = new QPushButton(tr("Browse..."));
+    auto *directoryRow = new QHBoxLayout;
+    directoryRow->setSpacing(8);
+    directoryRow->addWidget(autoSaveLogDirectoryEdit_, 1);
+    directoryRow->addWidget(browse);
+    output->addRow(tr("Log Directory:"), directoryRow);
 
-    mcpEnabledCheckBox_ = new QCheckBox(this);
+    auto *diagnostics = addGroup(logging, tr("Diagnostics"));
+    debugCheckBox_ = new QCheckBox(tr("Enable debug log console"));
+    diagnostics->addRow(debugCheckBox_);
+
+    auto *mcp = addPage(tr("MCP"), QStringLiteral(":/images/settings_endpoint.png"));
+    auto *endpoint = addGroup(mcp, tr("Local endpoint"));
+    mcpEnabledCheckBox_ = new QCheckBox(tr("Enable local MCP server"));
     mcpEnabledCheckBox_->setToolTip(tr("Enable local MCP control endpoint on 127.0.0.1"));
-
-    mcpPortEdit_ = new QLineEdit(this);
+    endpoint->addRow(mcpEnabledCheckBox_);
+    mcpPortEdit_ = new QLineEdit;
     mcpPortEdit_->setValidator(new QIntValidator(1, 65535, mcpPortEdit_));
-    auto *mcpEnabledLayout = new QHBoxLayout();
-    mcpEnabledLayout->addWidget(mcpEnabledCheckBox_);
-    mcpEnabledLayout->addWidget(new QLabel(tr("MCP Port:"), this));
-    mcpEnabledLayout->addWidget(mcpPortEdit_);
-    formLayout_->addRow(tr("Enable MCP:"), mcpEnabledLayout);
-
-    mcpBearerTokenEdit_ = new QLineEdit(this);
+    mcpPortEdit_->setMaximumWidth(100);
+    endpoint->addRow(tr("MCP Port:"), mcpPortEdit_);
+    mcpBearerTokenEdit_ = new QLineEdit;
+    mcpBearerTokenEdit_->setAccessibleName(tr("MCP Token:"));
     mcpBearerTokenEdit_->setReadOnly(true);
-    mcpBearerTokenEdit_->setMinimumWidth(420);
-    regenerateMcpTokenButton_ = new QPushButton(tr("Regenerate"), this);
-    mcpTokenLayout_ = new QHBoxLayout();
-    mcpTokenLayout_->addWidget(mcpBearerTokenEdit_);
-    mcpTokenLayout_->addWidget(regenerateMcpTokenButton_);
-    formLayout_->addRow(tr("MCP Token:"), mcpTokenLayout_);
+    auto *regenerate = new QPushButton(tr("Regenerate"));
+    auto *tokenRow = new QHBoxLayout;
+    tokenRow->setSpacing(8);
+    tokenRow->addWidget(mcpBearerTokenEdit_, 1);
+    tokenRow->addWidget(regenerate);
+    endpoint->addRow(tr("MCP Token:"), tokenRow);
 
-    buttonLayout_ = new QHBoxLayout(this);
-    mainLayout_->addLayout(buttonLayout_);
+    sidebar->setFixedWidth(qMax(156, navigation->sizeHintForColumn(0) + 32));
+    connect(navigation, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
+    navigation->setCurrentRow(0);
 
-    okButton_ = new QPushButton(tr("OK"));
-    cancelButton_ = new QPushButton(tr("Cancel"));
-    buttonLayout_->addWidget(cancelButton_);
-    buttonLayout_->addWidget(okButton_);
-
-    QObject::connect(okButton_, &QPushButton::clicked, this, &SettingDialog::onOK);
-    QObject::connect(cancelButton_, &QPushButton::clicked, this, &SettingDialog::onCancel);
+    auto *footer = new QWidget(this);
+    footer->setObjectName(QStringLiteral("settingsFooter"));
+    auto *actions = new QHBoxLayout(footer);
+    actions->setContentsMargins(16, 12, 24, 12);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("OK"));
+    buttons->button(QDialogButtonBox::Ok)->setObjectName(QStringLiteral("settingsOk"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
+    actions->addWidget(buttons);
+    layout->addWidget(footer);
+    buttons->button(QDialogButtonBox::Ok)->setDefault(true);
+    connect(buttons, &QDialogButtonBox::accepted, this, &SettingDialog::onOK);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     const auto selectAutoSaveLogDirectory = [this]() {
         const QString currentDirectory = autoSaveLogDirectoryEdit_->text().isEmpty()
                                                  ? QDir::homePath()
@@ -129,12 +222,12 @@ void SettingDialog::initWidgets() {
             autoSaveLogDirectoryEdit_->setText(directory);
         }
     };
-    QObject::connect(selectAutoSaveLogDirectoryButton_, &QPushButton::clicked,
+    QObject::connect(browse, &QPushButton::clicked,
                      this, selectAutoSaveLogDirectory);
     QObject::connect(autoSaveLogCheckBox_, &QCheckBox::toggled, this,
-                     [this, selectAutoSaveLogDirectory](bool enabled) {
+                     [this, browse, selectAutoSaveLogDirectory](bool enabled) {
                          autoSaveLogDirectoryEdit_->setEnabled(enabled);
-                         selectAutoSaveLogDirectoryButton_->setEnabled(enabled);
+                         browse->setEnabled(enabled);
                          if (enabled && autoSaveLogDirectoryEdit_->text().isEmpty()) {
                              selectAutoSaveLogDirectory();
                              if (autoSaveLogDirectoryEdit_->text().isEmpty()) {
@@ -143,8 +236,8 @@ void SettingDialog::initWidgets() {
                          }
                      });
     autoSaveLogDirectoryEdit_->setEnabled(false);
-    selectAutoSaveLogDirectoryButton_->setEnabled(false);
-    QObject::connect(regenerateMcpTokenButton_, &QPushButton::clicked, this, [this]() {
+    browse->setEnabled(false);
+    QObject::connect(regenerate, &QPushButton::clicked, this, [this]() {
         mcpBearerTokenEdit_->setText(ConfigManager::generateMcpBearerToken());
     });
     QObject::connect(mcpEnabledCheckBox_, &QCheckBox::toggled, this, [this](bool enabled) {
@@ -191,9 +284,5 @@ void SettingDialog::onOK() {
     }
 #endif
     ConfigManager::instance()->setGlobalSettings(settings);
-    close();
-}
-
-void SettingDialog::onCancel() {
     close();
 }

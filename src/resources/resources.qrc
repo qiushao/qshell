@@ -20,6 +20,9 @@
     <file>images/save.png</file>
     <file>images/new.png</file>
     <file>images/setting.png</file>
+    <file>images/settings_terminal.png</file>
+    <file>images/settings_log.png</file>
+    <file>images/settings_endpoint.png</file>
     <file>images/toggle_on.png</file>
     <file>images/toggle_off.png</file>
     <file>images/exit.png</file>
