@@ -5,6 +5,7 @@
 #include "ui/terminal/BaseTerminal.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDebug>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -75,6 +76,59 @@ int main(int argc, char *argv[]) {
         QApplication::processEvents();
         require(editor->hasFocus(), "command editor lost focus after sending a command");
     }
+
+    // Verify single-row alignment and multi-row wrapping/shrinking geometry.
+    window.resize(640, 480);
+    QApplication::processEvents();
+    auto *groupCombo = bar->findChild<QComboBox *>("commandGroupCombo");
+    require(groupCombo != nullptr, "missing command group selector");
+    const int singleRowBarHeight = bar->height();
+    require(groupCombo->height() == quickButton->height(),
+            "group selector and quick button heights should match");
+
+    ButtonGroup wrapGroup;
+    wrapGroup.id = "wrap-test-group";
+    wrapGroup.name = "Wrap test";
+    config->addButtonGroup(wrapGroup);
+    for (int i = 0; i < 12; ++i) {
+        QuickButton qb;
+        qb.id = QString("wrap-button-%1").arg(i);
+        qb.groupId = wrapGroup.id;
+        qb.name = QString("Command Action %1").arg(i);
+        qb.command = QString("echo %1\r").arg(i);
+        config->addQuickButton(qb);
+    }
+    const int wrapIndex = groupCombo->findData(wrapGroup.id);
+    require(wrapIndex >= 0, "wrap group not added to selector");
+    groupCombo->setCurrentIndex(wrapIndex);
+    QApplication::processEvents();
+    QApplication::processEvents();
+    const int multiRowBarHeight = bar->height();
+    require(multiRowBarHeight > singleRowBarHeight,
+            "multi-row quick buttons did not expand bar height");
+    const QList<QPushButton *> wrappedButtons = bar->findChildren<QPushButton *>();
+    require(wrappedButtons.size() == 12, "unexpected number of wrapped quick buttons");
+    const QPoint comboTop = groupCombo->mapTo(bar, QPoint(0, 0));
+    const QPoint firstButtonTop = wrappedButtons.first()->mapTo(bar, QPoint(0, 0));
+    require(comboTop.y() == firstButtonTop.y(),
+            "group selector should stay top-aligned with first row of buttons");
+    const QPoint lastButtonBottom =
+            wrappedButtons.last()->mapTo(bar, QPoint(0, wrappedButtons.last()->height()));
+    require(lastButtonBottom.y() <= bar->height(),
+            "last wrapped quick button was clipped by bar height");
+
+    if (qEnvironmentVariableIsSet("QSHELL_QUICK_BUTTON_SCREENSHOT")) {
+        window.grab().save(qEnvironmentVariable("QSHELL_QUICK_BUTTON_SCREENSHOT"));
+    }
+
+    const int singleIndex = groupCombo->findData(group.id);
+    require(singleIndex >= 0, "original group missing from selector");
+    groupCombo->setCurrentIndex(singleIndex);
+    QApplication::processEvents();
+    QApplication::processEvents();
+    require(bar->height() == singleRowBarHeight,
+            "bar height did not shrink back after returning to single-row group");
+
     for (auto *terminal : window.findChildren<BaseTerminal *>()) {
         terminal->disconnect();
     }

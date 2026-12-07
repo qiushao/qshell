@@ -38,19 +38,16 @@ QComboBox QAbstractItemView {
 /* Workspace */
 QMainWindow::separator { background: {{border}}; width: 3px; height: 3px; }
 QMainWindow::separator:hover { background: {{accent}}; }
-QToolBar#sessionToolbar, CommandButtonBar {
+QToolBar#sessionToolbar {
     background: {{surface}};
     border: 0;
-    padding: 4px 8px;
-    spacing: 4px;
+    border-bottom: 1px solid {{border}};
+    padding: 2px 8px;
+    spacing: 3px;
 }
-QToolBar#sessionToolbar { border-bottom: 1px solid {{border}}; padding: 2px 8px; spacing: 3px; }
-CommandButtonBar { border-top: 1px solid {{border}}; }
-QWidget#commandButtonContainer { background: transparent; }
-QToolBar#sessionToolbar::separator, CommandButtonBar::separator {
-    width: 1px; background: {{border}}; margin: 5px 7px;
+QToolBar#sessionToolbar::separator {
+    width: 1px; background: {{border}}; margin: 4px 6px;
 }
-QToolBar#sessionToolbar::separator { margin: 4px 6px; }
 QToolBar#sessionToolbar QToolButton, QWidget#sidebarHeader QToolButton, QPushButton#collapseSidebar {
     background: transparent; color: {{text}};
     border: 1px solid transparent; border-radius: 4px; padding: 5px;
@@ -114,15 +111,83 @@ QListWidget#commandCompletionPopup {
 }
 QListWidget#commandCompletionPopup::item:hover { background: {{surfaceAlt}}; }
 QListWidget#commandCompletionPopup::item:selected { background: {{accentSoft}}; color: {{text}}; }
-CommandButtonBar QPushButton[buttonId] {
-    background: {{button}}; color: {{text}};
-    border: 1px solid {{borderStrong}}; border-radius: 4px; padding: 4px 10px;
+CommandButtonBar {
+    background: {{window}};
+    border: 0;
+    border-top: 1px solid {{border}};
+    padding: 6px 8px;
+    spacing: 0px;
 }
-CommandButtonBar QPushButton[buttonId]:hover, CommandButtonBar QPushButton[buttonId]:focus {
-    background: {{buttonHover}}; border-color: {{accent}};
+QWidget#commandBarContent, QWidget#commandBarDividerHolder, QWidget#commandButtonContainer {
+    background: transparent;
+}
+QFrame#commandBarDivider {
+    background: {{border}};
+    border: 0;
+}
+CommandButtonBar QComboBox#commandGroupCombo {
+    background: transparent;
+    color: {{text}};
+    border: 1px solid {{border}};
+    border-radius: 6px;
+    padding: 0 24px 0 10px;
+}
+CommandButtonBar QComboBox#commandGroupCombo:hover {
+    background: {{surface}};
+    border-color: {{borderStrong}};
+}
+CommandButtonBar QComboBox#commandGroupCombo:on,
+CommandButtonBar QComboBox#commandGroupCombo:focus {
+    background: {{surface}};
+    border-color: {{accent}};
+}
+CommandButtonBar QComboBox#commandGroupCombo::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 22px;
+    border: 0;
+    background: transparent;
+}
+CommandButtonBar QComboBox#commandGroupCombo::down-arrow {
+    image: url(:/icons/chevron_down.svg);
+    width: 11px;
+    height: 11px;
+}
+CommandButtonBar QComboBox#commandGroupCombo QAbstractItemView {
+    background: {{surface}};
+    color: {{text}};
+    border: 1px solid {{borderStrong}};
+    border-radius: 6px;
+    padding: 3px;
+    outline: 0;
+    selection-background-color: {{accentSoft}};
+    selection-color: {{text}};
+}
+CommandButtonBar QComboBox#commandGroupCombo QAbstractItemView::item {
+    padding: 5px 10px;
+    border-radius: 4px;
+    min-height: 20px;
+}
+CommandButtonBar QPushButton[buttonId] {
+    background: {{surface}};
+    color: {{text}};
+    border: 1px solid {{border}};
+    border-radius: 6px;
+    padding: 0 12px;
+    min-width: 36px;
+    outline: none;
+}
+CommandButtonBar QPushButton[buttonId]:hover {
+    background: {{accentSoft}};
+    border-color: {{accent}};
+    color: {{text}};
+}
+CommandButtonBar QPushButton[buttonId]:focus {
+    border-color: {{accent}};
 }
 CommandButtonBar QPushButton[buttonId]:pressed {
-    background: {{buttonPressed}}; border-color: {{accent}};
+    background: {{buttonPressed}};
+    border-color: {{accent}};
 }
 
 /* Terminal search bar */

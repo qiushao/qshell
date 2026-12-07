@@ -11,6 +11,9 @@
     <file>images/application.png</file>
     <file>images/save.png</file>
     <file>images/new.png</file>
+    <file>icons/chevron_down.svg</file>
+    <file>icons/chevron_down_dark.svg</file>
+    <file>icons/chevron_down_warm.svg</file>
     <file>icons/tab_close.svg</file>
     <file>icons/tab_close_dark.svg</file>
     <file>icons/tab_close_warm.svg</file>

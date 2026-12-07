@@ -4,8 +4,12 @@
 #include <QEvent>
 #include "core/ConfigManager.h"
 
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QLayout>
 #include <QMenu>
 #include <QAction>
@@ -24,6 +28,9 @@
 #include <QTimer>
 
 namespace {
+
+constexpr int kCommandBarControlHeight = 28;
+constexpr int kCommandBarDividerHeight = 16;
 
 class FlowLayout : public QLayout {
 public:
@@ -150,27 +157,51 @@ void CommandButtonBar::setupUI() {
     setMovable(false);
     setFloatable(false);
 
+    contentWidget_ = new QWidget(this);
+    contentWidget_->setObjectName(QStringLiteral("commandBarContent"));
+    contentWidget_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    auto *contentLayout = new QHBoxLayout(contentWidget_);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(8);
+
     // 分组选择下拉框
-    groupComboBox_ = new QComboBox(this);
-    groupComboBox_->setMinimumWidth(120);
-    groupComboBox_->setMaximumWidth(200);
+    groupComboBox_ = new QComboBox(contentWidget_);
+    groupComboBox_->setObjectName(QStringLiteral("commandGroupCombo"));
+    groupComboBox_->setMinimumWidth(112);
+    groupComboBox_->setMaximumWidth(184);
+    groupComboBox_->setFixedHeight(kCommandBarControlHeight);
+    groupComboBox_->setCursor(Qt::PointingHandCursor);
+    if (auto *popupView = groupComboBox_->view()) {
+        popupView->setCursor(Qt::PointingHandCursor);
+    }
     groupComboBox_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(groupComboBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &CommandButtonBar::onGroupChanged);
     connect(groupComboBox_, &QComboBox::customContextMenuRequested,
             this, &CommandButtonBar::onGroupContextMenu);
-    addWidget(groupComboBox_);
+    contentLayout->addWidget(groupComboBox_, 0, Qt::AlignTop);
 
-    addSeparator();
+    auto *dividerHolder = new QWidget(contentWidget_);
+    dividerHolder->setObjectName(QStringLiteral("commandBarDividerHolder"));
+    dividerHolder->setFixedSize(1, kCommandBarControlHeight);
+    dividerHolder->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    auto *divider = new QFrame(dividerHolder);
+    divider->setObjectName(QStringLiteral("commandBarDivider"));
+    divider->setGeometry(0, (kCommandBarControlHeight - kCommandBarDividerHeight) / 2,
+                         1, kCommandBarDividerHeight);
+    contentLayout->addWidget(dividerHolder, 0, Qt::AlignTop);
 
     // 按钮容器
-    buttonContainer_ = new QWidget(this);
+    buttonContainer_ = new QWidget(contentWidget_);
     buttonContainer_->setObjectName(QStringLiteral("commandButtonContainer"));
     buttonContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     buttonLayout_ = new FlowLayout(buttonContainer_);
     buttonLayout_->setSpacing(6);
     buttonLayout_->setContentsMargins(0, 0, 0, 0);
-    addWidget(buttonContainer_);
+    contentLayout->addWidget(buttonContainer_, 1, Qt::AlignTop);
+
+    addWidget(contentWidget_);
 }
 
 void CommandButtonBar::refreshGroups() {
@@ -224,6 +255,8 @@ void CommandButtonBar::refreshButtons() {
         pushBtn->setProperty("buttonId", btn.id);
         pushBtn->setProperty("command", btn.command);
         pushBtn->setToolTip(btn.command);
+        pushBtn->setFixedHeight(kCommandBarControlHeight);
+        pushBtn->setCursor(Qt::PointingHandCursor);
         pushBtn->setContextMenuPolicy(Qt::CustomContextMenu);
 
         connect(pushBtn, &QPushButton::clicked, this, &CommandButtonBar::onButtonClicked);
@@ -354,18 +387,30 @@ void CommandButtonBar::resizeEvent(QResizeEvent *event) {
     updateButtonBarHeight();
 }
 
+void CommandButtonBar::showEvent(QShowEvent *event) {
+    QToolBar::showEvent(event);
+    QTimer::singleShot(0, this, &CommandButtonBar::updateButtonBarHeight);
+}
+
 void CommandButtonBar::updateButtonBarHeight() {
     const int containerWidth = buttonContainer_->width();
     if (containerWidth <= 0) {
         return;
     }
 
-    const int containerHeight = buttonLayout_->heightForWidth(containerWidth);
+    const int containerHeight = qMax(kCommandBarControlHeight,
+                                     buttonLayout_->heightForWidth(containerWidth));
     if (buttonContainer_->minimumHeight() != containerHeight
         || buttonContainer_->maximumHeight() != containerHeight) {
         buttonContainer_->setMinimumHeight(containerHeight);
         buttonContainer_->setMaximumHeight(containerHeight);
         buttonContainer_->updateGeometry();
+    }
+    if (contentWidget_->minimumHeight() != containerHeight
+        || contentWidget_->maximumHeight() != containerHeight) {
+        contentWidget_->setMinimumHeight(containerHeight);
+        contentWidget_->setMaximumHeight(containerHeight);
+        contentWidget_->updateGeometry();
     }
 
     const int toolbarHeight = sizeHint().height();

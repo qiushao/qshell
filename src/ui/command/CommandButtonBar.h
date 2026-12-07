@@ -31,6 +31,7 @@ private slots:
 protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
     void changeEvent(QEvent *event) override;
 
@@ -40,6 +41,7 @@ private:
     void clearButtons();
     void updateButtonBarHeight();
 
+    QWidget *contentWidget_ = nullptr;
     QComboBox *groupComboBox_ = nullptr;
     QWidget *buttonContainer_ = nullptr;
     QLayout *buttonLayout_ = nullptr;

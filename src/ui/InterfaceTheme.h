@@ -233,9 +233,13 @@ inline QString loadStylesheet(const ThemeColors &colors, bool dark, bool warm = 
     if (dark) {
         stylesheet.replace(QStringLiteral(":/icons/tab_close.svg"),
                            QStringLiteral(":/icons/tab_close_dark.svg"));
+        stylesheet.replace(QStringLiteral(":/icons/chevron_down.svg"),
+                           QStringLiteral(":/icons/chevron_down_dark.svg"));
     } else if (warm) {
         stylesheet.replace(QStringLiteral(":/icons/tab_close.svg"),
                            QStringLiteral(":/icons/tab_close_warm.svg"));
+        stylesheet.replace(QStringLiteral(":/icons/chevron_down.svg"),
+                           QStringLiteral(":/icons/chevron_down_warm.svg"));
     }
     stylesheet.replace(QStringLiteral("{{window}}"), colors.window.name());
     stylesheet.replace(QStringLiteral("{{surface}}"), colors.surface.name());
