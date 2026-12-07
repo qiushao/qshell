@@ -7,7 +7,7 @@ QMenuBar { background: {{window}}; color: {{text}}; border-bottom: 1px solid {{b
 QMenuBar::item { background: transparent; padding: 4px 8px; }
 QMenuBar::item:selected { background: {{surfaceAlt}}; color: {{text}}; border-radius: 4px; }
 QMenu { background: {{surface}}; color: {{text}}; border: 1px solid {{borderStrong}}; padding: 3px 0; }
-QMenu::item:selected { background: {{accent}}; color: {{accentText}}; }
+QMenu::item:selected { background: {{accentSoft}}; color: {{text}}; }
 QMenu::item:disabled { color: {{textDisabled}}; }
 QMenu::separator { height: 1px; background: {{border}}; margin: 4px 8px; }
 QToolTip {
@@ -32,7 +32,7 @@ QSpinBox QLineEdit, QComboBox QLineEdit {
 QComboBox QAbstractItemView {
     background: {{surface}}; color: {{text}};
     border: 1px solid {{borderStrong}};
-    selection-background-color: {{accent}}; selection-color: {{accentText}};
+    selection-background-color: {{accentSoft}}; selection-color: {{text}};
 }
 
 /* Workspace */
@@ -63,11 +63,15 @@ QWidget#sidebarHeader { background: {{surface}}; border-bottom: 1px solid {{bord
 QLabel#sidebarTitle { color: {{text}}; font-weight: bold; }
 SessionTreeWidget, QTreeWidget#remoteFiles {
     background: {{surface}}; color: {{text}}; border: 0; padding: 4px 2px;
+    show-decoration-selected: 1;
+    selection-background-color: transparent;
+    selection-color: {{text}};
+    outline: 0;
 }
 SessionTreeWidget::item, QTreeWidget#remoteFiles::item { background: transparent; padding: 4px 2px; }
 SessionTreeWidget::item:hover, QTreeWidget#remoteFiles::item:hover { background: {{surfaceAlt}}; }
 SessionTreeWidget::item:selected, QTreeWidget#remoteFiles::item:selected {
-    background: {{accent}}; color: {{accentText}};
+    background: {{accentSoft}}; color: {{text}};
 }
 SessionTabWidget::pane { border: 0; }
 SessionTabWidget QTabBar::tab {
@@ -102,9 +106,12 @@ QTextEdit#commandInput:focus { border-color: {{accent}}; }
 QListWidget#commandCompletionPopup {
     background: {{surface}}; color: {{text}};
     border: 1px solid {{borderStrong}}; border-radius: 5px;
+    selection-background-color: transparent;
+    selection-color: {{text}};
+    outline: 0;
 }
 QListWidget#commandCompletionPopup::item:hover { background: {{surfaceAlt}}; }
-QListWidget#commandCompletionPopup::item:selected { background: {{accent}}; color: {{accentText}}; }
+QListWidget#commandCompletionPopup::item:selected { background: {{accentSoft}}; color: {{text}}; }
 CommandButtonBar QPushButton[buttonId] {
     background: {{button}}; color: {{text}};
     border: 1px solid {{borderStrong}}; border-radius: 4px; padding: 4px 10px;
@@ -129,7 +136,10 @@ SearchBar QToolButton:pressed { background: {{buttonPressed}}; }
 /* Settings dialog */
 SettingDialog QWidget#sidebar, SettingDialog QFrame#settingsCard { background: {{surface}}; }
 SettingDialog QWidget#sidebar { border-right: 1px solid {{border}}; }
-SettingDialog QListWidget#navigation { border: none; background: transparent; color: {{text}}; }
+SettingDialog QListWidget#navigation {
+    border: none; background: transparent; color: {{text}};
+    selection-background-color: transparent; selection-color: {{text}}; outline: 0;
+}
 SettingDialog QListWidget#navigation::item {
     padding: 9px 8px; margin: 2px 0; border-left: 3px solid transparent; border-radius: 5px;
 }
@@ -188,11 +198,14 @@ EditorFunctionDialog QListWidget::item, QListView#searchResults::item { backgrou
 CommandHistoryDialog QListWidget, EditorFunctionDialog QListWidget, QListView#searchResults {
     background: {{surface}}; color: {{text}};
     border: 1px solid {{borderStrong}}; border-radius: 5px;
+    selection-background-color: transparent;
+    selection-color: {{text}};
+    outline: 0;
 }
 CommandHistoryDialog QListWidget::item:hover, EditorFunctionDialog QListWidget::item:hover,
 QListView#searchResults::item:hover { background: {{surfaceAlt}}; }
 CommandHistoryDialog QListWidget::item:selected, EditorFunctionDialog QListWidget::item:selected,
-QListView#searchResults::item:selected { background: {{accent}}; color: {{accentText}}; }
+QListView#searchResults::item:selected { background: {{accentSoft}}; color: {{text}}; }
 SftpTextEditor PlainTextEditor { border: 0; border-radius: 0; padding: 0; }
 QInputDialog QLineEdit { min-height: 24px; }
 QMessageBox QPushButton, QInputDialog QDialogButtonBox QPushButton, QProgressDialog QPushButton { min-height: 24px; }

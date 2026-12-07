@@ -1231,6 +1231,10 @@ Remove the old entry from:
             <translation>深色</translation>
         </message>
         <message>
+            <source>Warm</source>
+            <translation>暖色</translation>
+        </message>
+        <message>
             <source>Save logs for new sessions</source>
             <translation>自動儲存新工作階段日誌</translation>
         </message>

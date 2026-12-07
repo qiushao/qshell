@@ -60,6 +60,12 @@ int main() {
         return 1;
     }
 
+    configured.interfaceTheme = QStringLiteral("warm");
+    if (GlobalSettings::fromJson(configured.toJson()).interfaceTheme != QStringLiteral("warm")) {
+        qCritical() << "warm interface theme did not survive JSON round trip";
+        return 1;
+    }
+
     const GlobalSettings legacy =
             GlobalSettings::fromJson(QJsonObject());
     if (legacy.autoSaveLog || legacy.terminalTimestamp ||

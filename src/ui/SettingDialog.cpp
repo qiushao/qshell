@@ -51,6 +51,7 @@ void SettingDialog::initWidgets() {
     interfaceThemeEdit_->addItem(tr("Follow System"), QStringLiteral("system"));
     interfaceThemeEdit_->addItem(tr("Light"), QStringLiteral("light"));
     interfaceThemeEdit_->addItem(tr("Dark"), QStringLiteral("dark"));
+    interfaceThemeEdit_->addItem(tr("Warm"), QStringLiteral("warm"));
     fontFamilyEdit_ = new QFontComboBox;
     fontSizeEdit_ = new QLineEdit;
     colorSchemeEdit_ = new QComboBox;

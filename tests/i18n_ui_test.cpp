@@ -136,7 +136,11 @@ void verifyNoHoverShift(QAbstractItemView *view, const QModelIndex &index, const
     QEvent enter(QEvent::Enter);
     QApplication::sendEvent(view->viewport(), &enter);
     const QPoint center = rect.center();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
     QHoverEvent hover(QEvent::HoverMove, center, center, QPointF(-1, -1));
+#else
+    QHoverEvent hover(QEvent::HoverMove, center, QPointF(-1, -1));
+#endif
     QApplication::sendEvent(view->viewport(), &hover);
     QMouseEvent move(QEvent::MouseMove, center, view->viewport()->mapToGlobal(center),
                      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
@@ -149,6 +153,22 @@ void verifyNoHoverShift(QAbstractItemView *view, const QModelIndex &index, const
     require(normalX >= 0 && hoverX >= 0, label);
     require(hoverBg != normalBg, label);
     require(normalX == hoverX, label);
+}
+
+void verifySingleLayerSelection(QTreeWidget *tree, const QModelIndex &index, const char *label) {
+    require(tree != nullptr && index.isValid(), label);
+    tree->setCurrentIndex(index);
+    tree->setFocus();
+    QApplication::processEvents();
+    const QRect rect = tree->visualRect(index);
+    require(rect.width() > 20 && rect.height() > 8, label);
+    const QImage img = tree->viewport()->grab().toImage();
+    const int rightX = std::min(rect.right() - 4, img.width() - 1);
+    const QColor rowBg = img.pixelColor(2, rect.center().y());
+    const QColor textAreaTop = img.pixelColor(rightX, rect.top() + 1);
+    const QColor textAreaMid = img.pixelColor(rightX, rect.center().y());
+    const QColor textAreaBot = img.pixelColor(rightX, rect.bottom() - 1);
+    require(rowBg == textAreaTop && rowBg == textAreaMid && rowBg == textAreaBot, label);
 }
 }// namespace
 
@@ -180,6 +200,21 @@ int main(int argc, char *argv[]) {
                         app.styleSheet().contains("tab_close_dark.png") && darkPalette &&
                         settings.findChild<QListWidget *>("navigation") != nullptr,
                 "restart did not restore the dark theme with unified modern layout");
+        return 0;
+    }
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "--check-warm") {
+        MainWindow window;
+        SettingDialog settings(&window);
+        auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
+        const QColor windowColor = QApplication::palette().color(QPalette::Window);
+        const bool warmPalette = windowColor.lightness() >
+                                         QApplication::palette().color(QPalette::WindowText).lightness() &&
+                                 windowColor.red() > windowColor.blue();
+        require(theme && theme->currentData().toString() == "warm" && !app.styleSheet().isEmpty() &&
+                        app.styleSheet().contains("tab_close_warm.png") &&
+                        !app.styleSheet().contains("tab_close_dark.png") && warmPalette &&
+                        settings.findChild<QListWidget *>("navigation") != nullptr,
+                "restart did not restore the warm theme with unified modern layout");
         return 0;
     }
     require(LanguageManager::languageForLocale(QLocale("zh_CN")) == "zh_CN", "simplified locale detection");
@@ -319,6 +354,10 @@ int main(int argc, char *argv[]) {
         QProcess child;
         child.start(QCoreApplication::applicationFilePath(), {"--check-dark"});
         require(child.waitForFinished(5000) && child.exitCode() == 0, "dark theme restart check failed");
+        if (auto *sessionTree = window.findChild<SessionTreeWidget *>()) {
+            verifySingleLayerSelection(sessionTree, sessionTree->model()->index(0, 0),
+                                       "dark theme session tree selection drew a second inner background");
+        }
         SettingDialog reopened(&window);
         require(reopened.findChild<QListWidget *>("navigation") != nullptr,
                 "dark theme changed settings dialog layout");
@@ -392,6 +431,8 @@ int main(int argc, char *argv[]) {
             QApplication::processEvents();
             verifyNoHoverShift(sessionTree, sessionTree->model()->index(1, 0),
                                "session tree item shifted horizontally on hover");
+            verifySingleLayerSelection(sessionTree, sessionTree->model()->index(0, 0),
+                                       "light theme session tree selection drew a second inner background");
 
             auto *completionPopup = command->findChild<QListWidget *>("commandCompletionPopup");
             require(completionPopup != nullptr, "missing command completion popup");
@@ -432,6 +473,49 @@ int main(int argc, char *argv[]) {
             sshDialog.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/session-light.png");
             sshDialog.hide();
             restore.hide();
+        }
+        SettingDialog warmDialog(&window);
+        theme = warmDialog.findChild<QComboBox *>("interfaceTheme");
+        theme->setCurrentIndex(theme->findData("warm"));
+        warmDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        const QColor warmWindow = QApplication::palette().color(QPalette::Window);
+        require(config->load() && config->globalSettings().interfaceTheme == "warm" &&
+                        !app.styleSheet().isEmpty() && !app.styleSheet().contains("{{") &&
+                        app.styleSheet().contains("tab_close_warm.png") &&
+                        !app.styleSheet().contains("tab_close_dark.png") &&
+                        warmWindow.lightness() > QApplication::palette().color(QPalette::WindowText).lightness() &&
+                        warmWindow.red() > warmWindow.blue() &&
+                        QApplication::palette("QTextEdit").color(QPalette::Base).lightness() >
+                                QApplication::palette("QTextEdit").color(QPalette::Text).lightness() &&
+                        QApplication::palette("QPushButton").color(QPalette::Button).lightness() >
+                                QApplication::palette("QPushButton").color(QPalette::ButtonText).lightness() &&
+                        window.getCurrentSession() == terminal,
+                "switching to the warm theme failed");
+        QProcess warmChild;
+        warmChild.start(QCoreApplication::applicationFilePath(), {"--check-warm"});
+        require(warmChild.waitForFinished(5000) && warmChild.exitCode() == 0, "warm theme restart check failed");
+        if (auto *sessionTree = window.findChild<SessionTreeWidget *>()) {
+            verifySingleLayerSelection(sessionTree, sessionTree->model()->index(0, 0),
+                                       "warm theme session tree selection drew a second inner background");
+        }
+        if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
+            SettingDialog warmSettings(&window);
+            warmSettings.show();
+            SessionEditDialog sshDialog(&window);
+            SessionData sshSample;
+            sshSample.name = "Production Server";
+            sshSample.protocolType = ProtocolType::SSH;
+            sshSample.sshConfig.host = "192.168.1.10";
+            sshSample.sshConfig.username = "root";
+            sshSample.sshConfig.authMethod = SSHAuthMethod::PublicKey;
+            sshDialog.setSessionData(sshSample);
+            sshDialog.show();
+            QApplication::processEvents();
+            window.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/main-warm.png");
+            warmSettings.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/settings-warm.png");
+            sshDialog.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/session-warm.png");
+            sshDialog.hide();
+            warmSettings.hide();
         }
         theme = restore.findChild<QComboBox *>("interfaceTheme");
         theme->setCurrentIndex(theme->findData("system"));

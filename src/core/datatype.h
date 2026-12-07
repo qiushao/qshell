@@ -280,7 +280,8 @@ struct ButtonGroup {
 };
 
 inline QString normalizeInterfaceTheme(const QString& theme) {
-    if (theme == QStringLiteral("light") || theme == QStringLiteral("dark")) {
+    if (theme == QStringLiteral("light") || theme == QStringLiteral("dark") ||
+        theme == QStringLiteral("warm")) {
         return theme;
     }
     return QStringLiteral("system");

@@ -69,7 +69,7 @@ inline ThemeColors lightColors() {
             QColor(37, 99, 235),   // accent: #2563eb
             QColor(29, 78, 216),   // accentHover: #1d4ed8
             QColor(30, 64, 175),   // accentPressed: #1e40af
-            QColor(232, 240, 254), // accentSoft: #e8f0fe
+            QColor(219, 234, 254), // accentSoft: #dbeafe
             QColor(255, 255, 255), // accentText: #ffffff
             QColor(255, 255, 255), // tooltipBg: #ffffff
             QColor(31, 41, 55),    // tooltipText: #1f2937
@@ -93,10 +93,34 @@ inline ThemeColors darkColors() {
             QColor(76, 139, 245),  // accent: #4c8bf5
             QColor(59, 124, 232),  // accentHover: #3b7ce8
             QColor(47, 108, 212),  // accentPressed: #2f6cd4
-            QColor(38, 56, 86),    // accentSoft: #263856
+            QColor(45, 70, 110),   // accentSoft: #2d466e
             QColor(255, 255, 255), // accentText: #ffffff
             QColor(43, 49, 62),    // tooltipBg: #2b313e
             QColor(229, 234, 242), // tooltipText: #e5eaf2
+    };
+}
+
+inline ThemeColors warmColors() {
+    return {
+            QColor(244, 239, 230), // window: #f4efe6
+            QColor(251, 248, 243), // surface: #fbf8f3
+            QColor(235, 227, 213), // surfaceAlt: #ebe3d5
+            QColor(255, 253, 249), // input: #fffdf9
+            QColor(239, 232, 220), // button: #efe8dc
+            QColor(229, 218, 200), // buttonHover: #e5dac8
+            QColor(216, 201, 178), // buttonPressed: #d8c9b2
+            QColor(223, 213, 197), // border: #dfd5c5
+            QColor(201, 186, 164), // borderStrong: #c9baa4
+            QColor(46, 37, 29),    // text: #2e251d
+            QColor(118, 102, 86),  // textMuted: #766656
+            QColor(170, 155, 139), // textDisabled: #aa9b8b
+            QColor(184, 86, 30),   // accent: #b8561e
+            QColor(162, 73, 23),   // accentHover: #a24917
+            QColor(138, 60, 18),   // accentPressed: #8a3c12
+            QColor(242, 220, 198), // accentSoft: #f2dcc6
+            QColor(255, 255, 255), // accentText: #ffffff
+            QColor(255, 253, 249), // tooltipBg: #fffdf9
+            QColor(46, 37, 29),    // tooltipText: #2e251d
     };
 }
 
@@ -120,7 +144,7 @@ inline ThemeColors colorsFromPalette(const QPalette &palette) {
     const QColor textDisabled = blend(text, surface, 0.56);
     const QColor accentHover = dark ? accent.darker(110) : accent.darker(115);
     const QColor accentPressed = dark ? accent.darker(122) : accent.darker(128);
-    const QColor accentSoft = blend(surface, accent, dark ? 0.24 : 0.12);
+    const QColor accentSoft = blend(surface, accent, dark ? 0.30 : 0.18);
     const QColor tooltipBg = palette.color(QPalette::ToolTipBase);
     const QColor tooltipText = palette.color(QPalette::ToolTipText);
     return {
@@ -172,12 +196,16 @@ inline QPalette darkPalette() {
     return buildPalette(darkColors(), true);
 }
 
+inline QPalette warmPalette() {
+    return buildPalette(warmColors(), false);
+}
+
 inline bool isDark(const QString &theme = ConfigManager::instance()->globalSettings().interfaceTheme) {
     const QString normalized = normalizeInterfaceTheme(theme);
     if (normalized == QStringLiteral("dark")) {
         return true;
     }
-    if (normalized == QStringLiteral("light")) {
+    if (normalized == QStringLiteral("light") || normalized == QStringLiteral("warm")) {
         return false;
     }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
@@ -194,7 +222,7 @@ inline bool isDark(const QString &theme = ConfigManager::instance()->globalSetti
     return palette.color(QPalette::Window).lightness() < palette.color(QPalette::WindowText).lightness();
 }
 
-inline QString loadStylesheet(const ThemeColors &colors, bool dark) {
+inline QString loadStylesheet(const ThemeColors &colors, bool dark, bool warm = false) {
     QFile file(QStringLiteral(":/interface.qss"));
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
@@ -203,6 +231,9 @@ inline QString loadStylesheet(const ThemeColors &colors, bool dark) {
     if (dark) {
         stylesheet.replace(QStringLiteral(":/images/tab_close.png"),
                            QStringLiteral(":/images/tab_close_dark.png"));
+    } else if (warm) {
+        stylesheet.replace(QStringLiteral(":/images/tab_close.png"),
+                           QStringLiteral(":/images/tab_close_warm.png"));
     }
     stylesheet.replace(QStringLiteral("{{window}}"), colors.window.name());
     stylesheet.replace(QStringLiteral("{{surface}}"), colors.surface.name());
@@ -267,6 +298,13 @@ inline void apply(const QString &theme, bool updatePalette = true) {
             QApplication::setPalette(palette);
             applyClassPalettes(palette);
         }
+    } else if (normalized == QStringLiteral("warm")) {
+        colors = warmColors();
+        if (updatePalette) {
+            const QPalette palette = buildPalette(colors, false);
+            QApplication::setPalette(palette);
+            applyClassPalettes(palette);
+        }
     } else {
         if (updatePalette) {
             QApplication::setPalette(QPalette());
@@ -274,7 +312,8 @@ inline void apply(const QString &theme, bool updatePalette = true) {
         colors = colorsFromPalette(QApplication::palette());
     }
 
-    const QString stylesheet = loadStylesheet(colors, isDark(normalized));
+    const QString stylesheet =
+            loadStylesheet(colors, isDark(normalized), normalized == QStringLiteral("warm"));
     if (qApp->styleSheet() == stylesheet) {
         qApp->setStyleSheet(QString());
     }
@@ -320,7 +359,13 @@ inline QPixmap tintPixmap(const QPixmap &source, const QColor &color) {
 
 inline QIcon icon(const QString &name, bool dark = isDark()) {
     const QString path = QStringLiteral(":/images/") + name + QStringLiteral(".png");
-    if (!dark || name == QStringLiteral("connect_state")) {
+    if (name == QStringLiteral("connect_state")) {
+        return QIcon(path);
+    }
+    const bool warm =
+            !dark && normalizeInterfaceTheme(ConfigManager::instance()->globalSettings().interfaceTheme) ==
+                             QStringLiteral("warm");
+    if (!dark && !warm) {
         return QIcon(path);
     }
     const QPixmap source(path);
@@ -328,8 +373,13 @@ inline QIcon icon(const QString &name, bool dark = isDark()) {
         return QIcon(path);
     }
     QIcon adaptive;
-    adaptive.addPixmap(tintPixmap(source, QColor(194, 207, 222)), QIcon::Normal);
-    adaptive.addPixmap(tintPixmap(source, QColor(95, 106, 125)), QIcon::Disabled);
+    if (dark) {
+        adaptive.addPixmap(tintPixmap(source, QColor(194, 207, 222)), QIcon::Normal);
+        adaptive.addPixmap(tintPixmap(source, QColor(95, 106, 125)), QIcon::Disabled);
+    } else {
+        adaptive.addPixmap(tintPixmap(source, QColor(122, 102, 84)), QIcon::Normal);
+        adaptive.addPixmap(tintPixmap(source, QColor(178, 163, 148)), QIcon::Disabled);
+    }
     return adaptive;
 }
 

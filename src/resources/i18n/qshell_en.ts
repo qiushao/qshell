@@ -1231,6 +1231,10 @@ Remove the old entry from:
             <translation>Dark</translation>
         </message>
         <message>
+            <source>Warm</source>
+            <translation>Warm</translation>
+        </message>
+        <message>
             <source>Save logs for new sessions</source>
             <translation>Save logs for new sessions</translation>
         </message>
