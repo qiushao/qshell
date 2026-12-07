@@ -12,6 +12,8 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontInfo>
+#include <QFontMetrics>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -21,6 +23,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollBar>
 #include <QStandardPaths>
 #include <QMessageBox>
 #include <QTimer>
@@ -274,6 +278,111 @@ void editorTest() {
     editor->moveCursor(QTextCursor::End);
     editor->insertPlainText("android-projects");
     require(!popup->isVisible(), "old path candidate remained after input stopped matching");
+}
+
+void popupLayoutTest() {
+    auto &history = CommandHistory::instance();
+    history.clear();
+
+    CommandWindow window;
+    window.resize(300, 100);
+    window.show();
+    auto *editor = qobject_cast<QTextEdit *>(window.widget());
+    auto *popup = editor->findChild<QListWidget *>("commandCompletionPopup");
+    require(popup != nullptr, "missing completion popup");
+    require(QFontInfo(popup->font()).pointSizeF() < QFontInfo(QApplication::font()).pointSizeF(),
+            "completion popup font should be smaller than the default application font");
+
+    const QRect available = window.screen()->availableGeometry();
+    window.move(available.left() + available.width() / 2, available.top() + 40);
+    editor->setFocus();
+    QApplication::processEvents();
+
+    const QFontMetrics metrics(popup->font());
+    const int targetTextWidth = std::min(available.width() - 72, 900);
+    QString longCommand = QStringLiteral("longcmd ");
+    while (metrics.horizontalAdvance(longCommand) < targetTextWidth) {
+        longCommand += QLatin1Char('a');
+    }
+
+    for (int i = 0; i < 5; ++i) {
+        history.add(QString("longcmd short %1").arg(i));
+    }
+    history.add(longCommand);
+    for (int i = 5; i < 10; ++i) {
+        history.add(QString("longcmd short %1").arg(i));
+    }
+
+    editor->setPlainText("longcmd");
+    editor->moveCursor(QTextCursor::End);
+    QApplication::processEvents();
+    const int cursorGlobalX = editor->mapToGlobal(editor->cursorRect().bottomLeft()).x();
+    require(popup->isVisible() && popup->count() == 11, "long-command popup did not show all candidates");
+    if (available.width() > 760) {
+        require(popup->width() > 720, "popup width remained capped at 720px for a long candidate");
+    }
+    require(popup->width() < available.width(), "test command unexpectedly filled the entire screen width");
+    require(popup->viewport()->width() >= popup->sizeHintForColumn(0),
+            "popup viewport was narrower than the widest candidate");
+    require(popup->geometry().left() < cursorGlobalX, "popup did not shift left when overflowing the right edge");
+    require(popup->geometry().left() >= available.left() && popup->geometry().right() <= available.right(),
+            "shifted popup exceeded available screen bounds");
+
+    history.clear();
+    history.add(QStringLiteral("ultracmd ") + QString(500, QLatin1Char('x')));
+    editor->setPlainText("ultracmd");
+    editor->moveCursor(QTextCursor::End);
+    QApplication::processEvents();
+    require(popup->isVisible() && popup->width() == available.width() &&
+                    popup->geometry().left() == available.left() &&
+                    popup->geometry().right() == available.right(),
+            "screen-exceeding candidate did not clamp cleanly to screen bounds");
+
+    window.hide();
+    QTermWidget terminal;
+    terminal.setHistorySize(1000);
+    terminal.setScrollBarPosition(QTermWidget::ScrollBarRight);
+    terminal.setGeometry(available);
+    terminal.show();
+    auto *display = terminal.findChild<TerminalDisplay *>();
+    auto *terminalScrollBar = display->findChild<QScrollBar *>();
+    display->setFocus();
+    QApplication::processEvents();
+    require(terminalScrollBar != nullptr && terminalScrollBar->isVisible() && terminalScrollBar->width() > 0,
+            "terminal vertical scrollbar was not visible");
+    TerminalCommandCompletion completion(display);
+    auto *terminalPopup = display->findChild<QListWidget *>("commandCompletionPopup");
+    require(terminalPopup != nullptr, "missing terminal completion popup");
+    const QRect scrollBarRect(terminalScrollBar->mapToGlobal(QPoint(0, 0)), terminalScrollBar->size());
+
+    history.clear();
+    for (int i = 0; i < 10; ++i) {
+        history.add(QString("scrollcmd short %1").arg(i));
+    }
+    const QFontMetrics terminalMetrics(terminalPopup->font());
+    QString mediumCommand = QStringLiteral("scrollcmd ");
+    while (terminalMetrics.horizontalAdvance(mediumCommand) < available.width() / 2) {
+        mediumCommand += QLatin1Char('m');
+    }
+    history.add(mediumCommand);
+    const QByteArray longPrompt = QByteArray(50, ' ') + "user$ ";
+    terminal.recvData(longPrompt.constData(), static_cast<int>(longPrompt.size()));
+    completion.beforeSend("scrollcmd");
+    terminal.recvData("scrollcmd", 9);
+    completion.afterOutput();
+    QApplication::processEvents();
+    require(terminalPopup->isVisible() && terminalPopup->count() == 11,
+            "terminal long-command popup did not appear");
+    require(terminalPopup->geometry().right() < scrollBarRect.left(),
+            "shifted completion popup overlapped the terminal vertical scrollbar");
+    require(terminalPopup->viewport()->width() >= terminalPopup->sizeHintForColumn(0),
+            "shifted completion popup truncated text while avoiding the terminal scrollbar");
+
+    history.add(QStringLiteral("scrollcmd ") + QString(500, QLatin1Char('z')));
+    QApplication::processEvents();
+    require(terminalPopup->isVisible() && terminalPopup->geometry().right() < scrollBarRect.left(),
+            "ultra-long completion popup overlapped the terminal vertical scrollbar");
+    terminal.hide();
 }
 
 void managementTest() {
@@ -735,6 +844,7 @@ int main(int argc, char *argv[]) {
     capacityTest(directory.path());
     paginationTest();
     editorTest();
+    popupLayoutTest();
     managementTest();
     terminalTest();
     terminalResponseTest();

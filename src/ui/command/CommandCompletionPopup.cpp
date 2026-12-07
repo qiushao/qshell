@@ -3,10 +3,13 @@
 #include "core/CommandHistory.h"
 #include "core/ConfigManager.h"
 #include <QApplication>
+#include <QFontInfo>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QScreen>
+#include <QScrollBar>
+#include <QVector>
 #include <algorithm>
 
 CommandCompletionPopup::CommandCompletionPopup(QWidget *editor)
@@ -17,7 +20,9 @@ CommandCompletionPopup::CommandCompletionPopup(QWidget *editor)
     list_->setFocusPolicy(Qt::NoFocus);
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setTextElideMode(Qt::ElideRight);
-    list_->setUniformItemSizes(true);
+    QFont font = list_->font();
+    font.setPointSizeF(std::max(1.0, QFontInfo(font).pointSizeF() * 0.9));
+    list_->setFont(font);
     connect(list_, &QListWidget::itemClicked, this, [this]() { acceptCurrent(); });
     connect(&CommandHistory::instance(), &CommandHistory::changed, this, [this]() {
         if (list_->isVisible()) updateMatches(query_, cursorRect_);
@@ -49,15 +54,54 @@ void CommandCompletionPopup::updateMatches(const QString &query, const QRect &cu
         item->setToolTip(command);
     }
     list_->setCurrentRow(-1);
-    const QRect available = editor_->screen()->availableGeometry();
-    const int width = std::min(available.width(), std::clamp(list_->sizeHintForColumn(0) + 32, 280, 720));
-    const int height = std::min(available.height(), list_->sizeHintForRow(0) * std::min(list_->count(), 8) + 4);
+    list_->ensurePolished();
     QPoint position = editor_->mapToGlobal(cursorRect.bottomLeft());
+    const QScreen *screen = QGuiApplication::screenAt(position);
+    if (screen == nullptr) {
+        screen = editor_->screen();
+    }
+    const QRect available = screen->availableGeometry();
+    const int scrollBarWidth = list_->count() > 8 ? list_->verticalScrollBar()->sizeHint().width() : 0;
+    const int contentWidth = list_->sizeHintForColumn(0) + list_->frameWidth() * 2 + scrollBarWidth + 16;
+    int width = std::min(available.width(), std::max(280, contentWidth));
+    const int height = std::min(available.height(), list_->sizeHintForRow(0) * std::min(list_->count(), 8) + 4);
     if (position.y() + height > available.bottom() + 1) {
         position.setY(editor_->mapToGlobal(cursorRect.topLeft()).y() - height);
     }
     position.setX(std::clamp(position.x(), available.left(), available.right() - width + 1));
     position.setY(std::clamp(position.y(), available.top(), available.bottom() - height + 1));
+
+    constexpr int scrollBarGap = 4;
+    const int rightEdgeZone = scrollBarWidth + list_->frameWidth();
+    QVector<QRect> scrollBarRects;
+    const auto scrollBars = editor_->window()->findChildren<QScrollBar *>();
+    for (const QScrollBar *scrollBar : scrollBars) {
+        if (!scrollBar->isVisible() || scrollBar->orientation() != Qt::Vertical ||
+            scrollBar->width() <= 0 || list_->isAncestorOf(scrollBar)) {
+            continue;
+        }
+        const QRect rect(scrollBar->mapToGlobal(QPoint(0, 0)), scrollBar->size());
+        if (rect.bottom() >= position.y() && rect.top() <= position.y() + height - 1) {
+            scrollBarRects.append(rect);
+        }
+    }
+    std::sort(scrollBarRects.begin(), scrollBarRects.end(),
+              [](const QRect &lhs, const QRect &rhs) { return lhs.right() > rhs.right(); });
+    for (const QRect &rect : scrollBarRects) {
+        const int targetRight = rect.left() - scrollBarGap - 1;
+        const int popupRight = position.x() + width - 1;
+        const int popupRightEdgeLeft = popupRight - rightEdgeZone;
+        if (popupRight > targetRight && popupRightEdgeLeft <= rect.right()) {
+            const int maxLeftWidth = targetRight - available.left() + 1;
+            if (maxLeftWidth >= width) {
+                position.setX(targetRight - width + 1);
+            } else if (maxLeftWidth > 0) {
+                width = maxLeftWidth;
+                position.setX(available.left());
+            }
+        }
+    }
+
     list_->setGeometry(QRect(position, QSize(width, height)));
     list_->show();
     list_->raise();
