@@ -336,14 +336,13 @@ MainWindow::MainWindow(QWidget *parent)
     QIcon windowIcon(":/images/application.png");
     setWindowIcon(windowIcon);
 
-    InterfaceTheme::bind(this, [](bool classic) {
-        QString stylesheet;
-        if (!classic) {
-            QFile file(QStringLiteral(":/interface.qss"));
-            if (file.open(QIODevice::ReadOnly)) stylesheet = QString::fromUtf8(file.readAll());
-        }
-        if (qApp->styleSheet() != stylesheet) qApp->setStyleSheet(stylesheet);
-    });
+    InterfaceTheme::apply(ConfigManager::instance()->globalSettings().interfaceTheme);
+    connect(ConfigManager::instance(), &ConfigManager::interfaceThemeChanged, this,
+            [](const QString &theme) {
+                if (!InterfaceTheme::isApplying()) {
+                    InterfaceTheme::apply(theme);
+                }
+            });
     initLuaEngine();
     initActions();
     initMenu();
@@ -394,7 +393,10 @@ void MainWindow::initTableWidget() {
     layout->setSpacing(10);
     layout->addStretch();
     auto *mark = new QLabel(empty);
-    mark->setPixmap(QIcon(":/images/settings_terminal.png").pixmap(QSize(48, 48), devicePixelRatioF()));
+    InterfaceTheme::bind(mark, [mark, this](bool dark) {
+        mark->setPixmap(InterfaceTheme::icon(QStringLiteral("settings_terminal"), dark)
+                                .pixmap(QSize(48, 48), devicePixelRatioF()));
+    });
     layout->addWidget(mark, 0, Qt::AlignHCenter);
     workspaceTitle_ = new QLabel(tr("No open sessions"), empty);
     workspaceTitle_->setObjectName(QStringLiteral("workspaceTitle"));
@@ -415,12 +417,9 @@ void MainWindow::initTableWidget() {
     workspace->addWidget(empty);
     workspace->addWidget(tabWidget_);
     setCentralWidget(workspace);
-    const auto showWorkspace = [workspace, empty, this](bool classic) {
-        workspace->setCurrentWidget(!classic && tabWidget_->count() == 0 ? empty : static_cast<QWidget *>(tabWidget_));
-    };
-    InterfaceTheme::bind(workspace, showWorkspace);
-    connect(tabWidget_->tabBar(), &QTabBar::currentChanged, workspace, [showWorkspace](int) {
-        showWorkspace(ConfigManager::instance()->globalSettings().classicTheme);
+    workspace->setCurrentWidget(empty);
+    connect(tabWidget_->tabBar(), &QTabBar::currentChanged, workspace, [workspace, empty, this](int index) {
+        workspace->setCurrentWidget(index < 0 ? empty : static_cast<QWidget *>(tabWidget_));
     });
 
     connect(tabWidget_, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -845,6 +844,8 @@ void MainWindow::changeEvent(QEvent *event) {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::LanguageChange && commandWindowDock_ != nullptr) {
         retranslateUi();
+    } else if (event->type() == QEvent::ApplicationPaletteChange) {
+        InterfaceTheme::refreshSystemTheme();
     }
 }
 
@@ -859,6 +860,7 @@ void MainWindow::updateFileTransferMenu() {
 void MainWindow::initToolbar() {
     toolBar_ = new QToolBar(this);
     toolBar_->setObjectName(QStringLiteral("sessionToolbar"));
+    toolBar_->setIconSize(QSize(20, 20));
     toolBar_->setMovable(false);
     addToolBar(Qt::TopToolBarArea, toolBar_);
     toolBar_->addAction(connectAction_);
@@ -876,32 +878,38 @@ void MainWindow::initToolbar() {
     toolBar_->addWidget(spacer);
     toolBar_->addAction(settingsAction_);
     toolBar_->addAction(fullscreenAction_);
-    auto *settingsSeparator = toolBar_->insertSeparator(connectAction_);
-    InterfaceTheme::bind(toolBar_, [this, settingsSeparator](bool classic) {
-        toolBar_->setIconSize(classic ? QSize() : QSize(20, 20));
-        toolBar_->insertAction(classic ? connectAction_ : fullscreenAction_, settingsAction_);
-        if (classic) toolBar_->insertAction(connectAction_, settingsSeparator);
-        settingsSeparator->setVisible(classic);
-        const auto icon = [classic](const QString &name) { return InterfaceTheme::icon(name, classic); };
+    InterfaceTheme::bind(toolBar_, [this](bool dark) {
+        const auto icon = [dark](const QString &name) { return InterfaceTheme::icon(name, dark); };
         settingsAction_->setIcon(icon(QStringLiteral("setting")));
         connectAction_->setIcon(icon(QStringLiteral("connect")));
         disConnectAction_->setIcon(icon(QStringLiteral("disconnect")));
+        exitAction_->setIcon(icon(QStringLiteral("exit")));
         copySelectedAction_->setIcon(icon(QStringLiteral("copy")));
         copyAllAction_->setIcon(icon(QStringLiteral("copy_all")));
         pasteAction_->setIcon(icon(QStringLiteral("paste")));
         findAction_->setIcon(icon(QStringLiteral("find")));
         clearScreenAction_->setIcon(icon(QStringLiteral("clear")));
         fullscreenAction_->setIcon(icon(QStringLiteral("fullscreen")));
+        const auto previousToggleOn = toggleOnIcon_.cacheKey();
+        toggleOnIcon_ = icon(QStringLiteral("toggle_on"));
+        toggleOffIcon_ = icon(QStringLiteral("toggle_off"));
+        for (auto *action : {toggleToolbarAction_, toggleSessionManagerAction_,
+                             toggleCommandWindowAction_, toggleCommandButtonAction_}) {
+            if (action != nullptr) {
+                const bool on = action->icon().cacheKey() == previousToggleOn;
+                action->setIcon(on ? toggleOnIcon_ : toggleOffIcon_);
+            }
+        }
         const auto previousConnected = connectStateIcon_.cacheKey();
         connectStateIcon_ = icon(QStringLiteral("connect_state"));
         disconnectStateIcon_ = icon(QStringLiteral("disconnect_state"));
-        if (tabWidget_) {
+        if (tabWidget_ != nullptr) {
             for (int i = 0; i < tabWidget_->count(); ++i) {
                 const bool connected = tabWidget_->tabIcon(i).cacheKey() == previousConnected;
                 tabWidget_->setTabIcon(i, connected ? connectStateIcon_ : disconnectStateIcon_);
             }
         }
-        if (fullscreenWidget_) {
+        if (fullscreenWidget_ != nullptr) {
             const bool connected = fullscreenWidget_->property("tabIcon").value<QIcon>().cacheKey() == previousConnected;
             fullscreenWidget_->setProperty("tabIcon", connected ? connectStateIcon_ : disconnectStateIcon_);
         }
@@ -1665,9 +1673,7 @@ void MainWindow::onFullscreenAction() {
     auto *exitBtn =
             new DraggablePushButton(fullscreenWindow);
     exitBtn->setObjectName("exitFullscreenBtn");
-    InterfaceTheme::bind(exitBtn, [exitBtn](bool classic) {
-        exitBtn->setIcon(InterfaceTheme::icon(QStringLiteral("fullscreen"), classic));
-    });
+    exitBtn->setIcon(InterfaceTheme::icon(QStringLiteral("fullscreen"), true));
     exitBtn->setIconSize(QSize(24, 24));
     exitBtn->setFixedSize(40, 40);
     exitBtn->setToolTip(tr("Exit Fullscreen (Esc)"));

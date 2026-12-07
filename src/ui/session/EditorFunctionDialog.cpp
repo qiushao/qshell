@@ -1,5 +1,6 @@
 #include "EditorFunctionDialog.h"
 #include "ui/DialogLayout.h"
+#include "ui/InterfaceTheme.h"
 #include <QAction>
 #include "EditorFunctionOutline.h"
 #include <QApplication>
@@ -34,8 +35,10 @@ EditorFunctionDialog::EditorFunctionDialog(QPlainTextEdit *editor, EditorLanguag
     resize(440, 320);
     auto *layout = DialogLayout::body(this);
     auto *search = new QLineEdit(this);
-    auto *searchIcon = search->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
-    InterfaceTheme::bind(searchIcon, [searchIcon](bool classic) { searchIcon->setVisible(!classic); });
+    auto *searchIcon = search->addAction(QIcon(), QLineEdit::LeadingPosition);
+    InterfaceTheme::bind(searchIcon, [searchIcon](bool dark) {
+        searchIcon->setIcon(InterfaceTheme::icon(QStringLiteral("find"), dark));
+    });
     search->setPlaceholderText(tr("Search functions"));
     layout->addWidget(search);
     layout->addWidget(functions_);

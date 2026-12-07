@@ -79,6 +79,8 @@ EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
     layout->addLayout(form);
 
     auto *options = new QGridLayout;
+    options->setHorizontalSpacing(16);
+    options->setVerticalSpacing(8);
     matchCase_ = new QCheckBox(tr("Match case"), this);
     wholeWord_ = new QCheckBox(tr("Whole words"), this);
     wrap_ = new QCheckBox(tr("Wrap around"), this);
@@ -89,12 +91,8 @@ EditorFindDialog::EditorFindDialog(QPlainTextEdit *editor)
     options->addWidget(matchCase_, 0, 0);
     options->addWidget(wholeWord_, 0, 1);
     options->addWidget(wrap_, 0, 2);
-    InterfaceTheme::bind(options, [this, options](bool classic) {
-        options->setHorizontalSpacing(classic ? -1 : 16);
-        options->setVerticalSpacing(classic ? -1 : 8);
-        options->addWidget(inSelection_, classic ? 0 : 1, classic ? 3 : 0);
-        options->addWidget(dotNewline_, classic ? 0 : 1, classic ? 4 : 1, 1, classic ? 1 : 2);
-    });
+    options->addWidget(inSelection_, 1, 0);
+    options->addWidget(dotNewline_, 1, 1, 1, 2);
     layout->addLayout(options);
 
     auto *actions = DialogLayout::footer(this);

@@ -4,9 +4,12 @@
 
 int main() {
     const GlobalSettings defaults;
-    if (defaults.classicTheme || GlobalSettings::fromJson({}).classicTheme ||
-        GlobalSettings::fromJson(QJsonObject{{"interfaceTheme", "unknown"}}).classicTheme) {
-        qCritical() << "new, legacy and unknown theme settings must use the modern UI";
+    if (defaults.interfaceTheme != QStringLiteral("system") ||
+        GlobalSettings::fromJson({}).interfaceTheme != QStringLiteral("system") ||
+        GlobalSettings::fromJson(QJsonObject{{"interfaceTheme", "modern"}}).interfaceTheme != QStringLiteral("system") ||
+        GlobalSettings::fromJson(QJsonObject{{"interfaceTheme", "classic"}}).interfaceTheme != QStringLiteral("system") ||
+        GlobalSettings::fromJson(QJsonObject{{"interfaceTheme", "unknown"}}).interfaceTheme != QStringLiteral("system")) {
+        qCritical() << "new, legacy and unknown theme settings must fall back to system";
         return 1;
     }
     if (defaults.commandHistorySize != 10000 ||
@@ -35,7 +38,7 @@ int main() {
     }
 
     GlobalSettings configured;
-    configured.classicTheme = true;
+    configured.interfaceTheme = QStringLiteral("dark");
     configured.autoSaveLog = true;
     configured.autoSaveLogDirectory = QStringLiteral("/tmp/qshell-logs");
     configured.terminalTimestamp = true;
@@ -44,10 +47,16 @@ int main() {
 
     const GlobalSettings restored =
             GlobalSettings::fromJson(configured.toJson());
-    if (!restored.classicTheme || !restored.autoSaveLog || !restored.terminalTimestamp || restored.commandHistoryCompletion ||
+    if (restored.interfaceTheme != QStringLiteral("dark") || !restored.autoSaveLog || !restored.terminalTimestamp || restored.commandHistoryCompletion ||
         restored.commandHistorySize != configured.commandHistorySize ||
         restored.autoSaveLogDirectory != configured.autoSaveLogDirectory) {
         qCritical() << "global settings did not survive JSON round trip";
+        return 1;
+    }
+
+    configured.interfaceTheme = QStringLiteral("light");
+    if (GlobalSettings::fromJson(configured.toJson()).interfaceTheme != QStringLiteral("light")) {
+        qCritical() << "light interface theme did not survive JSON round trip";
         return 1;
     }
 

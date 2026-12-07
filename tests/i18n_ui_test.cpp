@@ -121,13 +121,16 @@ int main(int argc, char *argv[]) {
         require(languages->language() == QString::fromLocal8Bit(argv[2]), "language was not restored on restart");
         return 0;
     }
-    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "--check-classic") {
+    if (argc == 2 && QString::fromLocal8Bit(argv[1]) == "--check-dark") {
         MainWindow window;
         SettingDialog settings(&window);
         auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
-        require(theme && theme->currentData().toBool() && app.styleSheet().isEmpty() &&
-                        !settings.findChild<QListWidget *>("navigation"),
-                "restart did not restore the classic interface");
+        const bool darkPalette = QApplication::palette().color(QPalette::Window).lightness() <
+                                 QApplication::palette().color(QPalette::WindowText).lightness();
+        require(theme && theme->currentData().toString() == "dark" && !app.styleSheet().isEmpty() &&
+                        app.styleSheet().contains("tab_close_dark.png") && darkPalette &&
+                        settings.findChild<QListWidget *>("navigation") != nullptr,
+                "restart did not restore the dark theme with unified modern layout");
         return 0;
     }
     require(LanguageManager::languageForLocale(QLocale("zh_CN")) == "zh_CN", "simplified locale detection");
@@ -240,36 +243,75 @@ int main(int argc, char *argv[]) {
     }
     const QString previous = languages->language();
     {
+        const QPalette systemPalette = QApplication::palette();
         SettingDialog settings(&window);
         auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
-        require(theme && !theme->currentData().toBool() && !app.styleSheet().isEmpty(), "modern theme not selected by default");
-        theme->setCurrentIndex(theme->findData(true));
+        require(theme && theme->currentData().toString() == "system" && !app.styleSheet().isEmpty() &&
+                        settings.findChild<QListWidget *>("navigation") != nullptr,
+                "system theme not selected by default");
+        theme->setCurrentIndex(theme->findData("dark"));
         settings.findChild<QSpinBox *>("commandHistorySize")->setValue(12345);
         settings.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         auto *config = ConfigManager::instance();
+        const bool darkPalette = QApplication::palette().color(QPalette::Window).lightness() <
+                                 QApplication::palette().color(QPalette::WindowText).lightness();
         require(config->load() && config->globalSettings().commandHistorySize == 12345 &&
-                        config->globalSettings().classicTheme && app.styleSheet().isEmpty(),
-                "settings did not persist history capacity or apply the classic theme");
+                        config->globalSettings().interfaceTheme == "dark" && !app.styleSheet().isEmpty() &&
+                        app.styleSheet().contains("tab_close_dark.png") && darkPalette,
+                "settings did not persist history capacity or apply the dark theme");
         require(window.getCurrentSession() == terminal && terminal->isConnect() &&
                         editor->toPlainText() == "echo keep this input 中文", "theme change interrupted a live session");
         QProcess child;
-        child.start(QCoreApplication::applicationFilePath(), {"--check-classic"});
-        require(child.waitForFinished(5000) && child.exitCode() == 0, "classic theme restart check failed");
+        child.start(QCoreApplication::applicationFilePath(), {"--check-dark"});
+        require(child.waitForFinished(5000) && child.exitCode() == 0, "dark theme restart check failed");
         SettingDialog reopened(&window);
+        require(reopened.findChild<QListWidget *>("navigation") != nullptr,
+                "dark theme changed settings dialog layout");
+        if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
+            reopened.show();
+            QApplication::processEvents();
+            window.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/main-dark.png");
+            reopened.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/settings-dark.png");
+            reopened.hide();
+        }
         auto *historySize = reopened.findChild<QSpinBox *>("commandHistorySize");
         require(historySize->value() == 12345, "settings dialog did not restore the configured history capacity");
         historySize->setValue(1);
         theme = reopened.findChild<QComboBox *>("interfaceTheme");
-        theme->setCurrentIndex(theme->findData(false));
+        theme->setCurrentIndex(theme->findData("light"));
         reopened.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->click();
-        require(config->globalSettings().commandHistorySize == 12345 && config->globalSettings().classicTheme &&
-                        app.styleSheet().isEmpty(), "cancelling settings changed the theme or history capacity");
+        require(config->globalSettings().commandHistorySize == 12345 &&
+                        config->globalSettings().interfaceTheme == "dark" &&
+                        QApplication::palette().color(QPalette::Window).lightness() <
+                                QApplication::palette().color(QPalette::WindowText).lightness(),
+                "cancelling settings changed the theme or history capacity");
+        SettingDialog lightDialog(&window);
+        theme = lightDialog.findChild<QComboBox *>("interfaceTheme");
+        theme->setCurrentIndex(theme->findData("light"));
+        lightDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        require(config->globalSettings().interfaceTheme == "light" && !app.styleSheet().isEmpty() &&
+                        !app.styleSheet().contains("tab_close_dark.png") &&
+                        QApplication::palette().color(QPalette::Window).lightness() >
+                                QApplication::palette().color(QPalette::WindowText).lightness() &&
+                        window.getCurrentSession() == terminal,
+                "switching to the light theme failed");
         SettingDialog restore(&window);
+        require(restore.findChild<QListWidget *>("navigation") != nullptr,
+                "light theme changed settings dialog layout");
+        if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
+            restore.show();
+            QApplication::processEvents();
+            window.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/main-light.png");
+            restore.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/settings-light.png");
+            restore.hide();
+        }
         theme = restore.findChild<QComboBox *>("interfaceTheme");
-        theme->setCurrentIndex(theme->findData(false));
+        theme->setCurrentIndex(theme->findData("system"));
         restore.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-        require(!config->globalSettings().classicTheme && !app.styleSheet().isEmpty() &&
-                        window.getCurrentSession() == terminal, "returning to the modern theme failed");
+        require(config->globalSettings().interfaceTheme == "system" && !app.styleSheet().isEmpty() &&
+                        QApplication::palette().color(QPalette::Window) == systemPalette.color(QPalette::Window) &&
+                        window.getCurrentSession() == terminal,
+                "returning to the system theme failed");
     }
     require(!languages->setLanguage("unsupported") && languages->language() == previous,
             "invalid language changed state");

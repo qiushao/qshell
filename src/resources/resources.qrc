@@ -1,16 +1,5 @@
 <RCC>
   <qresource prefix="/">
-    <file>images/classic/connect.png</file>
-    <file>images/classic/disconnect.png</file>
-    <file>images/classic/connect_state.png</file>
-    <file>images/classic/disconnect_state.png</file>
-    <file>images/classic/copy.png</file>
-    <file>images/classic/copy_all.png</file>
-    <file>images/classic/paste.png</file>
-    <file>images/classic/clear.png</file>
-    <file>images/classic/find.png</file>
-    <file>images/classic/fullscreen.png</file>
-    <file>images/classic/setting.png</file>
     <file>interface.qss</file>
     <file>settings.json</file>
     <file>images/disable_log_session.png</file>
@@ -41,6 +30,7 @@
     <file>images/sidebar_collapse.png</file>
     <file>images/sidebar_expand.png</file>
     <file>images/tab_close.png</file>
+    <file>images/tab_close_dark.png</file>
     <file>images/category.png</file>
     <file>images/session.png</file>
     <file>images/fullscreen.png</file>

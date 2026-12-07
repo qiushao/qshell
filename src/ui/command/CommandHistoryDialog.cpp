@@ -1,5 +1,6 @@
 #include "CommandHistoryDialog.h"
 #include "ui/DialogLayout.h"
+#include "ui/InterfaceTheme.h"
 #include "core/CommandHistory.h"
 #include <QShortcut>
 
@@ -29,8 +30,10 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
     searchEdit_->setObjectName(QStringLiteral("commandHistorySearch"));
     searchEdit_->setPlaceholderText(tr("Search commands..."));
     searchEdit_->setClearButtonEnabled(true);
-    auto *searchIcon = searchEdit_->addAction(QIcon(QStringLiteral(":/images/find.png")), QLineEdit::LeadingPosition);
-    InterfaceTheme::bind(searchIcon, [searchIcon](bool classic) { searchIcon->setVisible(!classic); });
+    auto *searchIcon = searchEdit_->addAction(QIcon(), QLineEdit::LeadingPosition);
+    InterfaceTheme::bind(searchIcon, [searchIcon](bool dark) {
+        searchIcon->setIcon(InterfaceTheme::icon(QStringLiteral("find"), dark));
+    });
     layout->addWidget(searchEdit_);
     connect(searchEdit_, &QLineEdit::textChanged, this, [this]() {
         currentPage_ = 0;
@@ -89,8 +92,8 @@ CommandHistoryDialog::CommandHistoryDialog(QWidget *parent)
 
     auto *clearButton = new QPushButton(tr("Clear History"), this);
     clearButton->setAutoDefault(false);
-    InterfaceTheme::bind(clearButton, [clearButton](bool classic) {
-        clearButton->setIcon(classic ? QIcon::fromTheme(QStringLiteral("edit-clear")) : QIcon(QStringLiteral(":/images/clear.png")));
+    InterfaceTheme::bind(clearButton, [clearButton](bool dark) {
+        clearButton->setIcon(InterfaceTheme::icon(QStringLiteral("clear"), dark));
     });
     connect(clearButton, &QPushButton::clicked, this, &CommandHistoryDialog::onClearHistory);
 

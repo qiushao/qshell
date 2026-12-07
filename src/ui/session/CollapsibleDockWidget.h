@@ -31,7 +31,7 @@ protected:
 private:
     void updateFileView();
     void updateButtonLabels();
-    void applyTheme(bool classic);
+    void updateIcons(bool dark);
 
     QPushButton *toggleButton_;
     QToolButton *sessionsButton_;

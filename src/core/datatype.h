@@ -279,9 +279,16 @@ struct ButtonGroup {
     }
 };
 
+inline QString normalizeInterfaceTheme(const QString& theme) {
+    if (theme == QStringLiteral("light") || theme == QStringLiteral("dark")) {
+        return theme;
+    }
+    return QStringLiteral("system");
+}
+
 // 全局设置
 struct GlobalSettings {
-    bool classicTheme = false;
+    QString interfaceTheme = QStringLiteral("system");
     QString fontFamily = "Consolas";
     int fontSize = 14;
     QString colorScheme = "Tango";
@@ -298,7 +305,7 @@ struct GlobalSettings {
 
     QJsonObject toJson() const {
         QJsonObject obj;
-        obj["interfaceTheme"] = classicTheme ? QStringLiteral("classic") : QStringLiteral("modern");
+        obj["interfaceTheme"] = normalizeInterfaceTheme(interfaceTheme);
         obj["fontFamily"] = fontFamily;
         obj["fontSize"] = fontSize;
         obj["colorScheme"] = colorScheme;
@@ -317,7 +324,7 @@ struct GlobalSettings {
 
     static GlobalSettings fromJson(const QJsonObject& obj) {
         GlobalSettings settings;
-        settings.classicTheme = obj["interfaceTheme"].toString() == QStringLiteral("classic");
+        settings.interfaceTheme = normalizeInterfaceTheme(obj["interfaceTheme"].toString());
         settings.fontFamily = obj["fontFamily"].toString("Consolas");
         settings.fontSize = obj["fontSize"].toInt(12);
         settings.colorScheme = obj["colorScheme"].toString("Tango");

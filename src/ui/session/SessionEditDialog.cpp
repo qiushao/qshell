@@ -8,7 +8,6 @@
 #include <QLineEdit>
 #include <QComboBox>
 #include <QSpinBox>
-#include <QStackedWidget>
 #include <QCheckBox>
 #include <QPushButton>
 #include <QGroupBox>
@@ -35,32 +34,20 @@ void SessionEditDialog::setupUI() {
     local->setWordWrap(true);
     auto *ssh = createSSHSection();
     auto *serial = createSerialSection();
-    if (ConfigManager::instance()->globalSettings().classicTheme) {
-        auto *protocols = new QStackedWidget(this);
-        auto *localPage = new QWidget;
-        auto *localLayout = new QVBoxLayout(localPage);
-        local->setAlignment(Qt::AlignCenter);
-        localLayout->addWidget(local);
-        localLayout->addStretch();
-        protocols->addWidget(localPage);
-        protocols->addWidget(ssh);
-        protocols->addWidget(serial);
-        mainLayout->addWidget(protocols);
-        connect(protocolCombo_, &QComboBox::currentIndexChanged, protocols, &QStackedWidget::setCurrentIndex);
-    } else {
-        mainLayout->addWidget(local);
-        mainLayout->addWidget(ssh);
-        mainLayout->addWidget(serial);
-        const auto showProtocol = [this, local, ssh, serial]() {
-            const auto type = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
-            local->setVisible(type == ProtocolType::LocalShell);
-            ssh->setVisible(type == ProtocolType::SSH);
-            serial->setVisible(type == ProtocolType::Serial);
-            if (isVisible()) resize(width(), sizeHint().height());
-        };
-        connect(protocolCombo_, &QComboBox::currentIndexChanged, this, showProtocol);
-        showProtocol();
-    }
+    mainLayout->addWidget(local);
+    mainLayout->addWidget(ssh);
+    mainLayout->addWidget(serial);
+    const auto showProtocol = [this, local, ssh, serial]() {
+        const auto type = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
+        local->setVisible(type == ProtocolType::LocalShell);
+        ssh->setVisible(type == ProtocolType::SSH);
+        serial->setVisible(type == ProtocolType::Serial);
+        if (isVisible()) {
+            resize(width(), sizeHint().height());
+        }
+    };
+    connect(protocolCombo_, &QComboBox::currentIndexChanged, this, showProtocol);
+    showProtocol();
     mainLayout->addStretch();
 
     // 按钮

@@ -22,9 +22,12 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     titleBar_ = new QWidget(this);
     titleBar_->setObjectName(QStringLiteral("sidebarHeader"));
     auto *layout = new QHBoxLayout(titleBar_);
+    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setSpacing(4);
 
     toggleButton_ = new QPushButton(this);
     toggleButton_->setObjectName(QStringLiteral("collapseSidebar"));
+    toggleButton_->setFixedSize(24, 26);
     toggleButton_->setFlat(true);
 
     layout->addWidget(toggleButton_);
@@ -66,7 +69,7 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     setMinimumWidth(MIN_WIDTH);
     setMaximumWidth(MAX_WIDTH);
 
-    InterfaceTheme::bind(this, [this](bool classic) { applyTheme(classic); });
+    InterfaceTheme::bind(this, [this](bool dark) { updateIcons(dark); });
     connect(toggleButton_, &QPushButton::clicked, this, &CollapsibleDockWidget::toggleCollapse);
 }
 
@@ -121,17 +124,11 @@ void CollapsibleDockWidget::updateFileView() {
     }
 }
 
-void CollapsibleDockWidget::applyTheme(bool classic) {
-    const int margin = classic ? 2 : 4;
-    titleBar_->layout()->setContentsMargins(margin, margin, margin, margin);
-    titleBar_->layout()->setSpacing(classic ? 0 : 4);
-    title_->setVisible(!classic && !collapsed_);
-    toggleButton_->setFixedSize(classic ? QSize(20, 20) : QSize(24, 26));
-    toggleButton_->setIcon(classic ? style()->standardIcon(collapsed_ ? QStyle::SP_ArrowRight : QStyle::SP_ArrowLeft)
-                                  : QIcon(collapsed_ ? QStringLiteral(":/images/sidebar_expand.png") : QStringLiteral(":/images/sidebar_collapse.png")));
-    sessionsButton_->setIcon(classic ? style()->standardIcon(QStyle::SP_ComputerIcon) : QIcon(QStringLiteral(":/images/settings_terminal.png")));
-    filesButton_->setIcon(classic ? style()->standardIcon(QStyle::SP_DirIcon) : QIcon(QStringLiteral(":/images/category.png")));
-    if (collapsed_) setFixedWidth(classic ? 24 : COLLAPSED_WIDTH);
+void CollapsibleDockWidget::updateIcons(bool dark) {
+    toggleButton_->setIcon(InterfaceTheme::icon(
+            collapsed_ ? QStringLiteral("sidebar_expand") : QStringLiteral("sidebar_collapse"), dark));
+    sessionsButton_->setIcon(InterfaceTheme::icon(QStringLiteral("settings_terminal"), dark));
+    filesButton_->setIcon(InterfaceTheme::icon(QStringLiteral("category"), dark));
 }
 
 void CollapsibleDockWidget::toggleCollapse()
@@ -140,15 +137,18 @@ void CollapsibleDockWidget::toggleCollapse()
         // 折叠
         expandedWidth_ = width();
         collapsed_ = true;
+        title_->hide();
         sessionsButton_->hide();
         filesButton_->hide();
 
         contentWidget_->hide();
 
-
+        setMinimumWidth(COLLAPSED_WIDTH);
+        setMaximumWidth(COLLAPSED_WIDTH);
     } else {
         // 展开
         collapsed_ = false;
+        title_->show();
         sessionsButton_->show();
         filesButton_->show();
 
@@ -171,7 +171,7 @@ void CollapsibleDockWidget::toggleCollapse()
             setMaximumWidth(MAX_WIDTH);
         });
     }
-    applyTheme(ConfigManager::instance()->globalSettings().classicTheme);
+    updateIcons(InterfaceTheme::isDark());
 }
 
 void CollapsibleDockWidget::changeEvent(QEvent *event) {

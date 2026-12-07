@@ -1,5 +1,6 @@
 #include "SftpTextEditor.h"
 #include "ui/DialogLayout.h"
+#include "ui/InterfaceTheme.h"
 #include "EditorFindDialog.h"
 #include "PlainTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -125,8 +126,8 @@ SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
     status_->setWordWrap(true);
     bar->addWidget(status_, 1);
     auto *find = new QPushButton(tr("Find text"), this);
-    InterfaceTheme::bind(find, [find](bool classic) {
-        find->setIcon(classic ? QIcon() : QIcon(QStringLiteral(":/images/find.png")));
+    InterfaceTheme::bind(find, [find](bool dark) {
+        find->setIcon(InterfaceTheme::icon(QStringLiteral("find"), dark));
     });
     find->setAutoDefault(false);
     bar->addWidget(find);

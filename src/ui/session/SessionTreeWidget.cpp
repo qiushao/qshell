@@ -4,6 +4,7 @@
 #include "SessionEditDialog.h"
 #include "core/ConfigManager.h"
 #include "core/datatype.h"
+#include "ui/InterfaceTheme.h"
 
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -34,7 +35,7 @@ SessionTreeWidget::SessionTreeWidget(QWidget *parent)
 
     // 连接配置管理器信号
     auto config = ConfigManager::instance();
-    connect(config, &ConfigManager::interfaceThemeChanged, this, &SessionTreeWidget::updateIcons);
+    InterfaceTheme::bind(this, [this](bool dark) { updateIcons(dark); });
     connect(config, &ConfigManager::sessionTreeUpdated, this, &SessionTreeWidget::refreshTree);
 }
 
@@ -101,12 +102,12 @@ void SessionTreeWidget::refreshTree() {
         item->setData(0, ItemIdRole, session.id);
         item->setFlags(item->flags() | Qt::ItemIsDragEnabled);
     }
-    updateIcons(config->globalSettings().classicTheme);
+    updateIcons(InterfaceTheme::isDark());
 }
 
-void SessionTreeWidget::updateIcons(bool classic) {
-    const auto folder = classic ? style()->standardIcon(QStyle::SP_DirIcon) : QIcon(QStringLiteral(":/images/category.png"));
-    const auto session = classic ? style()->standardIcon(QStyle::SP_ComputerIcon) : QIcon(QStringLiteral(":/images/settings_terminal.png"));
+void SessionTreeWidget::updateIcons(bool dark) {
+    const auto folder = InterfaceTheme::icon(QStringLiteral("category"), dark);
+    const auto session = InterfaceTheme::icon(QStringLiteral("settings_terminal"), dark);
     for (QTreeWidgetItemIterator it(this); *it; ++it) {
         (*it)->setIcon(0, (*it)->data(0, ItemTypeRole).toInt() == GroupItem ? folder : session);
     }

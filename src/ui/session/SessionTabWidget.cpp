@@ -1,5 +1,4 @@
 #include "SessionTabWidget.h"
-#include "ui/InterfaceTheme.h"
 
 #include <QInputDialog>
 #include <QMenu>
@@ -18,11 +17,8 @@ SessionTabWidget::SessionTabWidget(QWidget *parent)
     tabBar()->setElideMode(Qt::ElideNone);
 #endif
 
-    const bool nativeExpanding = tabBar()->expanding();
-    InterfaceTheme::bind(this, [this, nativeExpanding](bool classic) {
-        setDocumentMode(!classic);
-        tabBar()->setExpanding(classic && nativeExpanding);
-    });
+    setDocumentMode(true);
+    tabBar()->setExpanding(false);
     tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
 
     connect(tabBar(), &QTabBar::customContextMenuRequested,

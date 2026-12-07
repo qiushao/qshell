@@ -8,9 +8,6 @@
 #include <QCheckBox>
 #include <QSpinBox>
 
-class QHBoxLayout;
-class QVBoxLayout;
-
 class SettingDialog : public QDialog {
     Q_OBJECT
 public:
@@ -19,8 +16,6 @@ public:
 
 private:
     void initWidgets();
-    void buildModernLayout(QVBoxLayout *layout, QHBoxLayout *directoryRow, QHBoxLayout *tokenRow);
-    void buildClassicLayout(QVBoxLayout *layout, QHBoxLayout *directoryRow, QHBoxLayout *tokenRow);
     void fillColorScheme();
     void onOK();
 

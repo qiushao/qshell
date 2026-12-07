@@ -1215,40 +1215,20 @@ Remove the old entry from:
     <context>
         <name>SettingDialog</name>
         <message>
-            <source>Copy on Select:</source>
-            <translation>Copy on Select:</translation>
-        </message>
-        <message>
-            <source>Command History Completion:</source>
-            <translation>Command History Completion:</translation>
-        </message>
-        <message>
-            <source>Enable debug</source>
-            <translation>Enable debug</translation>
-        </message>
-        <message>
-            <source>Terminal Timestamp:</source>
-            <translation>Terminal Timestamp:</translation>
-        </message>
-        <message>
-            <source>Auto Save Log:</source>
-            <translation>Auto Save Log:</translation>
-        </message>
-        <message>
-            <source>Enable MCP:</source>
-            <translation>Enable MCP:</translation>
-        </message>
-        <message>
             <source>Interface Theme:</source>
             <translation>Interface Theme:</translation>
         </message>
         <message>
-            <source>Modern</source>
-            <translation>Modern</translation>
+            <source>Follow System</source>
+            <translation>Follow System</translation>
         </message>
         <message>
-            <source>Classic</source>
-            <translation>Classic</translation>
+            <source>Light</source>
+            <translation>Light</translation>
+        </message>
+        <message>
+            <source>Dark</source>
+            <translation>Dark</translation>
         </message>
         <message>
             <source>Save logs for new sessions</source>
