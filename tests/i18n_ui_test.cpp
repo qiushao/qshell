@@ -247,6 +247,7 @@ int main(int argc, char *argv[]) {
         SettingDialog settings(&window);
         auto *theme = settings.findChild<QComboBox *>("interfaceTheme");
         require(theme && theme->currentData().toString() == "system" && !app.styleSheet().isEmpty() &&
+                        !app.styleSheet().contains("{{") &&
                         settings.findChild<QListWidget *>("navigation") != nullptr,
                 "system theme not selected by default");
         theme->setCurrentIndex(theme->findData("dark"));
@@ -257,7 +258,12 @@ int main(int argc, char *argv[]) {
                                  QApplication::palette().color(QPalette::WindowText).lightness();
         require(config->load() && config->globalSettings().commandHistorySize == 12345 &&
                         config->globalSettings().interfaceTheme == "dark" && !app.styleSheet().isEmpty() &&
-                        app.styleSheet().contains("tab_close_dark.png") && darkPalette,
+                        !app.styleSheet().contains("{{") &&
+                        app.styleSheet().contains("tab_close_dark.png") && darkPalette &&
+                        QApplication::palette("QTextEdit").color(QPalette::Base).lightness() <
+                                QApplication::palette("QTextEdit").color(QPalette::Text).lightness() &&
+                        QApplication::palette("QPushButton").color(QPalette::Button).lightness() <
+                                QApplication::palette("QPushButton").color(QPalette::ButtonText).lightness(),
                 "settings did not persist history capacity or apply the dark theme");
         require(window.getCurrentSession() == terminal && terminal->isConnect() &&
                         editor->toPlainText() == "echo keep this input 中文", "theme change interrupted a live session");
@@ -268,10 +274,34 @@ int main(int argc, char *argv[]) {
         require(reopened.findChild<QListWidget *>("navigation") != nullptr,
                 "dark theme changed settings dialog layout");
         if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
+            ButtonGroup btnGroup;
+            btnGroup.name = "常用命令";
+            config->addButtonGroup(btnGroup);
+            QuickButton qb1;
+            qb1.groupId = btnGroup.id;
+            qb1.name = "查看进程";
+            qb1.command = "ps aux";
+            config->addQuickButton(qb1);
+            QuickButton qb2;
+            qb2.groupId = btnGroup.id;
+            qb2.name = "磁盘空间";
+            qb2.command = "df -h";
+            config->addQuickButton(qb2);
             reopened.show();
+            SessionEditDialog sshDialog(&window);
+            SessionData sshSample;
+            sshSample.name = "Production Server";
+            sshSample.protocolType = ProtocolType::SSH;
+            sshSample.sshConfig.host = "192.168.1.10";
+            sshSample.sshConfig.username = "root";
+            sshSample.sshConfig.authMethod = SSHAuthMethod::PublicKey;
+            sshDialog.setSessionData(sshSample);
+            sshDialog.show();
             QApplication::processEvents();
             window.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/main-dark.png");
             reopened.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/settings-dark.png");
+            sshDialog.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/session-dark.png");
+            sshDialog.hide();
             reopened.hide();
         }
         auto *historySize = reopened.findChild<QSpinBox *>("commandHistorySize");
@@ -290,9 +320,14 @@ int main(int argc, char *argv[]) {
         theme->setCurrentIndex(theme->findData("light"));
         lightDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         require(config->globalSettings().interfaceTheme == "light" && !app.styleSheet().isEmpty() &&
+                        !app.styleSheet().contains("{{") &&
                         !app.styleSheet().contains("tab_close_dark.png") &&
                         QApplication::palette().color(QPalette::Window).lightness() >
                                 QApplication::palette().color(QPalette::WindowText).lightness() &&
+                        QApplication::palette("QTextEdit").color(QPalette::Base).lightness() >
+                                QApplication::palette("QTextEdit").color(QPalette::Text).lightness() &&
+                        QApplication::palette("QPushButton").color(QPalette::Button).lightness() >
+                                QApplication::palette("QPushButton").color(QPalette::ButtonText).lightness() &&
                         window.getCurrentSession() == terminal,
                 "switching to the light theme failed");
         SettingDialog restore(&window);
@@ -300,16 +335,30 @@ int main(int argc, char *argv[]) {
                 "light theme changed settings dialog layout");
         if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
             restore.show();
+            SessionEditDialog sshDialog(&window);
+            SessionData sshSample;
+            sshSample.name = "Production Server";
+            sshSample.protocolType = ProtocolType::SSH;
+            sshSample.sshConfig.host = "192.168.1.10";
+            sshSample.sshConfig.username = "root";
+            sshSample.sshConfig.authMethod = SSHAuthMethod::PublicKey;
+            sshDialog.setSessionData(sshSample);
+            sshDialog.show();
             QApplication::processEvents();
             window.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/main-light.png");
             restore.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/settings-light.png");
+            sshDialog.grab().save(qEnvironmentVariable("QSHELL_I18N_SCREENSHOTS") + "/session-light.png");
+            sshDialog.hide();
             restore.hide();
         }
         theme = restore.findChild<QComboBox *>("interfaceTheme");
         theme->setCurrentIndex(theme->findData("system"));
         restore.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         require(config->globalSettings().interfaceTheme == "system" && !app.styleSheet().isEmpty() &&
+                        !app.styleSheet().contains("{{") &&
                         QApplication::palette().color(QPalette::Window) == systemPalette.color(QPalette::Window) &&
+                        QApplication::palette("QPushButton").color(QPalette::Button) ==
+                                systemPalette.color(QPalette::Button) &&
                         window.getCurrentSession() == terminal,
                 "returning to the system theme failed");
     }

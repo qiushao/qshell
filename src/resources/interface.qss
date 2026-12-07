@@ -1,88 +1,198 @@
+/* Base chrome & common controls */
+QMainWindow, QDialog, QDockWidget { background: {{window}}; color: {{text}}; }
+QLabel { background: transparent; color: {{text}}; }
+QLabel:disabled { color: {{textDisabled}}; }
+QScrollArea { background: transparent; }
+QMenuBar { background: {{window}}; color: {{text}}; border-bottom: 1px solid {{border}}; }
+QMenuBar::item { background: transparent; padding: 4px 8px; }
+QMenuBar::item:selected { background: {{surfaceAlt}}; color: {{text}}; border-radius: 4px; }
+QMenu { background: {{surface}}; color: {{text}}; border: 1px solid {{borderStrong}}; padding: 3px 0; }
+QMenu::item:selected { background: {{accent}}; color: {{accentText}}; }
+QMenu::item:disabled { color: {{textDisabled}}; }
+QMenu::separator { height: 1px; background: {{border}}; margin: 4px 8px; }
+QToolTip {
+    background: {{tooltipBg}}; color: {{tooltipText}};
+    border: 1px solid {{borderStrong}}; padding: 4px 6px;
+}
+
+/* Text inputs & dropdown lists */
+QLineEdit, QPlainTextEdit, QTextEdit {
+    background: {{input}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 4px; padding: 2px 6px;
+    selection-background-color: {{accent}}; selection-color: {{accentText}};
+}
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: {{accent}}; }
+QLineEdit:read-only { background: {{surfaceAlt}}; color: {{textMuted}}; }
+QLineEdit:disabled, QPlainTextEdit:disabled, QTextEdit:disabled {
+    background: {{surfaceAlt}}; color: {{textDisabled}}; border-color: {{border}};
+}
+QSpinBox QLineEdit, QComboBox QLineEdit {
+    border: 0; border-radius: 0; padding: 0; background: transparent;
+}
+QComboBox QAbstractItemView {
+    background: {{surface}}; color: {{text}};
+    border: 1px solid {{borderStrong}};
+    selection-background-color: {{accent}}; selection-color: {{accentText}};
+}
+
 /* Workspace */
-QMainWindow, QDialog, QDockWidget { background: palette(window); color: palette(window-text); }
-QMenuBar { background: palette(window); color: palette(window-text); }
-QMenuBar::item:selected { background: palette(alternate-base); color: palette(text); }
-QToolTip { background: palette(tooltip-base); color: palette(tooltip-text); border: 1px solid palette(midlight); padding: 4px 6px; }
-QMainWindow::separator { background: palette(midlight); width: 3px; height: 3px; }
-QMainWindow::separator:hover { background: palette(highlight); }
+QMainWindow::separator { background: {{border}}; width: 3px; height: 3px; }
+QMainWindow::separator:hover { background: {{accent}}; }
 QToolBar#sessionToolbar, CommandButtonBar {
-    background: palette(base);
+    background: {{surface}};
     border: 0;
     padding: 4px 8px;
     spacing: 4px;
 }
-QToolBar#sessionToolbar { border-bottom: 1px solid palette(midlight); }
-CommandButtonBar { border-top: 1px solid palette(midlight); }
+QToolBar#sessionToolbar { border-bottom: 1px solid {{border}}; }
+CommandButtonBar { border-top: 1px solid {{border}}; }
+QWidget#commandButtonContainer { background: transparent; }
 QToolBar#sessionToolbar::separator, CommandButtonBar::separator {
-    width: 1px; background: palette(midlight); margin: 5px 7px;
+    width: 1px; background: {{border}}; margin: 5px 7px;
 }
 QToolBar#sessionToolbar QToolButton, QWidget#sidebarHeader QToolButton, QPushButton#collapseSidebar {
-    border: 1px solid transparent; border-radius: 4px; padding: 5px; color: palette(button-text);
+    background: transparent; color: {{text}};
+    border: 1px solid transparent; border-radius: 4px; padding: 5px;
 }
 QToolBar#sessionToolbar QToolButton:hover, QWidget#sidebarHeader QToolButton:hover,
-QPushButton#collapseSidebar:hover { background: palette(alternate-base); border-color: palette(midlight); }
-QWidget#sidebarHeader QToolButton:checked { background: palette(alternate-base); border-color: palette(highlight); }
-QWidget#sidebarHeader { background: palette(base); border-bottom: 1px solid palette(midlight); }
-QLabel#sidebarTitle { font-weight: bold; }
-SessionTreeWidget, QTreeWidget#remoteFiles { background: palette(base); color: palette(text); border: 0; padding: 4px 2px; }
+QPushButton#collapseSidebar:hover { background: {{surfaceAlt}}; border-color: {{border}}; }
+QToolBar#sessionToolbar QToolButton:pressed, QWidget#sidebarHeader QToolButton:pressed,
+QPushButton#collapseSidebar:pressed { background: {{buttonPressed}}; }
+QWidget#sidebarHeader QToolButton:checked { background: {{accentSoft}}; border-color: {{accent}}; }
+QWidget#sidebarHeader { background: {{surface}}; border-bottom: 1px solid {{border}}; }
+QLabel#sidebarTitle { color: {{text}}; font-weight: bold; }
+SessionTreeWidget, QTreeWidget#remoteFiles {
+    background: {{surface}}; color: {{text}}; border: 0; padding: 4px 2px;
+}
 SessionTreeWidget::item, QTreeWidget#remoteFiles::item { padding: 4px 2px; }
-SessionTreeWidget::item:hover, QTreeWidget#remoteFiles::item:hover { background: palette(alternate-base); }
-SessionTreeWidget::item:selected, QTreeWidget#remoteFiles::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+SessionTreeWidget::item:hover, QTreeWidget#remoteFiles::item:hover { background: {{surfaceAlt}}; }
+SessionTreeWidget::item:selected, QTreeWidget#remoteFiles::item:selected {
+    background: {{accent}}; color: {{accentText}};
+}
 SessionTabWidget::pane { border: 0; }
 SessionTabWidget QTabBar::tab {
-    background: palette(window); color: palette(window-text); min-height: 24px; padding: 6px 10px;
+    background: {{window}}; color: {{textMuted}}; min-height: 24px; padding: 6px 10px;
     border: 0; border-bottom: 2px solid transparent;
 }
-SessionTabWidget QTabBar::tab:selected { background: palette(base); border-bottom-color: palette(highlight); }
-SessionTabWidget QTabBar::tab:!selected:hover { background: palette(alternate-base); }
+SessionTabWidget QTabBar::tab:selected {
+    background: {{surface}}; color: {{text}}; border-bottom-color: {{accent}};
+}
+SessionTabWidget QTabBar::tab:!selected:hover { background: {{surfaceAlt}}; color: {{text}}; }
 SessionTabWidget QTabBar::close-button { image: url(:/images/tab_close.png); width: 14px; height: 14px; }
-SessionTabWidget QTabBar::close-button:hover { background: palette(midlight); border-radius: 3px; }
-QWidget#emptyWorkspace { background: palette(base); }
-QLabel#workspaceTitle { font-weight: bold; }
-QTextEdit#commandInput, QListWidget#commandCompletionPopup {
-    background: palette(base); color: palette(text); border: 1px solid palette(midlight); border-radius: 5px;
+SessionTabWidget QTabBar::close-button:hover { background: {{buttonHover}}; border-radius: 3px; }
+QWidget#emptyWorkspace { background: {{surface}}; }
+QLabel#workspaceTitle { color: {{text}}; font-weight: bold; }
+QLabel#workspaceHint { color: {{textMuted}}; }
+QFrame[emptySplitPane="true"] {
+    background-color: {{surface}};
+    border: 2px dashed {{borderStrong}};
 }
-QTextEdit#commandInput:focus { border-color: palette(highlight); }
-CommandButtonBar QPushButton[buttonId] {
-    background: palette(button); color: palette(button-text); border: 1px solid palette(midlight); border-radius: 4px; padding: 4px 10px;
+QFrame[emptySplitPane="true"][selected="true"] {
+    border: 2px solid {{accent}};
 }
-CommandButtonBar QPushButton[buttonId]:hover, CommandButtonBar QPushButton[buttonId]:focus { border-color: palette(highlight); }
+QLabel#emptySplitLabel { color: {{textMuted}}; border: none; }
 
+/* Command window & quick buttons */
+CommandWindow { background: {{window}}; border-top: 1px solid {{border}}; }
+QTextEdit#commandInput {
+    background: {{input}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 5px; padding: 0;
+}
+QTextEdit#commandInput:focus { border-color: {{accent}}; }
+QListWidget#commandCompletionPopup {
+    background: {{surface}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 5px;
+}
+QListWidget#commandCompletionPopup::item:hover { background: {{surfaceAlt}}; }
+QListWidget#commandCompletionPopup::item:selected { background: {{accent}}; color: {{accentText}}; }
+CommandButtonBar QPushButton[buttonId] {
+    background: {{button}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 4px; padding: 4px 10px;
+}
+CommandButtonBar QPushButton[buttonId]:hover, CommandButtonBar QPushButton[buttonId]:focus {
+    background: {{buttonHover}}; border-color: {{accent}};
+}
+CommandButtonBar QPushButton[buttonId]:pressed {
+    background: {{buttonPressed}}; border-color: {{accent}};
+}
+
+/* Terminal search bar */
+SearchBar { background: {{window}}; border-top: 1px solid {{border}}; }
 SearchBar QLineEdit { min-height: 24px; }
-SearchBar QToolButton { padding: 4px; }
+SearchBar QToolButton {
+    background: {{button}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 4px; padding: 4px 6px;
+}
+SearchBar QToolButton:hover { background: {{buttonHover}}; border-color: {{accent}}; }
+SearchBar QToolButton:pressed { background: {{buttonPressed}}; }
+
+/* Settings dialog */
+SettingDialog QWidget#sidebar, SettingDialog QFrame#settingsCard { background: {{surface}}; }
+SettingDialog QWidget#sidebar { border-right: 1px solid {{border}}; }
+SettingDialog QListWidget#navigation { border: none; background: transparent; color: {{text}}; }
+SettingDialog QListWidget#navigation::item {
+    padding: 9px 8px; margin: 2px 0; border-left: 3px solid transparent; border-radius: 5px;
+}
+SettingDialog QListWidget#navigation::item:hover { background: {{surfaceAlt}}; }
+SettingDialog QListWidget#navigation::item:selected {
+    background: {{accentSoft}}; border-left-color: {{accent}}; color: {{text}};
+}
+SettingDialog QFrame#settingsCard { border: 1px solid {{border}}; border-radius: 8px; }
+SettingDialog QWidget#settingsFooter { background: {{surface}}; border-top: 1px solid {{border}}; }
+SettingDialog QWidget#settingsFooter QPushButton {
+    min-width: 64px; min-height: 30px; padding: 0 8px;
+}
 
 /* Dialog content and actions */
 SessionEditDialog QGroupBox {
-    background: palette(base); color: palette(text); border: 1px solid palette(midlight); border-radius: 6px;
-    margin-top: 8px; padding: 12px 6px 4px 6px;
+    background: {{surface}}; color: {{text}};
+    border: 1px solid {{border}}; border-radius: 8px;
+    margin-top: 0; padding: 34px 10px 8px 10px;
 }
 SessionEditDialog QGroupBox::title {
-    subcontrol-origin: margin; subcontrol-position: top left; left: 12px;
-    background: palette(base); color: palette(text); padding: 0 5px; font-weight: bold;
+    subcontrol-origin: padding; subcontrol-position: top left; left: 14px; top: 10px;
+    background: transparent; color: {{text}}; padding: 0; font-weight: bold;
 }
-QFrame#dialogFooter { background: palette(base); border-top: 1px solid palette(midlight); }
-QFrame#dialogFooter QPushButton, QPushButton#newSession {
-    background: palette(button); color: palette(button-text); border: 1px solid palette(midlight);
-    border-radius: 4px; padding: 5px 12px; min-width: 48px;
+QFrame#dialogFooter { background: {{surface}}; border-top: 1px solid {{border}}; }
+QDialog QPushButton, QPushButton#newSession {
+    background: {{button}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 4px;
+    padding: 5px 12px; min-width: 48px;
 }
-QFrame#dialogFooter QPushButton:hover, QFrame#dialogFooter QPushButton:focus { border-color: palette(highlight); }
-QPushButton#newSession, QFrame#dialogFooter QPushButton[primary="true"]:enabled {
-    background: palette(highlight); border-color: palette(highlight); color: palette(highlighted-text);
+QDialog QPushButton:hover, QDialog QPushButton:focus, QPushButton#newSession:hover {
+    background: {{buttonHover}}; border-color: {{accent}};
 }
-QPushButton#newSession:focus { border-color: palette(text); }
-QFrame#dialogFooter QPushButton:pressed, QPushButton#newSession:pressed { background: palette(mid); }
-QFrame#dialogFooter QPushButton:disabled { color: palette(mid); }
+QDialog QPushButton:pressed, QPushButton#newSession:pressed {
+    background: {{buttonPressed}}; border-color: {{accent}};
+}
+QDialog QPushButton:disabled {
+    background: {{surfaceAlt}}; color: {{textDisabled}}; border-color: {{border}};
+}
+QPushButton#newSession, QDialog QPushButton[primary="true"]:enabled,
+SettingDialog QWidget#settingsFooter QPushButton#settingsOk:enabled {
+    background: {{accent}}; border-color: {{accent}}; color: {{accentText}};
+}
+QPushButton#newSession:hover, QDialog QPushButton[primary="true"]:enabled:hover,
+SettingDialog QWidget#settingsFooter QPushButton#settingsOk:enabled:hover {
+    background: {{accentHover}}; border-color: {{accentHover}};
+}
+QPushButton#newSession:pressed, QDialog QPushButton[primary="true"]:enabled:pressed,
+SettingDialog QWidget#settingsFooter QPushButton#settingsOk:enabled:pressed {
+    background: {{accentPressed}}; border-color: {{accentPressed}};
+}
+QPushButton#newSession:focus { border-color: {{text}}; }
 SessionEditDialog QLineEdit, GroupEditDialog QLineEdit, QDialog#quickCommand QLineEdit,
 CommandHistoryDialog QLineEdit, EditorFunctionDialog QLineEdit { min-height: 24px; }
 QListWidget#commandCompletionPopup::item, QListWidget#commandHistoryList::item,
 EditorFunctionDialog QListWidget::item, QListView#searchResults::item { padding: 4px 8px; }
 CommandHistoryDialog QListWidget, EditorFunctionDialog QListWidget, QListView#searchResults {
-    background: palette(base); color: palette(text); border: 1px solid palette(midlight); border-radius: 5px;
+    background: {{surface}}; color: {{text}};
+    border: 1px solid {{borderStrong}}; border-radius: 5px;
 }
+CommandHistoryDialog QListWidget::item:hover, EditorFunctionDialog QListWidget::item:hover,
+QListView#searchResults::item:hover { background: {{surfaceAlt}}; }
+CommandHistoryDialog QListWidget::item:selected, EditorFunctionDialog QListWidget::item:selected,
+QListView#searchResults::item:selected { background: {{accent}}; color: {{accentText}}; }
+SftpTextEditor PlainTextEditor { border: 0; border-radius: 0; padding: 0; }
 QInputDialog QLineEdit { min-height: 24px; }
 QMessageBox QPushButton, QInputDialog QDialogButtonBox QPushButton, QProgressDialog QPushButton { min-height: 24px; }
-
-QMenu { background: palette(base); color: palette(text); border: 1px solid palette(midlight); padding: 3px 0; }
-QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }
-QMenu::item:disabled { color: palette(mid); }
-QMenu::separator { height: 1px; background: palette(midlight); margin: 4px 8px; }

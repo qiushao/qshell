@@ -165,6 +165,7 @@ void CommandButtonBar::setupUI() {
 
     // 按钮容器
     buttonContainer_ = new QWidget(this);
+    buttonContainer_->setObjectName(QStringLiteral("commandButtonContainer"));
     buttonContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     buttonLayout_ = new FlowLayout(buttonContainer_);
     buttonLayout_->setSpacing(6);

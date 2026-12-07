@@ -18,6 +18,7 @@
 
 CommandWindow::CommandWindow(QWidget *parent)
     : QWidget(parent) {
+    setAttribute(Qt::WA_StyledBackground, true);
 
     // 创建编辑器
     commandEditor_ = new QTextEdit(this);

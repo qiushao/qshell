@@ -155,8 +155,12 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
     // The Fusion style is process-wide state, so create it once and share it
     // across sessions instead of building one per terminal.
     auto *scrollBar = findChild<QScrollBar *>();
+    scrollBar->setStyleSheet(QString());
     scrollBar->setStyle(fusionScrollBarStyle());
     scrollBar->setAutoFillBackground(true);
+    if (auto *searchBar = findChild<QWidget *>(QStringLiteral("SearchBar"))) {
+        searchBar->setStyleSheet(QString());
+    }
     setScrollBarPosition(ScrollBarRight);
     setConfirmMultilinePaste(false);
 

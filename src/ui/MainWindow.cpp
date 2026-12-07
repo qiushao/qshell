@@ -405,6 +405,7 @@ void MainWindow::initTableWidget() {
     workspaceTitle_->setFont(titleFont);
     layout->addWidget(workspaceTitle_, 0, Qt::AlignHCenter);
     workspaceHint_ = new QLabel(tr("Double-click a session in the sidebar to open it."), empty);
+    workspaceHint_->setObjectName(QStringLiteral("workspaceHint"));
     workspaceHint_->setWordWrap(true);
     workspaceHint_->setAlignment(Qt::AlignCenter);
     layout->addWidget(workspaceHint_);
@@ -1128,14 +1129,6 @@ QWidget *MainWindow::createEmptySplitPane() {
     pane->setProperty("selected", false);
     pane->setFocusPolicy(Qt::ClickFocus);
     pane->setContextMenuPolicy(Qt::CustomContextMenu);
-    pane->setStyleSheet(
-            "QFrame[emptySplitPane=\"true\"] {"
-            "  background-color: palette(base);"
-            "  border: 2px dashed palette(mid);"
-            "}"
-            "QFrame[emptySplitPane=\"true\"][selected=\"true\"] {"
-            "  border: 2px solid palette(highlight);"
-            "}");
 
     auto *layout = new QVBoxLayout(pane);
     layout->setContentsMargins(24, 24, 24, 24);
@@ -1146,7 +1139,6 @@ QWidget *MainWindow::createEmptySplitPane() {
     label->setWordWrap(true);
     label->setAttribute(Qt::WA_TransparentForMouseEvents);
     label->setObjectName("emptySplitLabel");
-    label->setStyleSheet("color: palette(mid); border: none;");
     layout->addWidget(label);
 
     pane->installEventFilter(this);

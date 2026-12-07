@@ -45,26 +45,6 @@ SettingDialog::~SettingDialog() = default;
 
 void SettingDialog::initWidgets() {
     resize(780, 520);
-    setStyleSheet(QStringLiteral(R"(
-        QWidget#sidebar, QFrame#settingsCard { background: palette(base); }
-        QWidget#sidebar { border-right: 1px solid palette(midlight); }
-        QListWidget#navigation { border: none; background: transparent; color: palette(text); }
-        QListWidget#navigation::item { padding: 9px 8px; margin: 2px 0; border-left: 3px solid transparent; border-radius: 5px; }
-        QListWidget#navigation::item:hover { background: palette(alternate-base); }
-        QListWidget#navigation::item:selected { background: palette(alternate-base); border-left-color: palette(highlight); color: palette(text); }
-        QFrame#settingsCard { border: 1px solid palette(midlight); border-radius: 8px; }
-        QWidget#settingsFooter { background: palette(base); border-top: 1px solid palette(midlight); }
-        QWidget#settingsFooter QPushButton {
-            min-width: 64px; min-height: 30px; padding: 0 8px; border-radius: 4px;
-            background: palette(button); color: palette(button-text); border: 1px solid palette(midlight);
-        }
-        QWidget#settingsFooter QPushButton:focus { border-color: palette(highlight); }
-        QWidget#settingsFooter QPushButton#settingsOk {
-            background: palette(highlight); color: palette(highlighted-text);
-            border-color: palette(highlight);
-        }
-        QWidget#settingsFooter QPushButton:pressed { background: palette(midlight); color: palette(button-text); }
-    )"));
 
     interfaceThemeEdit_ = new QComboBox;
     interfaceThemeEdit_->setObjectName(QStringLiteral("interfaceTheme"));
