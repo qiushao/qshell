@@ -64,7 +64,7 @@ QLabel#sidebarTitle { color: {{text}}; font-weight: bold; }
 SessionTreeWidget, QTreeWidget#remoteFiles {
     background: {{surface}}; color: {{text}}; border: 0; padding: 4px 2px;
 }
-SessionTreeWidget::item, QTreeWidget#remoteFiles::item { padding: 4px 2px; }
+SessionTreeWidget::item, QTreeWidget#remoteFiles::item { background: transparent; padding: 4px 2px; }
 SessionTreeWidget::item:hover, QTreeWidget#remoteFiles::item:hover { background: {{surfaceAlt}}; }
 SessionTreeWidget::item:selected, QTreeWidget#remoteFiles::item:selected {
     background: {{accent}}; color: {{accentText}};
@@ -183,8 +183,8 @@ SettingDialog QWidget#settingsFooter QPushButton#settingsOk:enabled:pressed {
 QPushButton#newSession:focus { border-color: {{text}}; }
 SessionEditDialog QLineEdit, GroupEditDialog QLineEdit, QDialog#quickCommand QLineEdit,
 CommandHistoryDialog QLineEdit, EditorFunctionDialog QLineEdit { min-height: 24px; }
-QListWidget#commandCompletionPopup::item, QListWidget#commandHistoryList::item,
-EditorFunctionDialog QListWidget::item, QListView#searchResults::item { padding: 4px 8px; }
+QListWidget#commandCompletionPopup::item, CommandHistoryDialog QListWidget::item,
+EditorFunctionDialog QListWidget::item, QListView#searchResults::item { background: transparent; padding: 4px 8px; }
 CommandHistoryDialog QListWidget, EditorFunctionDialog QListWidget, QListView#searchResults {
     background: {{surface}}; color: {{text}};
     border: 1px solid {{borderStrong}}; border-radius: 5px;

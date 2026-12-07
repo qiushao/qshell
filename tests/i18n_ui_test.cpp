@@ -1,3 +1,4 @@
+#include "core/CommandHistory.h"
 #include "core/ConfigManager.h"
 #include "core/LanguageManager.h"
 #include "ui/MainWindow.h"
@@ -7,17 +8,22 @@
 #include "ui/command/CommandWindow.h"
 #include "ui/session/GroupEditDialog.h"
 #include "ui/session/SessionEditDialog.h"
+#include "ui/session/SessionTreeWidget.h"
 #include "ui/terminal/BaseTerminal.h"
 #include "ui/terminal/SerialTerminal.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QHoverEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -100,6 +106,49 @@ bool hasLabel(const QWidget &widget, const QString &text) {
         if (label->text() == text) return true;
     }
     return false;
+}
+
+void verifyNoHoverShift(QAbstractItemView *view, const QModelIndex &index, const char *label) {
+    require(view != nullptr && index.isValid(), label);
+    view->clearSelection();
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(view->viewport(), &leave);
+    QApplication::processEvents();
+    const QRect rect = view->visualRect(index);
+    require(rect.width() > 20 && rect.height() > 8, label);
+
+    auto measure = [&](const QImage &img) {
+        const int bgX = std::min(rect.right() - 4, img.width() - 1);
+        const QColor bg = img.pixelColor(bgX, rect.center().y());
+        int firstX = -1;
+        for (int x = rect.left(); x <= rect.right() && x < img.width(); ++x) {
+            for (int y = rect.top() + 2; y <= rect.bottom() - 2 && y < img.height(); ++y) {
+                if (img.pixelColor(x, y) != bg) {
+                    firstX = x - rect.left();
+                    return std::pair<QColor, int>{bg, firstX};
+                }
+            }
+        }
+        return std::pair<QColor, int>{bg, firstX};
+    };
+
+    const auto [normalBg, normalX] = measure(view->viewport()->grab().toImage());
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(view->viewport(), &enter);
+    const QPoint center = rect.center();
+    QHoverEvent hover(QEvent::HoverMove, center, center, QPointF(-1, -1));
+    QApplication::sendEvent(view->viewport(), &hover);
+    QMouseEvent move(QEvent::MouseMove, center, view->viewport()->mapToGlobal(center),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(view->viewport(), &move);
+    QApplication::processEvents();
+    const auto [hoverBg, hoverX] = measure(view->viewport()->grab().toImage());
+    QApplication::sendEvent(view->viewport(), &leave);
+    QApplication::processEvents();
+
+    require(normalX >= 0 && hoverX >= 0, label);
+    require(hoverBg != normalBg, label);
+    require(normalX == hoverX, label);
 }
 }// namespace
 
@@ -333,6 +382,39 @@ int main(int argc, char *argv[]) {
         SettingDialog restore(&window);
         require(restore.findChild<QListWidget *>("navigation") != nullptr,
                 "light theme changed settings dialog layout");
+        {
+            auto *sessionTree = window.findChild<SessionTreeWidget *>();
+            SessionData secondSession;
+            secondSession.id = "i18n-hover-session";
+            secondSession.name = "Hover Check Session";
+            secondSession.protocolType = ProtocolType::LocalShell;
+            ConfigManager::instance()->addSession(secondSession);
+            QApplication::processEvents();
+            verifyNoHoverShift(sessionTree, sessionTree->model()->index(1, 0),
+                               "session tree item shifted horizontally on hover");
+
+            auto *completionPopup = command->findChild<QListWidget *>("commandCompletionPopup");
+            require(completionPopup != nullptr, "missing command completion popup");
+            completionPopup->clear();
+            completionPopup->addItems({"echo first", "echo second"});
+            completionPopup->resize(260, 120);
+            completionPopup->show();
+            QApplication::processEvents();
+            verifyNoHoverShift(completionPopup, completionPopup->model()->index(1, 0),
+                               "command completion popup item shifted horizontally on hover");
+            completionPopup->hide();
+
+            CommandHistory::instance().add("echo history one");
+            CommandHistory::instance().add("echo history two");
+            CommandHistoryDialog historyDialog(&window);
+            historyDialog.resize(360, 240);
+            historyDialog.show();
+            QApplication::processEvents();
+            auto *historyList = historyDialog.findChild<QListWidget *>("commandHistoryList");
+            verifyNoHoverShift(historyList, historyList->model()->index(1, 0),
+                               "command history dialog item shifted horizontally on hover");
+            historyDialog.hide();
+        }
         if (qEnvironmentVariableIsSet("QSHELL_I18N_SCREENSHOTS")) {
             restore.show();
             SessionEditDialog sshDialog(&window);
