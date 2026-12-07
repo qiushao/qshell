@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QFontInfo>
 #include <QTimer>
 #include "ui/MainWindow.h"
 #include "core/ConfigManager.h"
@@ -42,6 +43,15 @@ int main(int argc, char *argv[])
 {
     Q_INIT_RESOURCE(qtermwidget);
     QApplication a(argc, argv);
+    {
+        QFont appFont = QApplication::font();
+        const qreal baseSize =
+                appFont.pointSizeF() > 0 ? appFont.pointSizeF() : QFontInfo(appFont).pointSizeF();
+        if (baseSize > 0) {
+            appFont.setPointSizeF(baseSize + 1.0);
+            QApplication::setFont(appFont);
+        }
+    }
     const auto arguments = QCoreApplication::arguments();
     if (arguments.size() == 3 && arguments.at(1) == X11Clipboard::readerOption) {
         return X11Clipboard::writeTextToStdout(arguments.at(2));

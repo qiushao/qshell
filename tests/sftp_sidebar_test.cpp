@@ -1,4 +1,5 @@
 #include "core/ConfigManager.h"
+#include "ui/InterfaceTheme.h"
 #include "ui/MainWindow.h"
 #include "ui/session/CollapsibleDockWidget.h"
 #include "ui/session/SessionTreeWidget.h"
@@ -34,7 +35,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringConverter>
-#include <QStyle>
 #include <QThread>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -127,9 +127,10 @@ void checkTree() {
             child(root, ".profile")->isHidden(), "login directory contents are not the visible top level");
     a->setExpanded(true);
     files.directoryListed(id, {{"B", true}, {"old", false}, {"removed", false}}, 0);
-    const auto folderImage = files.style()->standardIcon(QStyle::SP_DirIcon).pixmap(16, 16).toImage();
-    const auto fileImage = files.style()->standardIcon(QStyle::SP_FileIcon).pixmap(16, 16).toImage();
-    require(root->icon(0).pixmap(16, 16).toImage() == folderImage &&
+    const auto folderImage = InterfaceTheme::icon(QStringLiteral("category")).pixmap(16, 16).toImage();
+    const auto fileImage = InterfaceTheme::icon(QStringLiteral("file")).pixmap(16, 16).toImage();
+    require(!folderImage.isNull() && !fileImage.isNull() && folderImage != fileImage &&
+            root->icon(0).pixmap(16, 16).toImage() == folderImage &&
             a->icon(0).pixmap(16, 16).toImage() == folderImage &&
             child(a, "old")->icon(0).pixmap(16, 16).toImage() == fileImage, "incorrect directory or file icon");
     require(paths == QList<QByteArray>{"/login", "/login/A"}, "eagerly read a nested or sibling directory");

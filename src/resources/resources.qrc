@@ -4,37 +4,45 @@
     <file>settings.json</file>
     <file>images/disable_log_session.png</file>
     <file>images/log_session.png</file>
-    <file>images/connect_state.png</file>
-    <file>images/disconnect_state.png</file>
     <file>images/show.png</file>
     <file>images/delete.png</file>
     <file>images/edit.png</file>
     <file>images/open.png</file>
     <file>images/application.png</file>
-    <file>images/clear.png</file>
-    <file>images/connect.png</file>
-    <file>images/disconnect.png</file>
-    <file>images/copy.png</file>
-    <file>images/copy_all.png</file>
-    <file>images/find.png</file>
-    <file>images/paste.png</file>
     <file>images/save.png</file>
     <file>images/new.png</file>
-    <file>images/setting.png</file>
-    <file>images/settings_terminal.png</file>
-    <file>images/settings_log.png</file>
-    <file>images/settings_endpoint.png</file>
-    <file>images/toggle_on.png</file>
-    <file>images/toggle_off.png</file>
-    <file>images/exit.png</file>
-    <file>images/sidebar_collapse.png</file>
-    <file>images/sidebar_expand.png</file>
-    <file>images/tab_close.png</file>
-    <file>images/tab_close_dark.png</file>
-    <file>images/tab_close_warm.png</file>
-    <file>images/category.png</file>
+    <file>icons/tab_close.svg</file>
+    <file>icons/tab_close_dark.svg</file>
+    <file>icons/tab_close_warm.svg</file>
     <file>images/session.png</file>
-    <file>images/fullscreen.png</file>
+    <file>icons/category.svg</file>
+    <file>icons/clear.svg</file>
+    <file>icons/color_picker.svg</file>
+    <file>icons/connect.svg</file>
+    <file>icons/connect_state.svg</file>
+    <file>icons/copy.svg</file>
+    <file>icons/copy_all.svg</file>
+    <file>icons/delete.svg</file>
+    <file>icons/disconnect.svg</file>
+    <file>icons/disconnect_state.svg</file>
+    <file>icons/exit.svg</file>
+    <file>icons/file.svg</file>
+    <file>icons/find.svg</file>
+    <file>icons/fullscreen.svg</file>
+    <file>icons/highlight.svg</file>
+    <file>icons/history.svg</file>
+    <file>icons/palette.svg</file>
+    <file>icons/paste.svg</file>
+    <file>icons/save.svg</file>
+    <file>icons/setting.svg</file>
+    <file>icons/settings_endpoint.svg</file>
+    <file>icons/settings_log.svg</file>
+    <file>icons/settings_terminal.svg</file>
+    <file>icons/sidebar_collapse.svg</file>
+    <file>icons/sidebar_expand.svg</file>
+    <file>icons/stop.svg</file>
+    <file>icons/toggle_off.svg</file>
+    <file>icons/toggle_on.svg</file>
   </qresource>
   <qresource prefix="/licenses/tree-sitter">
     <file alias="runtime/LICENSE">../../third_party/tree-sitter/runtime/LICENSE</file>

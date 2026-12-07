@@ -46,6 +46,7 @@ private:
     void openAsRoot(const QByteArray &path);
     void expandForNavigation(QTreeWidgetItem *item);
     void requestDirectory(QTreeWidgetItem *item);
+    void updateIcons(bool dark);
     static QString errorText(int error);
 
     QPointer<SSHTerminal> terminal_;

@@ -3,6 +3,7 @@
 #include "TerminalDisplay.h"
 
 #include "core/ConfigManager.h"
+#include "ui/InterfaceTheme.h"
 #include "ptyqt.h"
 #include <QApplication>
 #include <QColorDialog>
@@ -1194,7 +1195,7 @@ void BaseTerminal::contextMenuEvent(QContextMenuEvent *event) {
 
     // 高亮菜单
     QMenu *highlightMenu = menu.addMenu(tr("高亮"));
-    highlightMenu->setIcon(QIcon::fromTheme("edit-select-all"));
+    highlightMenu->setIcon(InterfaceTheme::icon(QStringLiteral("highlight")));
     buildHighlightMenu(highlightMenu);
 
     menu.addSeparator();
@@ -1202,13 +1203,13 @@ void BaseTerminal::contextMenuEvent(QContextMenuEvent *event) {
     // 日志保存操作
     if (logging_) {
         QAction *logAction = menu.addAction(tr("停止保存日志"));
-        logAction->setIcon(QIcon::fromTheme("media-playback-stop"));
+        logAction->setIcon(InterfaceTheme::icon(QStringLiteral("stop")));
         QObject::connect(logAction, &QAction::triggered, this, [this]() {
             onToggleLogging(false);
         });
     } else {
         QMenu *logMenu = menu.addMenu(tr("保存日志"));
-        logMenu->setIcon(QIcon::fromTheme("document-save"));
+        logMenu->setIcon(InterfaceTheme::icon(QStringLiteral("save")));
 
         QAction *fromNowAction = logMenu->addAction(tr("仅保存后续日志"));
         QObject::connect(fromNowAction, &QAction::triggered, this, [this]() {
@@ -1246,7 +1247,7 @@ void BaseTerminal::buildHighlightMenu(QMenu *parentMenu) {
     if (hasSelection) {
         // 高亮（随机颜色）
         QAction *highlightRandomAction = parentMenu->addAction(tr("高亮（随机颜色）"));
-        highlightRandomAction->setIcon(QIcon::fromTheme("color-picker"));
+        highlightRandomAction->setIcon(InterfaceTheme::icon(QStringLiteral("color_picker")));
         QObject::connect(highlightRandomAction, &QAction::triggered, this, [this, selected]() {
             QColor randomColor = generateRandomColor();
             addHighLightText(selected, randomColor);
@@ -1254,7 +1255,7 @@ void BaseTerminal::buildHighlightMenu(QMenu *parentMenu) {
 
         // 高亮（自定义）
         QAction *highlightCustomAction = parentMenu->addAction(tr("高亮（自定义）..."));
-        highlightCustomAction->setIcon(QIcon::fromTheme("color-management"));
+        highlightCustomAction->setIcon(InterfaceTheme::icon(QStringLiteral("palette")));
         QObject::connect(highlightCustomAction, &QAction::triggered, this, [this, selected]() {
             QColor initialColor = Qt::yellow;
             // 如果已经有高亮，使用当前颜色作为初始颜色
@@ -1273,7 +1274,7 @@ void BaseTerminal::buildHighlightMenu(QMenu *parentMenu) {
         // 取消高亮（仅当选中文本已被高亮时显示）
         if (isContainHighLightText(selected)) {
             QAction *removeHighlightAction = parentMenu->addAction(tr("取消高亮"));
-            removeHighlightAction->setIcon(QIcon::fromTheme("edit-clear"));
+            removeHighlightAction->setIcon(InterfaceTheme::icon(QStringLiteral("clear")));
             QObject::connect(removeHighlightAction, &QAction::triggered, this, [this, selected]() {
                 removeHighLightText(selected);
             });
@@ -1284,7 +1285,7 @@ void BaseTerminal::buildHighlightMenu(QMenu *parentMenu) {
 
     // 清除所有高亮
     QAction *clearHighlightAction = parentMenu->addAction(tr("清除所有高亮"));
-    clearHighlightAction->setIcon(QIcon::fromTheme("edit-clear-all"));
+    clearHighlightAction->setIcon(InterfaceTheme::icon(QStringLiteral("clear")));
     clearHighlightAction->setEnabled(!highlights.isEmpty());
     QObject::connect(clearHighlightAction, &QAction::triggered, this, [this]() {
         clearHighLightTexts();
@@ -1321,14 +1322,14 @@ void BaseTerminal::buildHighlightMenu(QMenu *parentMenu) {
 
             // 删除选项
             QAction *deleteAction = itemMenu->addAction(tr("删除"));
-            deleteAction->setIcon(QIcon::fromTheme("edit-delete"));
+            deleteAction->setIcon(InterfaceTheme::icon(QStringLiteral("delete")));
             QObject::connect(deleteAction, &QAction::triggered, this, [this, text]() {
                 removeHighLightText(text);
             });
 
             // 更改颜色选项
             QAction *changeColorAction = itemMenu->addAction(tr("更改颜色..."));
-            changeColorAction->setIcon(QIcon::fromTheme("color-picker"));
+            changeColorAction->setIcon(InterfaceTheme::icon(QStringLiteral("color_picker")));
             QObject::connect(changeColorAction, &QAction::triggered, this, [this, text, color]() {
                 QColor newColor = QColorDialog::getColor(color, this, tr("选择新的高亮颜色"));
                 if (newColor.isValid()) {

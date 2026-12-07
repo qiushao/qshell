@@ -117,7 +117,7 @@ void SettingDialog::initWidgets() {
     sideLayout->addWidget(title);
     auto *navigation = new QListWidget(sidebar);
     navigation->setObjectName(QStringLiteral("navigation"));
-    navigation->setIconSize(QSize(20, 20));
+    navigation->setIconSize(QSize(22, 22));
     navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sideLayout->addWidget(navigation);
     body->addWidget(sidebar);

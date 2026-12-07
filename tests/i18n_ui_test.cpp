@@ -197,7 +197,7 @@ int main(int argc, char *argv[]) {
         const bool darkPalette = QApplication::palette().color(QPalette::Window).lightness() <
                                  QApplication::palette().color(QPalette::WindowText).lightness();
         require(theme && theme->currentData().toString() == "dark" && !app.styleSheet().isEmpty() &&
-                        app.styleSheet().contains("tab_close_dark.png") && darkPalette &&
+                        app.styleSheet().contains("tab_close_dark.svg") && darkPalette &&
                         settings.findChild<QListWidget *>("navigation") != nullptr,
                 "restart did not restore the dark theme with unified modern layout");
         return 0;
@@ -211,8 +211,8 @@ int main(int argc, char *argv[]) {
                                          QApplication::palette().color(QPalette::WindowText).lightness() &&
                                  windowColor.red() > windowColor.blue();
         require(theme && theme->currentData().toString() == "warm" && !app.styleSheet().isEmpty() &&
-                        app.styleSheet().contains("tab_close_warm.png") &&
-                        !app.styleSheet().contains("tab_close_dark.png") && warmPalette &&
+                        app.styleSheet().contains("tab_close_warm.svg") &&
+                        !app.styleSheet().contains("tab_close_dark.svg") && warmPalette &&
                         settings.findChild<QListWidget *>("navigation") != nullptr,
                 "restart did not restore the warm theme with unified modern layout");
         return 0;
@@ -343,7 +343,7 @@ int main(int argc, char *argv[]) {
         require(config->load() && config->globalSettings().commandHistorySize == 12345 &&
                         config->globalSettings().interfaceTheme == "dark" && !app.styleSheet().isEmpty() &&
                         !app.styleSheet().contains("{{") &&
-                        app.styleSheet().contains("tab_close_dark.png") && darkPalette &&
+                        app.styleSheet().contains("tab_close_dark.svg") && darkPalette &&
                         QApplication::palette("QTextEdit").color(QPalette::Base).lightness() <
                                 QApplication::palette("QTextEdit").color(QPalette::Text).lightness() &&
                         QApplication::palette("QPushButton").color(QPalette::Button).lightness() <
@@ -409,7 +409,7 @@ int main(int argc, char *argv[]) {
         lightDialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         require(config->globalSettings().interfaceTheme == "light" && !app.styleSheet().isEmpty() &&
                         !app.styleSheet().contains("{{") &&
-                        !app.styleSheet().contains("tab_close_dark.png") &&
+                        !app.styleSheet().contains("tab_close_dark.svg") &&
                         QApplication::palette().color(QPalette::Window).lightness() >
                                 QApplication::palette().color(QPalette::WindowText).lightness() &&
                         QApplication::palette("QTextEdit").color(QPalette::Base).lightness() >
@@ -481,8 +481,8 @@ int main(int argc, char *argv[]) {
         const QColor warmWindow = QApplication::palette().color(QPalette::Window);
         require(config->load() && config->globalSettings().interfaceTheme == "warm" &&
                         !app.styleSheet().isEmpty() && !app.styleSheet().contains("{{") &&
-                        app.styleSheet().contains("tab_close_warm.png") &&
-                        !app.styleSheet().contains("tab_close_dark.png") &&
+                        app.styleSheet().contains("tab_close_warm.svg") &&
+                        !app.styleSheet().contains("tab_close_dark.svg") &&
                         warmWindow.lightness() > QApplication::palette().color(QPalette::WindowText).lightness() &&
                         warmWindow.red() > warmWindow.blue() &&
                         QApplication::palette("QTextEdit").color(QPalette::Base).lightness() >

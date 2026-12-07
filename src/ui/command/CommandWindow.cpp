@@ -3,6 +3,7 @@
 #include "CommandHistoryDialog.h"
 #include "CommandCompletionPopup.h"
 #include "core/CommandHistory.h"
+#include "ui/InterfaceTheme.h"
 #include <QSignalBlocker>
 #include <algorithm>
 
@@ -59,12 +60,12 @@ void CommandWindow::setupContextMenu() {
         QMenu *menu = commandEditor_->createStandardContextMenu();
         menu->addSeparator();
 
-        QAction *historyAction = menu->addAction(QIcon::fromTheme("view-history"),
+        QAction *historyAction = menu->addAction(InterfaceTheme::icon(QStringLiteral("history")),
                                                   tr("View History..."));
         historyAction->setShortcut(QKeySequence("Ctrl+H"));
         connect(historyAction, &QAction::triggered, this, &CommandWindow::showHistoryDialog);
 
-        const QAction *clearHistoryAction = menu->addAction(QIcon::fromTheme("edit-clear"),
+        const QAction *clearHistoryAction = menu->addAction(InterfaceTheme::icon(QStringLiteral("clear")),
                                                        tr("Clear History"));
         connect(clearHistoryAction, &QAction::triggered, this, &CommandWindow::clearHistory);
 

@@ -649,6 +649,8 @@ void MainWindow::onCommandSend(const QString &command) {
 }
 
 void MainWindow::initActions() {
+    toggleOnIcon_ = InterfaceTheme::icon(QStringLiteral("toggle_on"));
+    toggleOffIcon_ = InterfaceTheme::icon(QStringLiteral("toggle_off"));
     settingsAction_ = new QAction(tr("Setting"), this);
     connect(settingsAction_, &QAction::triggered, this, &MainWindow::onSettingsAction);
 
@@ -666,7 +668,7 @@ void MainWindow::initActions() {
     disConnectAction_->setEnabled(false);
     connect(disConnectAction_, &QAction::triggered, this, &MainWindow::onDisconnectAction);
 
-    exitAction_ = new QAction(QIcon(QStringLiteral(":/images/exit.png")), tr("Exit"), this);
+    exitAction_ = new QAction(InterfaceTheme::icon(QStringLiteral("exit")), tr("Exit"), this);
     connect(exitAction_, &QAction::triggered, this, &MainWindow::onExitAction);
 
 
@@ -861,7 +863,7 @@ void MainWindow::updateFileTransferMenu() {
 void MainWindow::initToolbar() {
     toolBar_ = new QToolBar(this);
     toolBar_->setObjectName(QStringLiteral("sessionToolbar"));
-    toolBar_->setIconSize(QSize(20, 20));
+    toolBar_->setIconSize(QSize(16, 16));
     toolBar_->setMovable(false);
     addToolBar(Qt::TopToolBarArea, toolBar_);
     toolBar_->addAction(connectAction_);

@@ -129,6 +129,7 @@ target_link_libraries(qshell
         Qt::Widgets
         Qt::Network
         Qt::SerialPort
+        Qt::Svg
         qtermwidget
         ptyqt
         lua_static
@@ -242,7 +243,7 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
     # 自动检测 + 手动补充
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS
-            "libqt6core6, libqt6gui6, libqt6widgets6, libqt6serialport6"
+            "libqt6core6, libqt6gui6, libqt6widgets6, libqt6serialport6, libqt6svg6"
     )
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "xauth")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)

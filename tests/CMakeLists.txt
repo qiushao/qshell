@@ -146,7 +146,7 @@ foreach(terminal_test session_timestamp_test serial_terminal_test)
             ../src/ui/command/CommandCompletionPopup.cpp
             ../src/ui/terminal/TerminalCommandCompletion.cpp)
 endforeach()
-target_link_libraries(session_timestamp_test Qt::Widgets qtermwidget ptyqt)
+target_link_libraries(session_timestamp_test Qt::Widgets Qt::Svg qtermwidget ptyqt)
 add_test(NAME session_timestamp_test COMMAND session_timestamp_test)
 set_tests_properties(session_timestamp_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -155,6 +155,7 @@ target_include_directories(serial_terminal_test PRIVATE
         ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(serial_terminal_test
         Qt::Widgets
+        Qt::Svg
         Qt::SerialPort
         qtermwidget
         ptyqt)
@@ -180,7 +181,7 @@ add_executable(command_history_test
         ../src/ui/command/CommandHistoryDialog.cpp
         ../src/ui/terminal/TerminalCommandCompletion.cpp)
 target_include_directories(command_history_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(command_history_test Qt::Widgets qtermwidget ptyqt)
+target_link_libraries(command_history_test Qt::Widgets Qt::Svg qtermwidget ptyqt)
 add_test(NAME command_history_test COMMAND command_history_test)
 set_tests_properties(command_history_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

@@ -18,6 +18,7 @@ SessionTabWidget::SessionTabWidget(QWidget *parent)
 #endif
 
     setDocumentMode(true);
+    setIconSize(QSize(18, 18));
     tabBar()->setExpanding(false);
     tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
 

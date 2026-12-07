@@ -11,10 +11,10 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <utility>
+#include "ui/InterfaceTheme.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QEvent>
 #include <QAction>
-#include <QStyle>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
@@ -58,6 +58,7 @@ SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(par
     layout->setContentsMargins(0, 0, 0, 0);
     tree_ = new QTreeWidget(this);
     tree_->setObjectName(QStringLiteral("remoteFiles"));
+    tree_->setIconSize(QSize(18, 18));
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     layout->addWidget(tree_);
@@ -82,6 +83,17 @@ SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(par
             emit openFile(item->data(0, PathRole).toByteArray());
     });
     connect(tree_, &QTreeWidget::itemExpanded, this, &SftpFileTree::requestDirectory);
+    InterfaceTheme::bind(this, [this](bool dark) { updateIcons(dark); });
+}
+
+void SftpFileTree::updateIcons(bool dark) {
+    const auto folderIcon = InterfaceTheme::icon(QStringLiteral("category"), dark);
+    const auto fileIcon = InterfaceTheme::icon(QStringLiteral("file"), dark);
+    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+        if ((*it)->data(0, ErrorRole).isValid()) continue;
+        const bool directory = (*it)->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
+        (*it)->setIcon(0, directory ? folderIcon : fileIcon);
+    }
 }
 
 void SftpFileTree::setRootPath(const QByteArray &path, bool showRoot) {
@@ -98,7 +110,7 @@ void SftpFileTree::setRootPath(const QByteArray &path, bool showRoot) {
     if (rootPath_.isEmpty()) return;
 
     auto *root = new QTreeWidgetItem(tree_, {QString::fromUtf8(rootPath_)});
-    root->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+    root->setIcon(0, InterfaceTheme::icon(QStringLiteral("category")));
     root->setData(0, PathRole, rootPath_);
     root->setToolTip(0, root->text(0));
     root->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
@@ -186,8 +198,8 @@ void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &en
     QByteArray prefix = parent->data(0, PathRole).toByteArray();
     if (!prefix.endsWith('/')) prefix += '/';
     QList<QTreeWidgetItem *> added;
-    const auto folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
-    const auto fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
+    const auto folderIcon = InterfaceTheme::icon(QStringLiteral("category"));
+    const auto fileIcon = InterfaceTheme::icon(QStringLiteral("file"));
     for (const auto &entry : entries) {
         const auto path = prefix + entry.name;
         auto *child = existing.take(path);

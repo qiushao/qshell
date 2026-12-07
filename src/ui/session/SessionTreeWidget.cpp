@@ -44,6 +44,7 @@ void SessionTreeWidget::setupUI() {
     setContextMenuPolicy(Qt::CustomContextMenu);
     setRootIsDecorated(true);
     setAnimated(true);
+    setIconSize(QSize(18, 18));
     header()->setVisible(false);
 
     // 启用拖拽排序

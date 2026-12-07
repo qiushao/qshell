@@ -48,7 +48,7 @@ private:
     int expandedWidth_;
     bool collapsed_;
 
-    static constexpr int COLLAPSED_WIDTH = 32;
+    static constexpr int COLLAPSED_WIDTH = 36;
     static constexpr int MIN_WIDTH = 20;
     static constexpr int MAX_WIDTH = 720;
 };

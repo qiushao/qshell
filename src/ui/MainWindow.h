@@ -152,8 +152,8 @@ private:
     QToolBar *toolBar_ = nullptr;
 
 
-    QIcon toggleOnIcon_{QStringLiteral(":/images/toggle_on.png")};
-    QIcon toggleOffIcon_{QStringLiteral(":/images/toggle_off.png")};
+    QIcon toggleOnIcon_;
+    QIcon toggleOffIcon_;
 
     QAction *settingsAction_ = nullptr;
     QAction *importConfigAction_ = nullptr;

@@ -7,10 +7,12 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QIconEngine>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QStyleHints>
+#include <QSvgRenderer>
 
 namespace InterfaceTheme {
 
@@ -61,42 +63,42 @@ inline ThemeColors lightColors() {
             QColor(238, 242, 247), // button: #eef2f7
             QColor(226, 232, 240), // buttonHover: #e2e8f0
             QColor(211, 220, 232), // buttonPressed: #d3dce8
-            QColor(214, 221, 232), // border: #d6dde8
-            QColor(191, 202, 218), // borderStrong: #bfcoda
-            QColor(31, 41, 55),    // text: #1f2937
-            QColor(100, 116, 139), // textMuted: #64748b
-            QColor(148, 163, 184), // textDisabled: #94a3b8
+            QColor(207, 214, 224), // border: #cfd6e0
+            QColor(179, 191, 207), // borderStrong: #b3bfcf
+            QColor(11, 15, 25),    // text: #0b0f19
+            QColor(55, 65, 81),    // textMuted: #374151
+            QColor(140, 150, 165), // textDisabled: #8c96a5
             QColor(37, 99, 235),   // accent: #2563eb
             QColor(29, 78, 216),   // accentHover: #1d4ed8
             QColor(30, 64, 175),   // accentPressed: #1e40af
             QColor(219, 234, 254), // accentSoft: #dbeafe
             QColor(255, 255, 255), // accentText: #ffffff
             QColor(255, 255, 255), // tooltipBg: #ffffff
-            QColor(31, 41, 55),    // tooltipText: #1f2937
+            QColor(11, 15, 25),    // tooltipText: #0b0f19
     };
 }
 
 inline ThemeColors darkColors() {
     return {
-            QColor(24, 28, 36),    // window: #181c24
-            QColor(33, 38, 49),    // surface: #212631
-            QColor(43, 50, 64),    // surfaceAlt: #2b3240
-            QColor(27, 32, 41),    // input: #1b2029
-            QColor(44, 51, 66),    // button: #2c3342
-            QColor(53, 62, 80),    // buttonHover: #353e50
-            QColor(63, 74, 95),    // buttonPressed: #3f4a5f
-            QColor(51, 59, 74),    // border: #333b4a
-            QColor(68, 79, 99),    // borderStrong: #444f63
-            QColor(229, 234, 242), // text: #e5eaf2
-            QColor(142, 154, 175), // textMuted: #8e9aaf
-            QColor(103, 115, 137), // textDisabled: #677389
+            QColor(18, 21, 27),    // window: #12151b
+            QColor(26, 30, 38),    // surface: #1a1e26
+            QColor(38, 43, 54),    // surfaceAlt: #262b36
+            QColor(21, 24, 31),    // input: #15181f
+            QColor(39, 45, 56),    // button: #272d38
+            QColor(50, 57, 71),    // buttonHover: #323947
+            QColor(61, 70, 87),    // buttonPressed: #3d4657
+            QColor(52, 60, 74),    // border: #343c4a
+            QColor(72, 83, 104),   // borderStrong: #485368
+            QColor(248, 250, 252), // text: #f8fafc
+            QColor(190, 198, 211), // textMuted: #bec6d3
+            QColor(115, 126, 145), // textDisabled: #737e91
             QColor(76, 139, 245),  // accent: #4c8bf5
             QColor(59, 124, 232),  // accentHover: #3b7ce8
             QColor(47, 108, 212),  // accentPressed: #2f6cd4
             QColor(45, 70, 110),   // accentSoft: #2d466e
             QColor(255, 255, 255), // accentText: #ffffff
-            QColor(43, 49, 62),    // tooltipBg: #2b313e
-            QColor(229, 234, 242), // tooltipText: #e5eaf2
+            QColor(38, 43, 54),    // tooltipBg: #262b36
+            QColor(248, 250, 252), // tooltipText: #f8fafc
     };
 }
 
@@ -109,18 +111,18 @@ inline ThemeColors warmColors() {
             QColor(239, 232, 220), // button: #efe8dc
             QColor(229, 218, 200), // buttonHover: #e5dac8
             QColor(216, 201, 178), // buttonPressed: #d8c9b2
-            QColor(223, 213, 197), // border: #dfd5c5
-            QColor(201, 186, 164), // borderStrong: #c9baa4
-            QColor(46, 37, 29),    // text: #2e251d
-            QColor(118, 102, 86),  // textMuted: #766656
-            QColor(170, 155, 139), // textDisabled: #aa9b8b
+            QColor(216, 203, 182), // border: #d8cbb6
+            QColor(192, 174, 148), // borderStrong: #c0ae94
+            QColor(24, 16, 9),     // text: #181009
+            QColor(74, 59, 46),    // textMuted: #4a3b2e
+            QColor(158, 141, 123), // textDisabled: #9e8d7b
             QColor(184, 86, 30),   // accent: #b8561e
             QColor(162, 73, 23),   // accentHover: #a24917
             QColor(138, 60, 18),   // accentPressed: #8a3c12
             QColor(242, 220, 198), // accentSoft: #f2dcc6
             QColor(255, 255, 255), // accentText: #ffffff
             QColor(255, 253, 249), // tooltipBg: #fffdf9
-            QColor(46, 37, 29),    // tooltipText: #2e251d
+            QColor(24, 16, 9),     // tooltipText: #181009
     };
 }
 
@@ -140,7 +142,7 @@ inline ThemeColors colorsFromPalette(const QPalette &palette) {
     const QColor buttonPressed = blend(surface, text, dark ? 0.22 : 0.16);
     const QColor border = blend(surface, text, dark ? 0.16 : 0.14);
     const QColor borderStrong = blend(surface, text, dark ? 0.26 : 0.24);
-    const QColor textMuted = blend(text, surface, 0.38);
+    const QColor textMuted = blend(text, surface, 0.30);
     const QColor textDisabled = blend(text, surface, 0.56);
     const QColor accentHover = dark ? accent.darker(110) : accent.darker(115);
     const QColor accentPressed = dark ? accent.darker(122) : accent.darker(128);
@@ -229,11 +231,11 @@ inline QString loadStylesheet(const ThemeColors &colors, bool dark, bool warm = 
     }
     QString stylesheet = QString::fromUtf8(file.readAll());
     if (dark) {
-        stylesheet.replace(QStringLiteral(":/images/tab_close.png"),
-                           QStringLiteral(":/images/tab_close_dark.png"));
+        stylesheet.replace(QStringLiteral(":/icons/tab_close.svg"),
+                           QStringLiteral(":/icons/tab_close_dark.svg"));
     } else if (warm) {
-        stylesheet.replace(QStringLiteral(":/images/tab_close.png"),
-                           QStringLiteral(":/images/tab_close_warm.png"));
+        stylesheet.replace(QStringLiteral(":/icons/tab_close.svg"),
+                           QStringLiteral(":/icons/tab_close_warm.svg"));
     }
     stylesheet.replace(QStringLiteral("{{window}}"), colors.window.name());
     stylesheet.replace(QStringLiteral("{{surface}}"), colors.surface.name());
@@ -342,45 +344,87 @@ inline void refreshSystemTheme() {
     emit config->interfaceThemeChanged(theme);
 }
 
-inline QPixmap tintPixmap(const QPixmap &source, const QColor &color) {
-    if (source.isNull()) {
-        return source;
-    }
-    QPixmap tinted(source.size());
-    tinted.setDevicePixelRatio(source.devicePixelRatio());
-    tinted.fill(Qt::transparent);
-    QPainter painter(&tinted);
-    painter.drawPixmap(0, 0, source);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(tinted.rect(), color);
-    painter.end();
-    return tinted;
-}
+class ThemedSvgIconEngine final : public QIconEngine {
+public:
+    ThemedSvgIconEngine(QByteArray normalSvg, QByteArray disabledSvg)
+        : normalSvg_(std::move(normalSvg)), disabledSvg_(std::move(disabledSvg)) {}
 
-inline QIcon icon(const QString &name, bool dark = isDark()) {
-    const QString path = QStringLiteral(":/images/") + name + QStringLiteral(".png");
-    if (name == QStringLiteral("connect_state")) {
-        return QIcon(path);
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override {
+        Q_UNUSED(state)
+        if (rect.isEmpty()) {
+            return;
+        }
+        const int side = qMin(rect.width(), rect.height());
+        const QRectF target(rect.x() + (rect.width() - side) / 2.0,
+                            rect.y() + (rect.height() - side) / 2.0, side, side);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QSvgRenderer renderer(mode == QIcon::Disabled ? disabledSvg_ : normalSvg_);
+        renderer.render(painter, target);
+        painter->restore();
     }
+
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state,
+                         qreal scale) override {
+        Q_UNUSED(state)
+        if (size.isEmpty()) {
+            return {};
+        }
+        const qreal dpr = scale > 0.0 ? scale : 1.0;
+        const QSize pixelSize(qMax(1, qRound(size.width() * dpr)),
+                              qMax(1, qRound(size.height() * dpr)));
+        QPixmap pixmap(pixelSize);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        paint(&painter, QRect(QPoint(0, 0), pixelSize), mode, state);
+        painter.end();
+        pixmap.setDevicePixelRatio(dpr);
+        return pixmap;
+    }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    QIconEngine *clone() const override {
+        return new ThemedSvgIconEngine(*this);
+    }
+
+    QString key() const override {
+        return QStringLiteral("ThemedSvgIconEngine");
+    }
+
+private:
+    QByteArray normalSvg_;
+    QByteArray disabledSvg_;
+};
+
+// Icons are Bootstrap Icons SVGs (https://icons.getbootstrap.com, MIT license) using
+// `currentColor`, which is replaced by a theme color and rendered directly via QIconEngine
+// at native resolution.
+inline QIcon icon(const QString &name, bool dark = isDark()) {
+    QFile file(QStringLiteral(":/icons/") + name + QStringLiteral(".svg"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray svg = file.readAll();
     const bool warm =
             !dark && normalizeInterfaceTheme(ConfigManager::instance()->globalSettings().interfaceTheme) ==
                              QStringLiteral("warm");
-    if (!dark && !warm) {
-        return QIcon(path);
-    }
-    const QPixmap source(path);
-    if (source.isNull()) {
-        return QIcon(path);
-    }
-    QIcon adaptive;
+    QColor normal(31, 41, 55);       // #1f2937
+    QColor disabled(156, 163, 175);  // #9ca3af
     if (dark) {
-        adaptive.addPixmap(tintPixmap(source, QColor(194, 207, 222)), QIcon::Normal);
-        adaptive.addPixmap(tintPixmap(source, QColor(95, 106, 125)), QIcon::Disabled);
-    } else {
-        adaptive.addPixmap(tintPixmap(source, QColor(122, 102, 84)), QIcon::Normal);
-        adaptive.addPixmap(tintPixmap(source, QColor(178, 163, 148)), QIcon::Disabled);
+        normal = QColor(226, 232, 240);  // #e2e8f0
+        disabled = QColor(95, 106, 125); // #5f6a7d
+    } else if (warm) {
+        normal = QColor(59, 42, 28);       // #3b2a1c
+        disabled = QColor(178, 161, 144);  // #b2a190
     }
-    return adaptive;
+    QByteArray normalSvg = svg;
+    normalSvg.replace("currentColor", normal.name().toLatin1());
+    QByteArray disabledSvg = svg;
+    disabledSvg.replace("currentColor", disabled.name().toLatin1());
+    return QIcon(new ThemedSvgIconEngine(std::move(normalSvg), std::move(disabledSvg)));
 }
 
 template<typename Apply>

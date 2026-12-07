@@ -44,16 +44,18 @@ QToolBar#sessionToolbar, CommandButtonBar {
     padding: 4px 8px;
     spacing: 4px;
 }
-QToolBar#sessionToolbar { border-bottom: 1px solid {{border}}; }
+QToolBar#sessionToolbar { border-bottom: 1px solid {{border}}; padding: 2px 8px; spacing: 3px; }
 CommandButtonBar { border-top: 1px solid {{border}}; }
 QWidget#commandButtonContainer { background: transparent; }
 QToolBar#sessionToolbar::separator, CommandButtonBar::separator {
     width: 1px; background: {{border}}; margin: 5px 7px;
 }
+QToolBar#sessionToolbar::separator { margin: 4px 6px; }
 QToolBar#sessionToolbar QToolButton, QWidget#sidebarHeader QToolButton, QPushButton#collapseSidebar {
     background: transparent; color: {{text}};
     border: 1px solid transparent; border-radius: 4px; padding: 5px;
 }
+QToolBar#sessionToolbar QToolButton { padding: 3px; }
 QToolBar#sessionToolbar QToolButton:hover, QWidget#sidebarHeader QToolButton:hover,
 QPushButton#collapseSidebar:hover { background: {{surfaceAlt}}; border-color: {{border}}; }
 QToolBar#sessionToolbar QToolButton:pressed, QWidget#sidebarHeader QToolButton:pressed,
@@ -82,7 +84,7 @@ SessionTabWidget QTabBar::tab:selected {
     background: {{surface}}; color: {{text}}; border-bottom-color: {{accent}};
 }
 SessionTabWidget QTabBar::tab:!selected:hover { background: {{surfaceAlt}}; color: {{text}}; }
-SessionTabWidget QTabBar::close-button { image: url(:/images/tab_close.png); width: 14px; height: 14px; }
+SessionTabWidget QTabBar::close-button { image: url(:/icons/tab_close.svg); width: 16px; height: 16px; }
 SessionTabWidget QTabBar::close-button:hover { background: {{buttonHover}}; border-radius: 3px; }
 QWidget#emptyWorkspace { background: {{surface}}; }
 QLabel#workspaceTitle { color: {{text}}; font-weight: bold; }

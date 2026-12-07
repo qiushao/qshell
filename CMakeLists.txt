@@ -27,6 +27,7 @@ find_package(Qt6 COMPONENTS
         Widgets
         Network
         SerialPort
+        Svg
         REQUIRED)
 
 # clang-tidy

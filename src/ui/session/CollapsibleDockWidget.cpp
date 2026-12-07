@@ -25,9 +25,11 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(4);
 
+    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize) + 2;
     toggleButton_ = new QPushButton(this);
     toggleButton_->setObjectName(QStringLiteral("collapseSidebar"));
-    toggleButton_->setFixedSize(24, 26);
+    toggleButton_->setIconSize(QSize(iconSize, iconSize));
+    toggleButton_->setFixedSize(28, 28);
     toggleButton_->setFlat(true);
 
     layout->addWidget(toggleButton_);
@@ -39,7 +41,6 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     filesButton_ = new QToolButton(titleBar_);
     updateButtonLabels();
     auto *group = new QButtonGroup(this);
-    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
     for (auto *button : {sessionsButton_, filesButton_}) {
         button->setToolButtonStyle(Qt::ToolButtonIconOnly);
         button->setIconSize(QSize(iconSize, iconSize));
