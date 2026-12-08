@@ -25,7 +25,7 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(4);
 
-    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize) + 2;
+    const int iconSize = style()->pixelMetric(QStyle::PM_SmallIconSize);
     toggleButton_ = new QPushButton(this);
     toggleButton_->setObjectName(QStringLiteral("collapseSidebar"));
     toggleButton_->setIconSize(QSize(iconSize, iconSize));

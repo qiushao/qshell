@@ -81,7 +81,7 @@ SessionTabWidget QTabBar::tab:selected {
     background: {{surface}}; color: {{text}}; border-bottom-color: {{accent}};
 }
 SessionTabWidget QTabBar::tab:!selected:hover { background: {{surfaceAlt}}; color: {{text}}; }
-SessionTabWidget QTabBar::close-button { image: url(:/icons/tab_close.svg); width: 16px; height: 16px; }
+SessionTabWidget QTabBar::close-button { image: url(:/icons/tab_close.svg); width: 14px; height: 14px; }
 SessionTabWidget QTabBar::close-button:hover { background: {{buttonHover}}; border-radius: 3px; }
 QWidget#emptyWorkspace { background: {{surface}}; }
 QLabel#workspaceTitle { color: {{text}}; font-weight: bold; }
