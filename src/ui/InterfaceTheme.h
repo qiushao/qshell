@@ -11,8 +11,12 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QProxyStyle>
 #include <QStyleHints>
+#include <QStyleOption>
 #include <QSvgRenderer>
+#include <cmath>
+#include <utility>
 
 namespace InterfaceTheme {
 
@@ -273,6 +277,58 @@ inline void applyClassPalettes(const QPalette &palette) {
     }
 }
 
+class MenuCheckProxyStyle final : public QProxyStyle {
+public:
+    explicit MenuCheckProxyStyle(const QString &key) : QProxyStyle(key) {
+        QFile file(QStringLiteral(":/icons/menu_check.svg"));
+        if (file.open(QIODevice::ReadOnly)) {
+            svgTemplate_ = file.readAll();
+        }
+    }
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget = nullptr) const override {
+        if (element == PE_IndicatorMenuCheckMark && option != nullptr && painter != nullptr &&
+            !svgTemplate_.isEmpty()) {
+            const bool enabled = (option->state & State_Enabled) != 0;
+            const QColor color = option->palette.color(
+                    enabled ? QPalette::Active : QPalette::Disabled, QPalette::Text);
+            QByteArray svg = svgTemplate_;
+            svg.replace("currentColor", color.name().toLatin1());
+            QSvgRenderer renderer(svg);
+            const qreal dpr =
+                    painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0;
+            const qreal sidePx = std::round(13.0 * dpr);
+            const QPointF originPx = painter->deviceTransform().map(QPointF(0.0, 0.0));
+            const QPointF centerPx = painter->deviceTransform().map(QRectF(option->rect).center());
+            const QRectF target((std::round(centerPx.x() - sidePx / 2.0) - originPx.x()) / dpr,
+                                (std::round(centerPx.y() - sidePx / 2.0) - originPx.y()) / dpr,
+                                sidePx / dpr, sidePx / dpr);
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            renderer.render(painter, target);
+            painter->restore();
+            return;
+        }
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+
+private:
+    QByteArray svgTemplate_;
+};
+
+inline void ensureMenuCheckStyle() {
+    if (qApp == nullptr || qApp->property("_qshellMenuCheckStyle").toBool()) {
+        return;
+    }
+    if (!qApp->styleSheet().isEmpty()) {
+        qApp->setStyleSheet(QString());
+    }
+    const QString baseKey = qApp->style() != nullptr ? qApp->style()->name() : QString();
+    qApp->setStyle(new MenuCheckProxyStyle(baseKey));
+    qApp->setProperty("_qshellMenuCheckStyle", true);
+}
+
 inline void apply(const QString &theme, bool updatePalette = true) {
     if (qApp == nullptr) {
         return;
@@ -287,6 +343,7 @@ inline void apply(const QString &theme, bool updatePalette = true) {
         }
     };
     const Guard guard;
+    ensureMenuCheckStyle();
 
     const QString normalized = normalizeInterfaceTheme(theme);
     ThemeColors colors;
@@ -359,12 +416,12 @@ public:
             return;
         }
         const int side = qMin(rect.width(), rect.height());
-        const QRectF target(rect.x() + (rect.width() - side) / 2.0,
-                            rect.y() + (rect.height() - side) / 2.0, side, side);
+        const QRect target(rect.x() + (rect.width() - side) / 2,
+                           rect.y() + (rect.height() - side) / 2, side, side);
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         QSvgRenderer renderer(mode == QIcon::Disabled ? disabledSvg_ : normalSvg_);
-        renderer.render(painter, target);
+        renderer.render(painter, QRectF(target));
         painter->restore();
     }
 
@@ -375,12 +432,11 @@ public:
             return {};
         }
         const qreal dpr = scale > 0.0 ? scale : 1.0;
-        const QSize pixelSize(qMax(1, qRound(size.width() * dpr)),
-                              qMax(1, qRound(size.height() * dpr)));
-        QPixmap pixmap(pixelSize);
+        // Qt 6 passes `size` already in physical pixels (logicalSize * scale).
+        QPixmap pixmap(size);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
-        paint(&painter, QRect(QPoint(0, 0), pixelSize), mode, state);
+        paint(&painter, QRect(QPoint(0, 0), size), mode, state);
         painter.end();
         pixmap.setDevicePixelRatio(dpr);
         return pixmap;
@@ -403,6 +459,38 @@ private:
     QByteArray disabledSvg_;
 };
 
+inline std::pair<QColor, QColor> iconColors(const QString &name, bool dark, bool warm) {
+    const QColor softDisabled =
+            dark ? QColor(82, 92, 110) : (warm ? QColor(194, 180, 165) : QColor(182, 192, 206));
+    if (name == QStringLiteral("category")) {
+        return {dark ? QColor(229, 170, 78) : (warm ? QColor(204, 128, 40) : QColor(217, 143, 43)),
+                softDisabled};
+    }
+    if (name == QStringLiteral("file")) {
+        return {dark ? QColor(148, 166, 192) : (warm ? QColor(108, 117, 130) : QColor(107, 128, 158)),
+                softDisabled};
+    }
+    if (name == QStringLiteral("disconnect") || name == QStringLiteral("disconnect_state")) {
+        return {dark ? QColor(235, 112, 112) : (warm ? QColor(204, 82, 68) : QColor(220, 86, 86)),
+                softDisabled};
+    }
+    if (name == QStringLiteral("paste") || name == QStringLiteral("clear") ||
+        name == QStringLiteral("setting")) {
+        return {dark ? QColor(156, 173, 198) : (warm ? QColor(96, 104, 116) : QColor(82, 102, 128)),
+                softDisabled};
+    }
+    if (dark && name == QStringLiteral("settings_terminal")) {
+        return {QColor(156, 173, 198), softDisabled}; // #9cadc6 / #525c6e
+    }
+    if (dark) {
+        return {QColor(226, 232, 240), QColor(95, 106, 125)}; // #e2e8f0 / #5f6a7d
+    }
+    if (warm) {
+        return {QColor(59, 42, 28), QColor(178, 161, 144)}; // #3b2a1c / #b2a190
+    }
+    return {QColor(31, 41, 55), QColor(156, 163, 175)}; // #1f2937 / #9ca3af
+}
+
 // Icons are Bootstrap Icons SVGs (https://icons.getbootstrap.com, MIT license) using
 // `currentColor`, which is replaced by a theme color and rendered directly via QIconEngine
 // at native resolution.
@@ -415,15 +503,7 @@ inline QIcon icon(const QString &name, bool dark = isDark()) {
     const bool warm =
             !dark && normalizeInterfaceTheme(ConfigManager::instance()->globalSettings().interfaceTheme) ==
                              QStringLiteral("warm");
-    QColor normal(31, 41, 55);       // #1f2937
-    QColor disabled(156, 163, 175);  // #9ca3af
-    if (dark) {
-        normal = QColor(226, 232, 240);  // #e2e8f0
-        disabled = QColor(95, 106, 125); // #5f6a7d
-    } else if (warm) {
-        normal = QColor(59, 42, 28);       // #3b2a1c
-        disabled = QColor(178, 161, 144);  // #b2a190
-    }
+    const auto [normal, disabled] = iconColors(name, dark, warm);
     QByteArray normalSvg = svg;
     normalSvg.replace("currentColor", normal.name().toLatin1());
     QByteArray disabledSvg = svg;

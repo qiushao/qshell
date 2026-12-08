@@ -129,6 +129,9 @@ void checkTree() {
     files.directoryListed(id, {{"B", true}, {"old", false}, {"removed", false}}, 0);
     const auto folderImage = InterfaceTheme::icon(QStringLiteral("category")).pixmap(16, 16).toImage();
     const auto fileImage = InterfaceTheme::icon(QStringLiteral("file")).pixmap(16, 16).toImage();
+    const auto hidpiIcon = InterfaceTheme::icon(QStringLiteral("setting")).pixmap(QSize(16, 16), 2.0);
+    require(hidpiIcon.size() == QSize(32, 32) && hidpiIcon.deviceIndependentSize() == QSizeF(16, 16),
+            "scaled SVG icon applied DPR twice");
     require(!folderImage.isNull() && !fileImage.isNull() && folderImage != fileImage &&
             root->icon(0).pixmap(16, 16).toImage() == folderImage &&
             a->icon(0).pixmap(16, 16).toImage() == folderImage &&
