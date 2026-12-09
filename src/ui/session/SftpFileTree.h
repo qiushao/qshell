@@ -31,13 +31,19 @@ signals:
 
 protected:
     void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     SftpFileJob *beginJob(const QString &title, const QString &status, std::function<void(bool)> complete);
-    void confirmDelete(const QPersistentModelIndex &index);
+    void confirmDelete(const QList<QPersistentModelIndex> &indexes);
     void openInTerminal(const QByteArray &directory);
-    void copy(const QByteArray &path);
+    void copy(const QList<QByteArray> &paths);
     void paste(const QByteArray &directory);
+    QTreeWidgetItem *selectedItem() const;
+    QList<QPersistentModelIndex> selectedEntries() const;
+    void copySelected();
+    void pasteSelected();
+    void deleteSelected();
     void editName(const QPersistentModelIndex &index, const QString &title, bool rename, bool directory);
     void properties(const QByteArray &path);
     void showMenu(const QPoint &position);

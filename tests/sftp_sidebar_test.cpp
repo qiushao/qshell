@@ -23,6 +23,7 @@
 #include <QStackedWidget>
 #include <QDeadlineTimer>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -206,6 +207,324 @@ void pressKey(QWidget *target, Qt::Key key, Qt::KeyboardModifiers modifiers = Qt
     QApplication::sendEvent(target, &press);
     QKeyEvent release(QEvent::KeyRelease, key, modifiers);
     QApplication::sendEvent(target, &release);
+}
+
+void clickItem(QTreeWidget *tree, QTreeWidgetItem *item, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    tree->scrollToItem(item);
+    const QPointF pos = tree->visualItemRect(item).center();
+    const QPointF globalPos = tree->viewport()->mapToGlobal(pos.toPoint());
+    QMouseEvent press(QEvent::MouseButtonPress, pos, globalPos, Qt::LeftButton, Qt::LeftButton, modifiers);
+    QApplication::sendEvent(tree->viewport(), &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, pos, globalPos, Qt::LeftButton, Qt::NoButton, modifiers);
+    QApplication::sendEvent(tree->viewport(), &release);
+}
+
+void checkTreeSortingScrollAndMultiSelect() {
+    SessionData session;
+    session.id = session.name = "offline-ssh-tree";
+    session.protocolType = ProtocolType::SSH;
+    SSHTerminal terminal(session);
+    SftpFileTree files(nullptr, &terminal);
+    auto *tree = files.findChild<QTreeWidget *>();
+    auto *status = files.findChild<QLabel *>();
+    require(tree && status, "missing file tree widgets");
+
+    quint64 id = 0;
+    QObject::connect(&files, &SftpFileTree::listDirectory, [&](quint64 request, const QByteArray &) { id = request; });
+    auto childNames = [](QTreeWidgetItem *parent) {
+        QStringList names;
+        for (int i = 0; i < parent->childCount(); ++i) names.append(parent->child(i)->text(0));
+        return names;
+    };
+
+    // 1. Default case-insensitive lexicographical sorting by filename (initial listing and refresh).
+    files.resize(160, 240);
+    files.show();
+    files.setRootPath("/login");
+    auto *root = tree->topLevelItem(0);
+    files.directoryListed(id, {{"z.txt", false}, {"B", true}, {"a.txt", false}, {".env", false}, {"a", false}, {"A", true}}, 0);
+    require(childNames(root) == QStringList({".env", "A", "a", "a.txt", "B", "z.txt"}),
+            "initial directory listing is not sorted case-insensitively");
+    files.refreshRoot();
+    files.directoryListed(id, {{"z.txt", false}, {"m", true}, {"A", true}, {"0.txt", false}, {"B", true}}, 0);
+    require(childNames(root) == QStringList({"0.txt", "A", "B", "m", "z.txt"}),
+            "refreshed directory listing lost case-insensitive lexicographical order");
+
+    // 2. Horizontal scrollbar appears when deep nesting or long hidden filenames overflow width, and hides when collapsed.
+    QApplication::processEvents();
+    require(tree->horizontalScrollBarPolicy() == Qt::ScrollBarAsNeeded &&
+            tree->horizontalScrollMode() == QAbstractItemView::ScrollPerPixel &&
+            tree->textElideMode() == Qt::ElideNone, "horizontal scrolling configuration missing");
+    require(tree->horizontalScrollBar()->maximum() == 0 && tree->columnWidth(0) >= tree->viewport()->width(),
+            "unexpected horizontal scrollbar or narrow column for short items");
+
+    auto *deep = child(root, "A");
+    for (int depth = 0; depth < 10; ++depth) {
+        deep->setExpanded(true);
+        const QByteArray name = "level-" + QByteArray::number(depth);
+        files.directoryListed(id, {{name, true}}, 0);
+        deep = child(deep, QString::fromLatin1(name));
+        require(deep, "missing deep level");
+    }
+    deep->setExpanded(true);
+    files.directoryListed(id, {{"very-long-leaf-file-name.txt", false}}, 0);
+    QApplication::processEvents();
+    require(tree->horizontalScrollBar()->maximum() > 0 && tree->horizontalScrollBar()->isVisible(),
+            "horizontal scrollbar did not appear for deeply nested directory");
+
+    child(root, "A")->setExpanded(false);
+    QApplication::processEvents();
+    require(tree->horizontalScrollBar()->maximum() == 0,
+            "horizontal scrollbar did not disappear after collapsing deep directory");
+
+    // Long hidden filename updates horizontal scrollbar when toggled visible/hidden.
+    files.refreshRoot();
+    files.directoryListed(id, {{"A", true}, {"B", true}, {"C", true}, {".very-long-hidden-configuration-file-name-for-scroll-check", false}}, 0);
+    QApplication::processEvents();
+    require(tree->horizontalScrollBar()->maximum() == 0, "hidden long entry caused horizontal scrollbar");
+    auto *showHidden = tree->actions().value(0);
+    showHidden->trigger();
+    QApplication::processEvents();
+    require(tree->horizontalScrollBar()->maximum() > 0, "revealing long hidden entry did not show horizontal scrollbar");
+    showHidden->trigger();
+    QApplication::processEvents();
+    require(tree->horizontalScrollBar()->maximum() == 0, "hiding long entry did not remove horizontal scrollbar");
+
+    // 3. Ctrl + Left Click multi-selection, right-click preservation, multi-delete & ancestor deduplication.
+    require(tree->selectionMode() == QAbstractItemView::ExtendedSelection, "multi-selection mode not enabled");
+    files.activateWindow();
+    tree->setFocus();
+    waitFor([&] { return tree->hasFocus(); }, "tree did not gain focus for multi-select");
+    auto *a = child(root, "A");
+    auto *b = child(root, "B");
+    auto *c = child(root, "C");
+    clickItem(tree, a);
+    require(tree->selectedItems().size() == 1 && a->isSelected(), "single click selection failed");
+    clickItem(tree, c, Qt::ControlModifier);
+    require(tree->selectedItems().size() == 2 && a->isSelected() && c->isSelected(),
+            "Ctrl+LeftClick did not add item to selection");
+    clickItem(tree, a, Qt::ControlModifier);
+    require(tree->selectedItems().size() == 1 && !a->isSelected() && c->isSelected(),
+            "Ctrl+LeftClick did not toggle off selected item");
+    clickItem(tree, a, Qt::ControlModifier);
+    require(tree->selectedItems().size() == 2 && a->isSelected() && c->isSelected(),
+            "Ctrl+LeftClick did not re-select item");
+
+    // Right-clicking one of the selected items keeps the multi-selection and disables single-only actions.
+    tree->customContextMenuRequested(tree->visualItemRect(a).center());
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    require(menu, "multi-select context menu did not open");
+    require(tree->selectedItems().size() == 2 && a->isSelected() && c->isSelected(),
+            "right-clicking selected item cleared multi-selection");
+    bool copyEnabled = false, deleteEnabled = false, renameEnabled = true, propsEnabled = true;
+    for (auto *act : menu->actions()) {
+        if (act->text() == "Copy") copyEnabled = act->isEnabled();
+        if (act->text() == "Delete") deleteEnabled = act->isEnabled();
+        if (act->text() == "Rename") renameEnabled = act->isEnabled();
+        if (act->text() == "Properties") propsEnabled = act->isEnabled();
+    }
+    menu->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(copyEnabled && deleteEnabled && !renameEnabled && !propsEnabled,
+            "multi-select context menu enabled/disabled wrong actions");
+
+    // Delete shortcut on 2 selected items prompts with multi-item confirmation.
+    auto message = [] { return qobject_cast<QMessageBox *>(QApplication::activeModalWidget()); };
+    files.activateWindow();
+    tree->setFocus();
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete shortcut did not open multi-item confirmation");
+    require(message()->text().contains("2 selected items"), "multi-item delete prompt did not report 2 items");
+    message()->button(QMessageBox::No)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Ancestor + descendant selected together deduplicates to the ancestor only.
+    a->setExpanded(true);
+    files.directoryListed(id, {{"child.txt", false}}, 0);
+    auto *nested = child(a, "child.txt");
+    require(nested, "missing nested child for ancestor deduplication test");
+    files.activateWindow();
+    tree->setFocus();
+    clickItem(tree, a);
+    clickItem(tree, nested, Qt::ControlModifier);
+    require(tree->selectedItems().size() == 2 && a->isSelected() && nested->isSelected(),
+            "could not select ancestor and descendant together");
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete on ancestor+descendant did not open confirmation");
+    require(message()->text().contains("/login/A") && !message()->text().contains("selected items"),
+            "ancestor + descendant selection was not deduplicated to single ancestor");
+    message()->button(QMessageBox::No)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Ctrl+C on multi-selection starts copy job.
+    files.activateWindow();
+    tree->setFocus();
+    clickItem(tree, a);
+    clickItem(tree, b, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    require(status->isVisible() && status->text().contains("Copying"), "Ctrl+C on multi-selection did not start copy job");
+}
+
+void checkTreeShortcuts() {
+    SessionData session;
+    session.id = session.name = "offline-ssh";
+    session.protocolType = ProtocolType::SSH;
+    SSHTerminal terminal(session);
+    SftpFileTree files(nullptr, &terminal);
+    auto *tree = files.findChild<QTreeWidget *>();
+    auto *status = files.findChild<QLabel *>();
+    require(tree && status, "missing file tree widgets");
+
+    quint64 id = 0;
+    QObject::connect(&files, &SftpFileTree::listDirectory, [&](quint64 request, const QByteArray &) { id = request; });
+    auto populate = [&] {
+        files.setRootPath("/login");
+        auto *root = tree->topLevelItem(0);
+        files.directoryListed(id, {{"A", true}, {".hidden", false}}, 0);
+        auto *a = child(root, "A");
+        a->setExpanded(true);
+        files.directoryListed(id, {{"B", true}, {"old", false}}, 0);
+        auto *b = child(a, "B");
+        b->setExpanded(true);
+        files.directoryListed(id, {}, LIBSSH2_FX_PERMISSION_DENIED);
+        return root;
+    };
+    auto focusTree = [&] {
+        files.show();
+        files.activateWindow();
+        tree->setFocus();
+        waitFor([&] { return tree->hasFocus(); }, "offline file tree did not gain focus");
+    };
+    auto message = [] { return qobject_cast<QMessageBox *>(QApplication::activeModalWidget()); };
+
+    auto *root = populate();
+    focusTree();
+
+    // Verify context menu shortcut hints.
+    const QPoint itemPos = tree->visualItemRect(child(root, "A")).center();
+    tree->customContextMenuRequested(itemPos);
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    require(menu, "offline file context menu did not open");
+    bool sawCopy = false, sawPaste = false, sawDelete = false;
+    for (auto *act : menu->actions()) {
+        if (act->text() == "Copy") sawCopy = act->shortcut() == QKeySequence(QKeySequence::Copy);
+        if (act->text() == "Paste") sawPaste = act->shortcut() == QKeySequence(QKeySequence::Paste);
+        if (act->text() == "Delete") sawDelete = act->shortcut() == QKeySequence(QKeySequence::Delete);
+    }
+    menu->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    require(sawCopy && sawPaste && sawDelete, "context menu missing Copy/Paste/Delete shortcut hints");
+
+    // Ctrl+C on a file starts a copy job and does not fall through to QAbstractItemView text copy.
+    focusTree();
+    QApplication::clipboard()->setText("keep-text");
+    tree->setCurrentItem(child(child(root, "A"), "old"));
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    require(status->isVisible() && status->text().contains("Copying"), "Ctrl+C did not start SFTP copy job");
+    require(QApplication::clipboard()->text() == "keep-text", "Ctrl+C fell through to QAbstractItemView text copy");
+
+    // While a job is active, Delete and Paste shortcuts are ignored.
+    pressKey(tree, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!message(), "Delete fired while an SFTP job was running");
+
+    // Reset tree to clear active job; test Delete on file, directory, empty selection, hidden item, error item, and root.
+    files.setRootPath({});
+    root = populate();
+    focusTree();
+
+    // Empty selection: Ctrl+C and Delete do nothing.
+    tree->clearSelection();
+    QApplication::clipboard()->setText("still-kept");
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!status->isVisible() && QApplication::clipboard()->text() == "still-kept" && !message(),
+            "Ctrl+C or Delete acted with empty selection");
+
+    // Error placeholder item: Ctrl+C, Ctrl+V, Delete all do nothing.
+    auto *mime = new QMimeData;
+    mime->setUrls({QUrl::fromLocalFile("/tmp/sample.txt")});
+    QApplication::clipboard()->setMimeData(mime);
+    tree->setCurrentItem(child(child(child(root, "A"), "B"), "Permission denied"));
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!status->isVisible() && !message(), "shortcuts acted on an error placeholder item");
+
+    // Delete on a selected file prompts with the exact remote path.
+    tree->setCurrentItem(child(child(root, "A"), "old"));
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete shortcut on file did not open confirmation");
+    require(message()->text().contains("/login/A/old"), "Delete confirmation had wrong file path");
+    message()->button(QMessageBox::No)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Delete on a selected directory prompts with the directory path.
+    focusTree();
+    tree->setCurrentItem(child(root, "A"));
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete shortcut on directory did not open confirmation");
+    require(message()->text().contains("/login/A"), "Delete confirmation had wrong directory path");
+    message()->button(QMessageBox::No)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Ctrl+V with clipboard file URLs starts a paste job when a file, directory, or nothing (root) is selected.
+    for (int mode : {0, 1, 2}) {
+        files.setRootPath({});
+        root = populate();
+        focusTree();
+        if (mode == 0) {
+            tree->setCurrentItem(child(child(root, "A"), "old"));
+        } else if (mode == 1) {
+            tree->setCurrentItem(child(root, "A"));
+        } else {
+            tree->clearSelection();
+        }
+        pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+        require(status->isVisible() && status->text().contains("Pasting"), "Ctrl+V did not start SFTP paste job");
+    }
+
+    // Ctrl+V with non-file clipboard text does nothing.
+    files.setRootPath({});
+    root = populate();
+    focusTree();
+    QApplication::clipboard()->setText("plain-text");
+    tree->setCurrentItem(child(root, "A"));
+    pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+    require(!status->isVisible(), "Ctrl+V started paste job for non-file clipboard data");
+
+    // Visible root (openAsRoot): Ctrl+C and Delete do nothing, Ctrl+V pastes into root.
+    files.openDirectory("/opt/project");
+    files.directoryListed(id, {{"entry", false}}, 0);
+    focusTree();
+    require(tree->currentItem() == tree->topLevelItem(0), "openDirectory did not select visible root");
+    QApplication::clipboard()->setText("root-kept");
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!status->isVisible() && !message() && QApplication::clipboard()->text() == "root-kept",
+            "Ctrl+C or Delete acted on root directory");
+    auto *rootMime = new QMimeData;
+    rootMime->setUrls({QUrl::fromLocalFile("/tmp/sample.txt")});
+    QApplication::clipboard()->setMimeData(rootMime);
+    pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+    require(status->isVisible() && status->text().contains("Pasting"), "Ctrl+V on visible root did not start paste job");
+    files.setRootPath({});
+
+    // Focus outside the tree: Delete does not trigger.
+    root = populate();
+    focusTree();
+    tree->setCurrentItem(child(root, "A"));
+    QLineEdit other;
+    other.show();
+    other.activateWindow();
+    other.setFocus();
+    waitFor([&] { return other.hasFocus(); }, "other widget did not gain focus");
+    pressKey(&other, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!message(), "Delete fired while another widget had focus");
 }
 
 void checkFunctionParsing() {
@@ -561,6 +880,9 @@ void checkFileMenu(QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh,
         QAction *chosen = nullptr;
         for (auto *action : menu->actions()) {
             require(action->text() != "Cut", "unexpected cut action");
+            if (action->text() == "Copy") require(action->shortcut() == QKeySequence(QKeySequence::Copy), "missing copy shortcut hint");
+            if (action->text() == "Paste") require(action->shortcut() == QKeySequence(QKeySequence::Paste), "missing paste shortcut hint");
+            if (action->text() == "Delete") require(action->shortcut() == QKeySequence(QKeySequence::Delete), "missing delete shortcut hint");
             if (action->text() == name) chosen = action;
         }
         require(chosen && chosen->isEnabled(), qPrintable("unavailable action " + name));
@@ -663,6 +985,110 @@ void checkFileMenu(QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh,
     require(!QFileInfo::exists(remote) && read(source.fileName()) == binary, "delete followed symlink or changed source");
 }
 
+void checkFileShortcuts(MainWindow &window, QTreeWidget *tree, QTreeWidgetItem *parent, SSHTerminal *ssh,
+                        const QString &fixture) {
+    auto message = [&] {
+        return qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+    };
+    auto read = [](const QString &path) {
+        QFile file(path);
+        require(file.open(QIODevice::ReadOnly), qPrintable("cannot read " + path));
+        return file.readAll();
+    };
+    auto focusTree = [&] {
+        window.activateWindow();
+        tree->setFocus();
+        waitFor([&] { return tree->hasFocus(); }, "file tree did not gain focus");
+    };
+
+    const QString srcDir = fixture + "/one/A/shortcut-src";
+    const QString dstDir = fixture + "/one/A/shortcut-dst";
+    require(QDir().mkpath(srcDir) && QDir().mkpath(dstDir), "cannot prepare shortcut test directories");
+    QFile note(srcDir + "/note.txt");
+    require(note.open(QIODevice::WriteOnly) && note.write("shortcut-payload") == 16, "cannot create shortcut fixture file");
+    note.close();
+    QFile peer(dstDir + "/peer.txt");
+    require(peer.open(QIODevice::WriteOnly) && peer.write("peer") == 4, "cannot create shortcut peer file");
+    peer.close();
+
+    reopen(parent);
+    waitFor([&] { return child(parent, "shortcut-src") && child(parent, "shortcut-dst"); },
+            "shortcut test directories not listed");
+    auto *srcItem = child(parent, "shortcut-src");
+    auto *dstItem = child(parent, "shortcut-dst");
+    srcItem->setExpanded(true);
+    dstItem->setExpanded(true);
+    waitFor([&] { return child(srcItem, "note.txt") && child(dstItem, "peer.txt"); },
+            "shortcut test files not listed");
+
+    // Ctrl+C on a file copies it via SFTP to local clipboard URLs.
+    focusTree();
+    QApplication::clipboard()->setText("untouched");
+    tree->setCurrentItem(child(srcItem, "note.txt"));
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    waitFor([&] { return QApplication::clipboard()->mimeData()->hasUrls(); },
+            "Ctrl+C in file tree did not copy remote file to clipboard");
+    const auto copiedFile = QApplication::clipboard()->mimeData()->urls().first().toLocalFile();
+    require(read(copiedFile) == "shortcut-payload", "Ctrl+C copied unexpected file contents");
+
+    // Ctrl+V on a file pastes into its containing directory.
+    tree->setCurrentItem(child(dstItem, "peer.txt"));
+    pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+    waitFor([&] { return child(dstItem, "note.txt"); }, "Ctrl+V on file did not paste into containing directory");
+    require(read(dstDir + "/note.txt") == "shortcut-payload", "Ctrl+V pasted wrong file contents");
+
+    // Ctrl+V with no selected item pastes into the root login directory.
+    auto *home = tree->itemFromIndex(tree->rootIndex());
+    tree->clearSelection();
+    pressKey(tree, Qt::Key_V, Qt::ControlModifier);
+    waitFor([&] { return child(home, "note.txt"); }, "Ctrl+V with empty selection did not paste into root directory");
+    require(read(fixture + "/one/note.txt") == "shortcut-payload", "Ctrl+V into root wrote wrong contents");
+
+    // Ctrl+C and Delete do nothing when nothing is selected (and Ctrl+C does not overwrite clipboard text).
+    QApplication::clipboard()->setText("keep-clipboard");
+    tree->clearSelection();
+    pressKey(tree, Qt::Key_C, Qt::ControlModifier);
+    pressKey(tree, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(QApplication::clipboard()->text() == "keep-clipboard", "Ctrl+C with empty selection altered clipboard");
+    require(!message(), "Delete with empty selection opened confirmation dialog");
+
+    // Delete on a selected file opens confirmation; No cancels, Yes deletes.
+    tree->setCurrentItem(child(home, "note.txt"));
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete key did not open confirmation dialog");
+    message()->button(QMessageBox::No)->click();
+    QApplication::processEvents();
+    require(QFileInfo::exists(fixture + "/one/note.txt"), "cancelling Delete shortcut removed file");
+    focusTree();
+    tree->setCurrentItem(child(home, "note.txt"));
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "second Delete key did not open confirmation dialog");
+    message()->button(QMessageBox::Yes)->click();
+    waitFor([&] { return !child(home, "note.txt"); }, "Delete shortcut did not delete root file");
+    require(!QFileInfo::exists(fixture + "/one/note.txt"), "deleted root file still exists");
+
+    // Delete on a selected directory deletes it recursively, and focus outside tree does not trigger Delete.
+    focusTree();
+    tree->setCurrentItem(dstItem);
+    ssh->setFocus();
+    waitFor([&] { return ssh->hasFocus(); }, "terminal did not gain focus");
+    pressKey(ssh, Qt::Key_Delete);
+    QApplication::processEvents();
+    require(!message() && QFileInfo(dstDir).isDir(), "Delete shortcut fired while terminal had focus");
+
+    focusTree();
+    for (const QString &name : {"shortcut-dst", "shortcut-src"}) {
+        tree->setCurrentItem(child(parent, name));
+        pressKey(tree, Qt::Key_Delete);
+        waitFor([&] { return message(); }, "Delete shortcut on directory did not prompt");
+        message()->button(QMessageBox::Yes)->click();
+        waitFor([&] { return !child(parent, name); }, "Delete shortcut did not remove directory");
+        focusTree();
+    }
+    require(!QFileInfo::exists(srcDir) && !QFileInfo::exists(dstDir), "shortcut test directories remained");
+}
+
 void checkOpenWorkingDirectory(SSHTerminal *ssh, CollapsibleDockWidget *dock, QTreeWidget *tree,
                                QTreeWidgetItem *parent, const QString &fixture) {
     const QString target = fixture + "/one/A/.cwd test/deep";
@@ -755,6 +1181,7 @@ void checkLive(const QStringList &args) {
     a->setExpanded(true);
     waitFor([&] { return child(a, "B"); }, "cannot read A");
     checkFileMenu(tree, a, ssh, fixture);
+    checkFileShortcuts(window, tree, a, ssh, fixture);
     checkOpenWorkingDirectory(ssh, dock, tree, a, fixture);
     checkEditor(window, tree, a, fixture);
     require(QFile::rename(fixture + "/one/A/before", fixture + "/one/A/after"), "fixture rename failed");
@@ -884,6 +1311,8 @@ int main(int argc, char **argv) {
     QCoreApplication::setOrganizationName("qshell-tests");
     QCoreApplication::setApplicationName("sftp-sidebar");
     checkTree();
+    checkTreeSortingScrollAndMultiSelect();
+    checkTreeShortcuts();
     checkWheelZoom();
     checkFunctionParsing();
     checkEditorShortcuts();

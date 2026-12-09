@@ -1712,6 +1712,10 @@ Remove the old entry from:
             <source>Permanently delete %1 and its contents?</source>
             <translation>Permanently delete %1 and its contents?</translation>
         </message>
+        <message>
+            <source>Permanently delete %1 selected items and their contents?</source>
+            <translation>Permanently delete %1 selected items and their contents?</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
