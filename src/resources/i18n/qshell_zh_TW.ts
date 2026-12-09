@@ -1633,6 +1633,10 @@ Remove the old entry from:
             <translation>屬性</translation>
         </message>
         <message>
+            <source>Refresh</source>
+            <translation>重新整理</translation>
+        </message>
+        <message>
             <source>Open in terminal</source>
             <translation>在終端機中開啟</translation>
         </message>
@@ -1715,6 +1719,10 @@ Remove the old entry from:
         <message>
             <source>Permanently delete %1 selected items and their contents?</source>
             <translation>永久刪除選取的 %1 個項目及其內容？</translation>
+        </message>
+        <message>
+            <source>… and %1 more</source>
+            <translation>… 還有 %1 個項目</translation>
         </message>
     </context>
     <context>

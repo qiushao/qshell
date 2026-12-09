@@ -1633,6 +1633,10 @@ Remove the old entry from:
             <translation>Properties</translation>
         </message>
         <message>
+            <source>Refresh</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
             <source>Open in terminal</source>
             <translation>Open in terminal</translation>
         </message>
@@ -1715,6 +1719,10 @@ Remove the old entry from:
         <message>
             <source>Permanently delete %1 selected items and their contents?</source>
             <translation>Permanently delete %1 selected items and their contents?</translation>
+        </message>
+        <message>
+            <source>… and %1 more</source>
+            <translation>… and %1 more</translation>
         </message>
     </context>
     <context>

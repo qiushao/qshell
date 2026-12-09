@@ -328,13 +328,16 @@ void checkTreeSortingScrollAndMultiSelect() {
     require(copyEnabled && deleteEnabled && !renameEnabled && !propsEnabled,
             "multi-select context menu enabled/disabled wrong actions");
 
-    // Delete shortcut on 2 selected items prompts with multi-item confirmation.
+    // Delete shortcut on 2 selected items prompts with multi-item confirmation and lists their paths.
     auto message = [] { return qobject_cast<QMessageBox *>(QApplication::activeModalWidget()); };
     files.activateWindow();
     tree->setFocus();
     pressKey(tree, Qt::Key_Delete);
     waitFor([&] { return message(); }, "Delete shortcut did not open multi-item confirmation");
-    require(message()->text().contains("2 selected items"), "multi-item delete prompt did not report 2 items");
+    require(message()->text() == "Permanently delete 2 selected items and their contents?\n\n/login/A\n/login/C",
+            "multi-item delete prompt did not list selected file paths");
+    require(message()->textFormat() == Qt::PlainText, "multi-item delete prompt did not use plain text format");
+    require(message()->detailedText().isEmpty(), "small multi-item delete prompt should not set detailed text");
     message()->button(QMessageBox::No)->click();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
@@ -353,6 +356,35 @@ void checkTreeSortingScrollAndMultiSelect() {
     waitFor([&] { return message(); }, "Delete on ancestor+descendant did not open confirmation");
     require(message()->text().contains("/login/A") && !message()->text().contains("selected items"),
             "ancestor + descendant selection was not deduplicated to single ancestor");
+    require(message()->detailedText().isEmpty(), "single-item delete confirmation should not set detailed text");
+    message()->button(QMessageBox::No)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Deleting more than 10 items truncates the visible path list and puts all paths in detailed text.
+    b->setExpanded(true);
+    QList<SftpEntry> manyEntries;
+    QStringList expectedManyPaths;
+    for (int i = 1; i <= 12; ++i) {
+        const QString name = QString("item-%1.txt").arg(i, 2, 10, QLatin1Char('0'));
+        manyEntries.append({name.toUtf8(), false});
+        expectedManyPaths.append("/login/B/" + name);
+    }
+    files.directoryListed(id, manyEntries, 0);
+    files.activateWindow();
+    tree->setFocus();
+    tree->clearSelection();
+    for (int i = 0; i < b->childCount(); ++i) {
+        b->child(i)->setSelected(true);
+    }
+    pressKey(tree, Qt::Key_Delete);
+    waitFor([&] { return message(); }, "Delete on 12 items did not open confirmation");
+    QStringList expectedLines{QStringLiteral("Permanently delete 12 selected items and their contents?"), {}};
+    expectedLines.append(expectedManyPaths.mid(0, 10));
+    expectedLines.append(QString::fromUtf8("… and 2 more"));
+    require(message()->text() == expectedLines.join('\n'),
+            "12-item delete prompt did not truncate visible path list");
+    require(message()->detailedText() == expectedManyPaths.join('\n'),
+            "12-item delete prompt did not include all paths in detailed text");
     message()->button(QMessageBox::No)->click();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
@@ -376,7 +408,11 @@ void checkTreeShortcuts() {
     require(tree && status, "missing file tree widgets");
 
     quint64 id = 0;
-    QObject::connect(&files, &SftpFileTree::listDirectory, [&](quint64 request, const QByteArray &) { id = request; });
+    QByteArray lastListedPath;
+    QObject::connect(&files, &SftpFileTree::listDirectory, [&](quint64 request, const QByteArray &path) {
+        id = request;
+        lastListedPath = path;
+    });
     auto populate = [&] {
         files.setRootPath("/login");
         auto *root = tree->topLevelItem(0);
@@ -414,6 +450,40 @@ void checkTreeShortcuts() {
     menu->close();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     require(sawCopy && sawPaste && sawDelete, "context menu missing Copy/Paste/Delete shortcut hints");
+
+    // Context menu Refresh reloads the clicked directory, parent directory for files/errors, or root on blank space.
+    auto triggerRefresh = [&](const QPoint &pos) {
+        tree->customContextMenuRequested(pos);
+        auto *ctx = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        require(ctx, "context menu did not open for Refresh");
+        QAction *refreshAct = nullptr;
+        for (auto *act : ctx->actions()) {
+            if (act->text() == "Refresh") {
+                refreshAct = act;
+            }
+        }
+        require(refreshAct && refreshAct->isEnabled(), "Refresh action missing or disabled");
+        ctx->close();
+        refreshAct->trigger();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+    auto *a = child(root, "A");
+    auto *oldFile = child(a, "old");
+    auto *errItem = child(child(a, "B"), "Permission denied");
+    lastListedPath.clear();
+    triggerRefresh(tree->visualItemRect(a).center());
+    require(lastListedPath == "/login/A", "Refresh on directory did not reload that directory");
+    lastListedPath.clear();
+    triggerRefresh(tree->visualItemRect(oldFile).center());
+    require(lastListedPath == "/login/A", "Refresh on file did not reload its parent directory");
+    lastListedPath.clear();
+    triggerRefresh(tree->visualItemRect(errItem).center());
+    require(lastListedPath == "/login/A/B", "Refresh on error item did not retry its parent directory");
+    const QPoint blankPos = tree->viewport()->rect().bottomLeft();
+    require(!tree->itemAt(blankPos), "expected blank area at bottom-left of tree viewport");
+    lastListedPath.clear();
+    triggerRefresh(blankPos);
+    require(lastListedPath == "/login", "Refresh on blank area did not reload root directory");
 
     // Ctrl+C on a file starts a copy job and does not fall through to QAbstractItemView text copy.
     focusTree();

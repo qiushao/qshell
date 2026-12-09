@@ -1633,6 +1633,10 @@ Remove the old entry from:
             <translation>属性</translation>
         </message>
         <message>
+            <source>Refresh</source>
+            <translation>刷新</translation>
+        </message>
+        <message>
             <source>Open in terminal</source>
             <translation>在终端中打开</translation>
         </message>
@@ -1715,6 +1719,10 @@ Remove the old entry from:
         <message>
             <source>Permanently delete %1 selected items and their contents?</source>
             <translation>永久删除选中的 %1 个项目及其内容？</translation>
+        </message>
+        <message>
+            <source>… and %1 more</source>
+            <translation>… 还有 %1 个项目</translation>
         </message>
     </context>
     <context>

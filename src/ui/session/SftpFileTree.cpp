@@ -421,9 +421,26 @@ void SftpFileTree::confirmDelete(const QList<QPersistentModelIndex> &indexes) {
     auto *box = new QMessageBox(QMessageBox::Question, tr("Delete"), {}, QMessageBox::Yes | QMessageBox::No, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->setTextFormat(Qt::PlainText);
-    box->setText(paths.size() == 1
-                         ? tr("Permanently delete %1 and its contents?").arg(QString::fromUtf8(paths.first()))
-                         : tr("Permanently delete %1 selected items and their contents?").arg(paths.size()));
+    if (paths.size() == 1) {
+        box->setText(tr("Permanently delete %1 and its contents?").arg(QString::fromUtf8(paths.first())));
+    } else {
+        constexpr int maxVisibleDeletePaths = 10;
+        QStringList displayPaths;
+        displayPaths.reserve(paths.size());
+        for (const auto &path : paths) {
+            displayPaths.append(QString::fromUtf8(path));
+        }
+        displayPaths.sort();
+        QStringList lines{tr("Permanently delete %1 selected items and their contents?").arg(paths.size()), {}};
+        if (displayPaths.size() <= maxVisibleDeletePaths) {
+            lines.append(displayPaths);
+        } else {
+            lines.append(displayPaths.mid(0, maxVisibleDeletePaths));
+            lines.append(tr("… and %1 more").arg(displayPaths.size() - maxVisibleDeletePaths));
+            box->setDetailedText(displayPaths.join('\n'));
+        }
+        box->setText(lines.join('\n'));
+    }
     box->setDefaultButton(QMessageBox::No);
     connect(box, &QMessageBox::finished, this, [this, indexes, paths](int result) {
         if (result != QMessageBox::Yes || !terminal_ || job_) return;
@@ -568,6 +585,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
     action(tr("Open in terminal"), valid, [this, directory] { openInTerminal(directory); });
     action(tr("Properties"), valid && single, [this, path] { properties(path); });
     menu->addSeparator();
+    action(tr("Refresh"), terminal_ && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });
     menu->addAction(showHiddenAction_);
     menu->popup(tree_->viewport()->mapToGlobal(position));
 }
