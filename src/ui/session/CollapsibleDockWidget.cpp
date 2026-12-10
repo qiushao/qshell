@@ -16,7 +16,7 @@
 
 CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent)
     : QDockWidget(parent)
-    , expandedWidth_(200)
+    , expandedWidth_(DEFAULT_WIDTH)
     , collapsed_(false)
 {
     titleBar_ = new QWidget(this);
@@ -132,11 +132,14 @@ void CollapsibleDockWidget::updateIcons(bool dark) {
     filesButton_->setIcon(InterfaceTheme::icon(QStringLiteral("category"), dark));
 }
 
+void CollapsibleDockWidget::setExpandedWidth(int width) {
+    expandedWidth_ = qBound(MIN_WIDTH, width, MAX_WIDTH);
+}
+
 void CollapsibleDockWidget::toggleCollapse()
 {
     if (!collapsed_) {
         // 折叠
-        expandedWidth_ = width();
         collapsed_ = true;
         title_->hide();
         sessionsButton_->hide();

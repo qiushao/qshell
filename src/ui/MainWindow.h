@@ -11,7 +11,10 @@
 #endif
 
 class QLabel;
+class QPoint;
 class QPushButton;
+class QResizeEvent;
+class QTimer;
 class SessionTabWidget;
 class SessionTreeWidget;
 class CommandButtonBar;
@@ -97,6 +100,8 @@ private slots:
     void syncMcpServer();
 
 private:
+    bool event(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void retranslateUi();
     void initLuaEngine();
@@ -109,6 +114,11 @@ private:
     void initButtonBar();
     void initMcpServer();
     void restoreLayoutState();
+    [[nodiscard]] bool isPointOnSessionDockSeparator(const QPoint &pos) const;
+    void updatePreferredSessionDockWidth(int width);
+    void applyPreferredSessionDockWidth(int width);
+    void scheduleRestoreSessionDockWidth();
+    void restoreSessionDockWidth();
     void exitFullscreen();
     void updateFileTransferMenu();
     static BaseTerminal *createTerminal(const SessionData &session, QWidget *parent);
@@ -196,8 +206,25 @@ private:
     SessionTreeWidget *treeWidget_ = nullptr;
 
     // session manager
+    struct SessionDockRestoreAttempt {
+        int windowWidth = -1;
+        int centralMinWidth = -1;
+        int targetWidth = -1;
+        [[nodiscard]] bool operator==(const SessionDockRestoreAttempt &other) const {
+            return windowWidth == other.windowWidth &&
+                   centralMinWidth == other.centralMinWidth &&
+                   targetWidth == other.targetWidth;
+        }
+    };
     CollapsibleDockWidget *sessionDock_ = nullptr;
     SessionTreeWidget *sessionTree_ = nullptr;
+    QTimer *sessionDockRestoreTimer_ = nullptr;
+    int preferredSessionDockWidth_ = 300;
+    int sessionDockWidthBeforeDrag_ = 0;
+    bool draggingSessionDockSeparator_ = false;
+    bool restoringSessionDockWidth_ = false;
+    bool firstShow_ = true;
+    SessionDockRestoreAttempt lastSessionDockRestoreAttempt_{};
 
     // command window
     QDockWidget *commandWindowDock_ = nullptr;

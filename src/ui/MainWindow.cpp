@@ -33,13 +33,17 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <functional>
 #include <utility>
 
@@ -439,10 +443,16 @@ void MainWindow::initTableWidget() {
 
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
-    static bool firstShow = true;
-    if (firstShow) {
-        firstShow = false;
+    if (firstShow_) {
+        firstShow_ = false;
+        if (QWindow *handle = windowHandle()) {
+            connect(handle, &QWindow::screenChanged, this,
+                    [this](QScreen *) { scheduleRestoreSessionDockWidth(); },
+                    Qt::UniqueConnection);
+        }
         QTimer::singleShot(100, this, &MainWindow::restoreLayoutState);
+    } else {
+        scheduleRestoreSessionDockWidth();
     }
 }
 
@@ -486,6 +496,22 @@ void MainWindow::initSessionTree() {
     addDockWidget(Qt::LeftDockWidgetArea, sessionDock_);
     sessionDock_->setFeatures(QDockWidget::DockWidgetMovable);
     sessionDock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    sessionDock_->installEventFilter(this);
+
+    sessionDockRestoreTimer_ = new QTimer(this);
+    sessionDockRestoreTimer_->setSingleShot(true);
+    connect(sessionDockRestoreTimer_, &QTimer::timeout,
+            this, &MainWindow::restoreSessionDockWidth);
+    connect(sessionDock_, &QDockWidget::topLevelChanged,
+            this, [this](bool topLevel) {
+                if (!topLevel) {
+                    scheduleRestoreSessionDockWidth();
+                }
+            });
+    connect(sessionDock_, &QDockWidget::dockLocationChanged,
+            this, [this](Qt::DockWidgetArea) {
+                scheduleRestoreSessionDockWidth();
+            });
 
     connect(sessionTree_, &SessionTreeWidget::openSession,
             this, &MainWindow::onOpenSession);
@@ -581,7 +607,137 @@ void MainWindow::restoreLayoutState() {
         toggleCommandButtonAction_->setIcon(toggleOffIcon_);
     }
 
-    resizeDocks({sessionDock_}, {300}, Qt::Horizontal);
+    applyPreferredSessionDockWidth(CollapsibleDockWidget::DEFAULT_WIDTH);
+}
+
+bool MainWindow::event(QEvent *event) {
+    if (event->type() == QEvent::MouseButtonPress) {
+        if (const auto *mouseEvent = dynamic_cast<const QMouseEvent *>(event);
+            mouseEvent != nullptr && mouseEvent->button() == Qt::LeftButton &&
+            isPointOnSessionDockSeparator(mouseEvent->position().toPoint())) {
+            draggingSessionDockSeparator_ = true;
+            sessionDockWidthBeforeDrag_ = sessionDock_->width();
+            if (sessionDockRestoreTimer_ != nullptr) {
+                sessionDockRestoreTimer_->stop();
+            }
+        }
+    }
+
+    const bool handled = QMainWindow::event(event);
+
+    if (draggingSessionDockSeparator_) {
+        if (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease) {
+            if (sessionDock_ != nullptr && sessionDock_->isVisible() &&
+                !sessionDock_->isFloating() && !sessionDock_->isCollapsed() &&
+                sessionDock_->width() != sessionDockWidthBeforeDrag_) {
+                updatePreferredSessionDockWidth(sessionDock_->width());
+                sessionDockWidthBeforeDrag_ = sessionDock_->width();
+            }
+        }
+        if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::UngrabMouse) {
+            draggingSessionDockSeparator_ = false;
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            if (const auto *mouseEvent = dynamic_cast<const QMouseEvent *>(event);
+                mouseEvent != nullptr && mouseEvent->button() == Qt::LeftButton) {
+                draggingSessionDockSeparator_ = false;
+            }
+        }
+    } else if (event->type() == QEvent::LayoutRequest && !restoringSessionDockWidth_ &&
+               sessionDock_ != nullptr && sessionDock_->isVisible() &&
+               !sessionDock_->isFloating() && !sessionDock_->isCollapsed() &&
+               sessionDock_->width() != preferredSessionDockWidth_) {
+        scheduleRestoreSessionDockWidth();
+    }
+
+    return handled;
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    if (!draggingSessionDockSeparator_) {
+        scheduleRestoreSessionDockWidth();
+    }
+}
+
+bool MainWindow::isPointOnSessionDockSeparator(const QPoint &pos) const {
+    if (sessionDock_ == nullptr || !sessionDock_->isVisible() ||
+        sessionDock_->isFloating() || sessionDock_->isCollapsed()) {
+        return false;
+    }
+    const QRect dockRect = sessionDock_->geometry();
+    if (pos.y() < dockRect.top() || pos.y() > dockRect.bottom()) {
+        return false;
+    }
+    if (cursor().shape() == Qt::SplitHCursor) {
+        return true;
+    }
+    const int separatorExtent =
+            style() != nullptr ? style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, this) : 4;
+    const int margin = qMax(8, separatorExtent + 4);
+    const Qt::DockWidgetArea area = dockWidgetArea(sessionDock_);
+    if (area == Qt::LeftDockWidgetArea) {
+        return qAbs(pos.x() - dockRect.right()) <= margin;
+    }
+    if (area == Qt::RightDockWidgetArea) {
+        return qAbs(pos.x() - dockRect.left()) <= margin;
+    }
+    return false;
+}
+
+void MainWindow::updatePreferredSessionDockWidth(int width) {
+    preferredSessionDockWidth_ =
+            qBound(CollapsibleDockWidget::MIN_WIDTH, width, CollapsibleDockWidget::MAX_WIDTH);
+    if (sessionDock_ != nullptr) {
+        sessionDock_->setExpandedWidth(preferredSessionDockWidth_);
+    }
+    lastSessionDockRestoreAttempt_ = {};
+}
+
+void MainWindow::applyPreferredSessionDockWidth(int width) {
+    updatePreferredSessionDockWidth(width);
+    if (sessionDock_ == nullptr || sessionDock_->isCollapsed() || sessionDock_->isFloating()) {
+        return;
+    }
+    const QScopedValueRollback<bool> guard(restoringSessionDockWidth_, true);
+    resizeDocks({sessionDock_}, {preferredSessionDockWidth_}, Qt::Horizontal);
+}
+
+void MainWindow::scheduleRestoreSessionDockWidth() {
+    if (sessionDockRestoreTimer_ == nullptr || draggingSessionDockSeparator_ ||
+        restoringSessionDockWidth_ || sessionDock_ == nullptr ||
+        sessionDock_->isCollapsed() || sessionDock_->isFloating() ||
+        !sessionDock_->isVisible() || isMinimized()) {
+        return;
+    }
+    if (!sessionDockRestoreTimer_->isActive()) {
+        sessionDockRestoreTimer_->start(0);
+    }
+}
+
+void MainWindow::restoreSessionDockWidth() {
+    if (sessionDock_ == nullptr || draggingSessionDockSeparator_ ||
+        restoringSessionDockWidth_ || !sessionDock_->isVisible() ||
+        sessionDock_->isFloating() || sessionDock_->isCollapsed() || isMinimized()) {
+        return;
+    }
+    if (sessionDock_->width() == preferredSessionDockWidth_) {
+        lastSessionDockRestoreAttempt_ = {};
+        return;
+    }
+    const int centralMinWidth =
+            centralWidget() != nullptr
+                    ? qMax(centralWidget()->minimumWidth(), centralWidget()->minimumSizeHint().width())
+                    : 0;
+    const SessionDockRestoreAttempt attempt{width(), centralMinWidth, preferredSessionDockWidth_};
+    if (attempt == lastSessionDockRestoreAttempt_) {
+        return;
+    }
+    lastSessionDockRestoreAttempt_ = attempt;
+    const QScopedValueRollback<bool> guard(restoringSessionDockWidth_, true);
+    resizeDocks({sessionDock_}, {preferredSessionDockWidth_}, Qt::Horizontal);
+    if (sessionDock_->width() == preferredSessionDockWidth_) {
+        lastSessionDockRestoreAttempt_ = {};
+    }
 }
 
 void MainWindow::onTabChanged(int index) {
@@ -849,6 +1005,11 @@ void MainWindow::changeEvent(QEvent *event) {
         retranslateUi();
     } else if (event->type() == QEvent::ApplicationPaletteChange) {
         InterfaceTheme::refreshSystemTheme();
+    } else if (event->type() == QEvent::WindowStateChange ||
+               event->type() == QEvent::ScreenChangeInternal ||
+               event->type() == QEvent::StyleChange ||
+               event->type() == QEvent::FontChange) {
+        scheduleRestoreSessionDockWidth();
     }
 }
 
@@ -958,7 +1119,9 @@ void MainWindow::onImportConfigAction() {
     toggleSessionManagerAction_->setIcon(layout.showSessions ? toggleOnIcon_ : toggleOffIcon_);
     toggleCommandWindowAction_->setIcon(layout.showCommandWindow ? toggleOnIcon_ : toggleOffIcon_);
     toggleCommandButtonAction_->setIcon(layout.showCommandButton ? toggleOnIcon_ : toggleOffIcon_);
-    resizeDocks({sessionDock_}, {layout.sessionDockWidth}, Qt::Horizontal);
+    applyPreferredSessionDockWidth(layout.sessionDockWidth > 0
+                                           ? layout.sessionDockWidth
+                                           : CollapsibleDockWidget::DEFAULT_WIDTH);
     resizeDocks({commandWindowDock_}, {layout.commandWindowHeight}, Qt::Vertical);
 
     QMessageBox::information(this,
@@ -1573,6 +1736,19 @@ bool MainWindow::nativeEventFilter(const QByteArray &eventType, void *message, q
 #endif
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == sessionDock_ &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+        if (!draggingSessionDockSeparator_ && !restoringSessionDockWidth_ &&
+            sessionDock_->isVisible() && !sessionDock_->isFloating() &&
+            !sessionDock_->isCollapsed()) {
+            if (sessionDock_->width() == preferredSessionDockWidth_) {
+                lastSessionDockRestoreAttempt_ = {};
+            } else {
+                scheduleRestoreSessionDockWidth();
+            }
+        }
+    }
+
     auto *watchedWidget = qobject_cast<QWidget *>(watched);
     if (isEmptySplitPane(watchedWidget) &&
         (event->type() == QEvent::FocusIn ||

@@ -217,6 +217,14 @@ set_tests_properties(quick_button_focus_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 30)
 
+add_executable(sidebar_width_test sidebar_width_test.cpp ${QSHELL_I18N_TEST_SOURCES})
+target_link_libraries(sidebar_width_test ${QSHELL_APP_LIBRARIES})
+target_compile_definitions(sidebar_width_test PRIVATE APP_VERSION="${APP_VERSION}")
+add_test(NAME sidebar_width_test COMMAND sidebar_width_test)
+set_tests_properties(sidebar_width_test PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 30)
+
 add_executable(sftp_sidebar_test sftp_sidebar_test.cpp ${QSHELL_I18N_TEST_SOURCES})
 target_link_libraries(sftp_sidebar_test ${QSHELL_APP_LIBRARIES})
 target_compile_definitions(sftp_sidebar_test PRIVATE APP_VERSION="${APP_VERSION}")

@@ -18,9 +18,17 @@ class CollapsibleDockWidget : public QDockWidget {
     Q_OBJECT
 
 public:
+    static constexpr int COLLAPSED_WIDTH = 36;
+    static constexpr int MIN_WIDTH = 20;
+    static constexpr int MAX_WIDTH = 720;
+    static constexpr int DEFAULT_WIDTH = 300;
+
     explicit CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent = nullptr);
     void openDirectory(const QByteArray &path);
     void setTerminal(SSHTerminal *terminal);
+    [[nodiscard]] bool isCollapsed() const { return collapsed_; }
+    [[nodiscard]] int expandedWidth() const { return expandedWidth_; }
+    void setExpandedWidth(int width);
 
 private slots:
     void toggleCollapse();
@@ -47,10 +55,6 @@ private:
     QLabel *title_;
     int expandedWidth_;
     bool collapsed_;
-
-    static constexpr int COLLAPSED_WIDTH = 36;
-    static constexpr int MIN_WIDTH = 20;
-    static constexpr int MAX_WIDTH = 720;
 };
 
 
