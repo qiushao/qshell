@@ -1371,7 +1371,7 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
 
 void MainWindow::setCurrentTerminal(BaseTerminal *terminal) {
     currentTab_ = terminal;
-    sessionDock_->setTerminal(qobject_cast<SSHTerminal *>(terminal));
+    sessionDock_->setTerminal(terminal);
 
     const bool connected = terminal != nullptr && terminal->isConnect();
     connectAction_->setEnabled(terminal != nullptr && !connected);
@@ -2138,7 +2138,7 @@ bool MainWindow::sendKeyToCurrent(const QString &keyName) {
 
     if (key != 0) {
         // 发送按键事件到终端控件
-        if (currentTab_) {
+        if (currentTab_ && !currentTab_->isFileAccessBusy()) {
             QKeyEvent pressEvent(QEvent::KeyPress, key, modifiers);
             currentTab_->sendKeyEvent(&pressEvent);
             return true;
@@ -2266,7 +2266,7 @@ bool MainWindow::disconnectCurrentSession() const {
 }
 
 bool MainWindow::sendTextToCurrent(QString text, bool interpretEscapes) {
-    if (currentTab_ == nullptr) {
+    if (currentTab_ == nullptr || currentTab_->isFileAccessBusy()) {
         return false;
     }
     if (interpretEscapes) {

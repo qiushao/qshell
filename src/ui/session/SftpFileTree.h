@@ -1,6 +1,7 @@
 #ifndef QSHELL_SFTP_FILE_TREE_H
 #define QSHELL_SFTP_FILE_TREE_H
 
+#include "core/RemoteFileAccess.h"
 #include <QHash>
 #include <QPersistentModelIndex>
 #include <QWidget>
@@ -13,17 +14,20 @@ class SSHTerminal;
 class SftpFileJob;
 class QTreeWidget;
 class QTreeWidgetItem;
-struct SftpEntry;
+using SftpEntry = RemoteFileEntry;
 
 class SftpFileTree : public QWidget {
     Q_OBJECT
 public:
     explicit SftpFileTree(QWidget *parent = nullptr, SSHTerminal *terminal = nullptr);
+    SftpFileTree(QWidget *parent, RemoteFileAccess *access, SSHTerminal *terminal = nullptr);
     bool hasRoot() const { return !rootPath_.isEmpty(); }
     void openDirectory(const QByteArray &path);
     void setRootPath(const QByteArray &path, bool showRoot = false);
     void refreshRoot();
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
+    void onDirectoryListed(quint64 requestId, const QList<RemoteFileEntry> &entries, const QString &error, int rawErrorCode = 0);
+    void onRequestProgress(quint64 requestId, const QString &stage, qint64 transferred, qint64 total);
 
 signals:
     void openFile(const QByteArray &path);
@@ -55,6 +59,7 @@ private:
     void updateIcons(bool dark);
     static QString errorText(int error);
 
+    QPointer<RemoteFileAccess> access_;
     QPointer<SSHTerminal> terminal_;
     SftpFileJob *job_ = nullptr;
     QLabel *status_;

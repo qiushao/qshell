@@ -1,4 +1,5 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
 <TS version="2.1" language="en">
     <context>
         <name>BaseTerminal</name>
@@ -247,6 +248,22 @@ Click "Cancel" to cancel</translation>
 %1
 
 Error: %2</translation>
+        </message>
+        <message>
+            <source>File exceeds the editor limit.</source>
+            <translation>File exceeds the editor limit.</translation>
+        </message>
+        <message>
+            <source>Unexpected ZMODEM transfer direction.</source>
+            <translation>Unexpected ZMODEM transfer direction.</translation>
+        </message>
+        <message>
+            <source>Unexpected multiple files in ZMODEM download.</source>
+            <translation>Unexpected multiple files in ZMODEM download.</translation>
+        </message>
+        <message>
+            <source>ZMODEM transfer canceled.</source>
+            <translation>ZMODEM transfer canceled.</translation>
         </message>
     </context>
     <context>
@@ -1534,10 +1551,6 @@ Remove the old entry from:
             <translation>Cannot write downloaded file</translation>
         </message>
         <message>
-            <source>Invalid ZMODEM session ending.</source>
-            <translation>Invalid ZMODEM session ending.</translation>
-        </message>
-        <message>
             <source>The remote side canceled the ZMODEM transfer.</source>
             <translation>The remote side canceled the ZMODEM transfer.</translation>
         </message>
@@ -1814,6 +1827,22 @@ Remove the old entry from:
             <source>Save changes before closing?</source>
             <translation>Save changes before closing?</translation>
         </message>
+        <message>
+            <source>Cannot read file.</source>
+            <translation>Cannot read file.</translation>
+        </message>
+        <message>
+            <source>Cannot save file.</source>
+            <translation>Cannot save file.</translation>
+        </message>
+        <message>
+            <source>File exceeds the %1 KiB editor limit.</source>
+            <translation>File exceeds the %1 KiB editor limit.</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>Save result unconfirmed; please reopen the file to verify.</translation>
+        </message>
     </context>
     <context>
         <name>PlainTextEditor</name>
@@ -1926,6 +1955,213 @@ Remove the old entry from:
         <message>
             <source>End of search range</source>
             <translation>End of search range</translation>
+        </message>
+    </context>
+    <context>
+        <name>SerialFileAccess</name>
+        <message>
+            <source>Cannot create local temporary directory.</source>
+            <translation>Cannot create local temporary directory.</translation>
+        </message>
+        <message>
+            <source>Cannot create temporary file in target directory.</source>
+            <translation>Cannot create temporary file in target directory.</translation>
+        </message>
+        <message>
+            <source>Cannot determine file size.</source>
+            <translation>Cannot determine file size.</translation>
+        </message>
+        <message>
+            <source>Cannot list directory losslessly: raw serial channel alters bytes and neither base64 nor od is available.</source>
+            <translation>Cannot list directory losslessly: raw serial channel alters bytes and neither base64 nor od is available.</translation>
+        </message>
+        <message>
+            <source>Cannot open downloaded file.</source>
+            <translation>Cannot open downloaded file.</translation>
+        </message>
+        <message>
+            <source>Cannot prepare file for saving.</source>
+            <translation>Cannot prepare file for saving.</translation>
+        </message>
+        <message>
+            <source>Cannot read directory.</source>
+            <translation>Cannot read directory.</translation>
+        </message>
+        <message>
+            <source>Cannot read downloaded verification file.</source>
+            <translation>Cannot read downloaded verification file.</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: incomplete data or byte modification detected.</source>
+            <translation>Cannot read file losslessly: incomplete data or byte modification detected.</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: the serial channel alters raw bytes (such as newline conversion) and neither sz, base64, nor od is available.</source>
+            <translation>Cannot read file losslessly: the serial channel alters raw bytes (such as newline conversion) and neither sz, base64, nor od is available.</translation>
+        </message>
+        <message>
+            <source>Cannot verify uploaded file before replacing target; save aborted.</source>
+            <translation>Cannot verify uploaded file before replacing target; save aborted.</translation>
+        </message>
+        <message>
+            <source>Cannot write temporary upload file.</source>
+            <translation>Cannot write temporary upload file.</translation>
+        </message>
+        <message>
+            <source>Checking file metadata…</source>
+            <translation>Checking file metadata…</translation>
+        </message>
+        <message>
+            <source>Decompressing on device…</source>
+            <translation>Decompressing on device…</translation>
+        </message>
+        <message>
+            <source>Detecting device capabilities…</source>
+            <translation>Detecting device capabilities…</translation>
+        </message>
+        <message>
+            <source>Device failed to decompress uploaded file.</source>
+            <translation>Device failed to decompress uploaded file.</translation>
+        </message>
+        <message>
+            <source>Device failed to write file chunk %1.</source>
+            <translation>Device failed to write file chunk %1.</translation>
+        </message>
+        <message>
+            <source>Device shell did not respond. Please log in and return to an idle shell prompt, then retry.</source>
+            <translation>Device shell did not respond. Please log in and return to an idle shell prompt, then retry.</translation>
+        </message>
+        <message>
+            <source>Directory does not exist.</source>
+            <translation>Directory does not exist.</translation>
+        </message>
+        <message>
+            <source>Failed to decompress file data from device.</source>
+            <translation>Failed to decompress file data from device.</translation>
+        </message>
+        <message>
+            <source>Failed to parse directory listing from device.</source>
+            <translation>Failed to parse directory listing from device.</translation>
+        </message>
+        <message>
+            <source>Failed to prepare temporary file on device.</source>
+            <translation>Failed to prepare temporary file on device.</translation>
+        </message>
+        <message>
+            <source>Failed to read file data from device.</source>
+            <translation>Failed to read file data from device.</translation>
+        </message>
+        <message>
+            <source>Failed to replace target file on device.</source>
+            <translation>Failed to replace target file on device.</translation>
+        </message>
+        <message>
+            <source>File does not exist.</source>
+            <translation>File does not exist.</translation>
+        </message>
+        <message>
+            <source>Listing directory…</source>
+            <translation>Listing directory…</translation>
+        </message>
+        <message>
+            <source>Loading…</source>
+            <translation>Loading…</translation>
+        </message>
+        <message>
+            <source>No supported file read tool is available on the device.</source>
+            <translation>No supported file read tool is available on the device.</translation>
+        </message>
+        <message>
+            <source>No supported file write tool is available on the device.</source>
+            <translation>No supported file write tool is available on the device.</translation>
+        </message>
+        <message>
+            <source>Not a directory.</source>
+            <translation>Not a directory.</translation>
+        </message>
+        <message>
+            <source>Permission denied</source>
+            <translation>Permission denied</translation>
+        </message>
+        <message>
+            <source>Permission denied.</source>
+            <translation>Permission denied.</translation>
+        </message>
+        <message>
+            <source>Preparing to save…</source>
+            <translation>Preparing to save…</translation>
+        </message>
+        <message>
+            <source>Probing device shell…</source>
+            <translation>Probing device shell…</translation>
+        </message>
+        <message>
+            <source>Replacing target file…</source>
+            <translation>Replacing target file…</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>Save result unconfirmed; please reopen the file to verify.</translation>
+        </message>
+        <message>
+            <source>Saving…</source>
+            <translation>Saving…</translation>
+        </message>
+        <message>
+            <source>Serial file operation timed out.</source>
+            <translation>Serial file operation timed out.</translation>
+        </message>
+        <message>
+            <source>Serial operation timed out.</source>
+            <translation>Serial operation timed out.</translation>
+        </message>
+        <message>
+            <source>Serial port disconnected.</source>
+            <translation>Serial port disconnected.</translation>
+        </message>
+        <message>
+            <source>Serial port is busy with another transfer.</source>
+            <translation>Serial port is busy with another transfer.</translation>
+        </message>
+        <message>
+            <source>Serial port is disconnected.</source>
+            <translation>Serial port is disconnected.</translation>
+        </message>
+        <message>
+            <source>Target file is not writable.</source>
+            <translation>Target file is not writable.</translation>
+        </message>
+        <message>
+            <source>Target file no longer exists.</source>
+            <translation>Target file no longer exists.</translation>
+        </message>
+        <message>
+            <source>Testing raw serial channel transparency…</source>
+            <translation>Testing raw serial channel transparency…</translation>
+        </message>
+        <message>
+            <source>Uploaded file checksum mismatch; original file was not modified.</source>
+            <translation>Uploaded file checksum mismatch; original file was not modified.</translation>
+        </message>
+        <message>
+            <source>Uploaded file verification failed; original file was not modified.</source>
+            <translation>Uploaded file verification failed; original file was not modified.</translation>
+        </message>
+        <message>
+            <source>Verifying saved data…</source>
+            <translation>Verifying saved data…</translation>
+        </message>
+        <message>
+            <source>Verifying…</source>
+            <translation>Verifying…</translation>
+        </message>
+        <message>
+            <source>ZMODEM file download failed.</source>
+            <translation>ZMODEM file download failed.</translation>
+        </message>
+        <message>
+            <source>ZMODEM file upload failed.</source>
+            <translation>ZMODEM file upload failed.</translation>
         </message>
     </context>
 </TS>

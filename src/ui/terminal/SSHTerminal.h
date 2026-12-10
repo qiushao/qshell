@@ -2,6 +2,7 @@
 #define QSHELL_SSH_TERMINAL_H
 
 #include "BaseTerminal.h"
+#include "core/RemoteFileAccess.h"
 #include "core/datatype.h"
 #include <QDir>
 #include <QFile>
@@ -19,10 +20,7 @@
 #include "UnixX11Display.h"
 #endif
 
-struct SftpEntry {
-    QByteArray name;
-    bool directory;
-};
+using SftpEntry = RemoteFileEntry;
 
 class SSHTerminal : public BaseTerminal {
     Q_OBJECT
@@ -31,6 +29,7 @@ public:
     ~SSHTerminal() override;
     void connect() override;
     void disconnect() override;
+    RemoteFileAccess *remoteFileAccess() override;
     bool hasX11Clients() const { return !x11Chans_.empty(); }
     const QByteArray &sftpHome() const { return sftpHome_; }
     void listDirectory(quint64 requestId, const QByteArray &path);
@@ -119,6 +118,7 @@ private:
     qsizetype written_ = 0;
     QByteArray tempPath_;
     LIBSSH2_SFTP_ATTRIBUTES fileAttrs_{};
+    RemoteFileAccess *fileAccess_ = nullptr;
 
 private:
     struct X11Forward {

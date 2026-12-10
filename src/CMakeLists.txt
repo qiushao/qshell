@@ -39,6 +39,12 @@ set(SRC_FILES main.cpp
         core/CryptoHelper.cpp
         core/ConfigManager.cpp
         core/CommandHistory.cpp
+        core/GzipCodec.cpp
+        core/GzipCodec.h
+        core/RemoteFileAccess.cpp
+        core/RemoteFileAccess.h
+        core/SerialFileAccess.cpp
+        core/SerialFileAccess.h
         core/McpShellEnvironment.cpp
         core/McpShellEnvironment.h
         core/zmodem/ZmodemProtocol.cpp
@@ -137,6 +143,9 @@ target_link_libraries(qshell
 )
 
 target_compile_definitions(qshell PRIVATE APP_VERSION="${APP_VERSION}")
+if (QSHELL_ZLIB_TARGET)
+    target_link_libraries(qshell ${QSHELL_ZLIB_TARGET})
+endif ()
 
 if (CMAKE_SYSTEM_NAME MATCHES "Windows")
     set(QSHELL_BUNDLED_X11_DIR "" CACHE PATH "Directory that contains a bundled Windows X11 server, such as VcXsrv")

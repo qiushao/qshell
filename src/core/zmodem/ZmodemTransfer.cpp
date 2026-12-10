@@ -241,8 +241,11 @@ bool ZmodemTransfer::handleHeader(const Zmodem::Header &header) {
                 case Zmodem::FrameType::Zfin:
                     state_ = State::DownloadWaitOverAndOut;
                     closingBytes_.clear();
-                    sendRetryable(Zmodem::encodeHexHeader(
+                    sendImmediate(Zmodem::encodeHexHeader(
                             Zmodem::FrameType::Zfin));
+                    retryPacket_.clear();
+                    retryCount_ = 0;
+                    timeout_.start(1000);
                     break;
                 default:
                     sendRetryable(Zmodem::encodeHexHeader(
@@ -540,17 +543,30 @@ void ZmodemTransfer::handlePlainText(
 
     closingBytes_.append(data);
     const qsizetype overAndOut = closingBytes_.indexOf("OO");
-    if (overAndOut < 0) {
-        if (closingBytes_.size() > 64) {
-            failTransfer(tr("Invalid ZMODEM session ending."), true);
-        }
+    if (overAndOut >= 0) {
+        const QByteArray trailing = closingBytes_.mid(overAndOut + 2);
+        closingBytes_.clear();
+        completeTransfer();
+        terminalOutput->append(trailing);
         return;
     }
 
-    const QByteArray trailing = closingBytes_.mid(overAndOut + 2);
-    closingBytes_.clear();
-    completeTransfer();
-    terminalOutput->append(trailing);
+    // Some sz implementations on TTYs flush output on exit without delivering "OO".
+    // Once non-closing shell text arrives after ZFIN, complete the already-committed download
+    // and forward the shell output cleanly.
+    bool stillPossibleOverAndOut = true;
+    for (const char ch : closingBytes_) {
+        if (ch != 'O' && ch != '\r' && ch != '\n' && ch != '\x11') {
+            stillPossibleOverAndOut = false;
+            break;
+        }
+    }
+    if (!stillPossibleOverAndOut || closingBytes_.size() > 64) {
+        const QByteArray trailing = closingBytes_;
+        closingBytes_.clear();
+        completeTransfer();
+        terminalOutput->append(trailing);
+    }
 }
 
 void ZmodemTransfer::handleRemoteCancel() {
@@ -971,6 +987,15 @@ void ZmodemTransfer::flushPendingTerminalData() {
 
 void ZmodemTransfer::onTimeout() {
     if (state_ == State::Idle || state_ == State::PendingDownload || state_ == State::PendingUpload || state_ == State::UploadData) {
+        return;
+    }
+    if (state_ == State::DownloadWaitOverAndOut) {
+        const QByteArray trailing = closingBytes_;
+        closingBytes_.clear();
+        completeTransfer();
+        if (!trailing.isEmpty()) {
+            emit terminalDataReady(trailing);
+        }
         return;
     }
     if (state_ == State::UploadWaitDataAck) {

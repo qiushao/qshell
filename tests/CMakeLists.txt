@@ -133,6 +133,9 @@ add_executable(serial_terminal_test
         ../src/ui/session/SessionEditDialog.cpp
         ../src/core/ConfigManager.cpp
         ../src/core/CryptoHelper.cpp
+        ../src/core/GzipCodec.cpp
+        ../src/core/RemoteFileAccess.cpp
+        ../src/core/SerialFileAccess.cpp
         ../src/core/xymodem/XyModemCommandDetector.cpp
         ../src/core/xymodem/XyModemProtocol.cpp
         ../src/core/xymodem/XyModemTransfer.cpp
@@ -158,7 +161,8 @@ target_link_libraries(serial_terminal_test
         Qt::Svg
         Qt::SerialPort
         qtermwidget
-        ptyqt)
+        ptyqt
+        ${QSHELL_ZLIB_TARGET})
 
 add_test(NAME serial_terminal_test COMMAND serial_terminal_test)
 set_tests_properties(serial_terminal_test PROPERTIES
@@ -230,6 +234,15 @@ target_link_libraries(sftp_sidebar_test ${QSHELL_APP_LIBRARIES})
 target_compile_definitions(sftp_sidebar_test PRIVATE APP_VERSION="${APP_VERSION}")
 add_test(NAME sftp_sidebar_test COMMAND sftp_sidebar_test)
 set_tests_properties(sftp_sidebar_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(serial_file_access_test serial_file_access_test.cpp ${QSHELL_I18N_TEST_SOURCES})
+    target_link_libraries(serial_file_access_test ${QSHELL_APP_LIBRARIES})
+    target_compile_definitions(serial_file_access_test PRIVATE APP_VERSION="${APP_VERSION}")
+    add_test(NAME serial_file_access_test COMMAND serial_file_access_test)
+    set_tests_properties(serial_file_access_test PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            TIMEOUT 90)
+endif ()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND)
     add_test(NAME sftp_loopback_test COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/sftp_loopback_test.py $<TARGET_FILE:sftp_sidebar_test>)
@@ -255,6 +268,7 @@ else ()
     set_tests_properties(unix_x11_display_test PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif ()
 add_executable(ssh_x11_pump_test ssh_x11_pump_test.cpp ${QSHELL_X11_TEST_SOURCES}
+        ../src/core/RemoteFileAccess.cpp
         ../src/ui/terminal/SSHTerminal.h)
 target_include_directories(ssh_x11_pump_test PRIVATE ${CMAKE_SOURCE_DIR}/src/ui/terminal)
 target_link_libraries(ssh_x11_pump_test ${QSHELL_APP_LIBRARIES})

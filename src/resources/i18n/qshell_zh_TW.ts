@@ -1,4 +1,5 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
 <TS version="2.1" language="zh_TW">
     <context>
         <name>BaseTerminal</name>
@@ -247,6 +248,22 @@
 %1
 
 錯誤: %2</translation>
+        </message>
+        <message>
+            <source>File exceeds the editor limit.</source>
+            <translation>檔案超過編輯器大小限制。</translation>
+        </message>
+        <message>
+            <source>Unexpected ZMODEM transfer direction.</source>
+            <translation>非預期的 ZMODEM 傳輸方向。</translation>
+        </message>
+        <message>
+            <source>Unexpected multiple files in ZMODEM download.</source>
+            <translation>ZMODEM 下載意外包含多個檔案。</translation>
+        </message>
+        <message>
+            <source>ZMODEM transfer canceled.</source>
+            <translation>ZMODEM 傳輸已取消。</translation>
         </message>
     </context>
     <context>
@@ -1534,10 +1551,6 @@ Remove the old entry from:
             <translation>無法寫入下載文件</translation>
         </message>
         <message>
-            <source>Invalid ZMODEM session ending.</source>
-            <translation>無效的 ZMODEM 會話結束數據。</translation>
-        </message>
-        <message>
             <source>The remote side canceled the ZMODEM transfer.</source>
             <translation>遠端已取消 ZMODEM 傳輸。</translation>
         </message>
@@ -1814,6 +1827,22 @@ Remove the old entry from:
             <source>Save changes before closing?</source>
             <translation>關閉前儲存修改嗎？</translation>
         </message>
+        <message>
+            <source>Cannot read file.</source>
+            <translation>無法讀取檔案。</translation>
+        </message>
+        <message>
+            <source>Cannot save file.</source>
+            <translation>無法儲存檔案。</translation>
+        </message>
+        <message>
+            <source>File exceeds the %1 KiB editor limit.</source>
+            <translation>檔案超過編輯器的 %1 KiB 大小限制。</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>儲存結果未確認，請重新開啟檔案核對</translation>
+        </message>
     </context>
     <context>
         <name>PlainTextEditor</name>
@@ -1926,6 +1955,213 @@ Remove the old entry from:
         <message>
             <source>End of search range</source>
             <translation>已到達搜尋範圍邊界</translation>
+        </message>
+    </context>
+    <context>
+        <name>SerialFileAccess</name>
+        <message>
+            <source>Cannot create local temporary directory.</source>
+            <translation>無法建立本機暫存目錄。</translation>
+        </message>
+        <message>
+            <source>Cannot create temporary file in target directory.</source>
+            <translation>無法在目標目錄中建立暫存檔案。</translation>
+        </message>
+        <message>
+            <source>Cannot determine file size.</source>
+            <translation>無法取得檔案大小。</translation>
+        </message>
+        <message>
+            <source>Cannot list directory losslessly: raw serial channel alters bytes and neither base64 nor od is available.</source>
+            <translation>無法無損列出目錄：原始序列埠通道會修改位元組，且裝置缺少 base64 與 od。</translation>
+        </message>
+        <message>
+            <source>Cannot open downloaded file.</source>
+            <translation>無法開啟已下載的檔案。</translation>
+        </message>
+        <message>
+            <source>Cannot prepare file for saving.</source>
+            <translation>無法準備儲存檔案。</translation>
+        </message>
+        <message>
+            <source>Cannot read directory.</source>
+            <translation>無法讀取目錄。</translation>
+        </message>
+        <message>
+            <source>Cannot read downloaded verification file.</source>
+            <translation>無法讀取用於驗證的下載檔案。</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: incomplete data or byte modification detected.</source>
+            <translation>無法無損讀取檔案：偵測到資料不完整或位元組轉換。</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: the serial channel alters raw bytes (such as newline conversion) and neither sz, base64, nor od is available.</source>
+            <translation>無法無損讀取檔案：序列埠通道會修改原始位元組（例如換行轉換），且裝置缺少 sz、base64 與 od。</translation>
+        </message>
+        <message>
+            <source>Cannot verify uploaded file before replacing target; save aborted.</source>
+            <translation>無法在取代目標前完成檔案驗證，已停止儲存。</translation>
+        </message>
+        <message>
+            <source>Cannot write temporary upload file.</source>
+            <translation>無法寫入本機暫存上傳檔案。</translation>
+        </message>
+        <message>
+            <source>Checking file metadata…</source>
+            <translation>正在檢查檔案資訊…</translation>
+        </message>
+        <message>
+            <source>Decompressing on device…</source>
+            <translation>正在裝置上解壓縮…</translation>
+        </message>
+        <message>
+            <source>Detecting device capabilities…</source>
+            <translation>正在偵測裝置能力…</translation>
+        </message>
+        <message>
+            <source>Device failed to decompress uploaded file.</source>
+            <translation>裝置解壓縮上傳檔案失敗。</translation>
+        </message>
+        <message>
+            <source>Device failed to write file chunk %1.</source>
+            <translation>裝置寫入第 %1 塊資料失敗。</translation>
+        </message>
+        <message>
+            <source>Device shell did not respond. Please log in and return to an idle shell prompt, then retry.</source>
+            <translation>裝置 shell 無回應。請先登入裝置並返回閒置 shell 提示字元後重試。</translation>
+        </message>
+        <message>
+            <source>Directory does not exist.</source>
+            <translation>目錄不存在。</translation>
+        </message>
+        <message>
+            <source>Failed to decompress file data from device.</source>
+            <translation>解壓縮裝置傳回的檔案資料失敗。</translation>
+        </message>
+        <message>
+            <source>Failed to parse directory listing from device.</source>
+            <translation>解析裝置傳回的目錄清單失敗。</translation>
+        </message>
+        <message>
+            <source>Failed to prepare temporary file on device.</source>
+            <translation>在裝置上準備暫存檔案失敗。</translation>
+        </message>
+        <message>
+            <source>Failed to read file data from device.</source>
+            <translation>從裝置讀取檔案資料失敗。</translation>
+        </message>
+        <message>
+            <source>Failed to replace target file on device.</source>
+            <translation>取代裝置上的目標檔案失敗。</translation>
+        </message>
+        <message>
+            <source>File does not exist.</source>
+            <translation>檔案不存在。</translation>
+        </message>
+        <message>
+            <source>Listing directory…</source>
+            <translation>正在讀取目錄…</translation>
+        </message>
+        <message>
+            <source>Loading…</source>
+            <translation>正在讀取…</translation>
+        </message>
+        <message>
+            <source>No supported file read tool is available on the device.</source>
+            <translation>裝置上沒有可用的檔案讀取工具。</translation>
+        </message>
+        <message>
+            <source>No supported file write tool is available on the device.</source>
+            <translation>裝置上沒有可用的檔案寫入工具。</translation>
+        </message>
+        <message>
+            <source>Not a directory.</source>
+            <translation>不是目錄。</translation>
+        </message>
+        <message>
+            <source>Permission denied</source>
+            <translation>權限不足</translation>
+        </message>
+        <message>
+            <source>Permission denied.</source>
+            <translation>權限不足。</translation>
+        </message>
+        <message>
+            <source>Preparing to save…</source>
+            <translation>正在準備儲存…</translation>
+        </message>
+        <message>
+            <source>Probing device shell…</source>
+            <translation>正在偵測裝置 shell…</translation>
+        </message>
+        <message>
+            <source>Replacing target file…</source>
+            <translation>正在取代目標檔案…</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>儲存結果未確認，請重新開啟檔案核對</translation>
+        </message>
+        <message>
+            <source>Saving…</source>
+            <translation>正在儲存…</translation>
+        </message>
+        <message>
+            <source>Serial file operation timed out.</source>
+            <translation>序列埠檔案操作逾時。</translation>
+        </message>
+        <message>
+            <source>Serial operation timed out.</source>
+            <translation>序列埠操作逾時。</translation>
+        </message>
+        <message>
+            <source>Serial port disconnected.</source>
+            <translation>序列埠連線已中斷。</translation>
+        </message>
+        <message>
+            <source>Serial port is busy with another transfer.</source>
+            <translation>序列埠忙碌，正在進行其他檔案傳輸。</translation>
+        </message>
+        <message>
+            <source>Serial port is disconnected.</source>
+            <translation>序列埠未連線。</translation>
+        </message>
+        <message>
+            <source>Target file is not writable.</source>
+            <translation>目標檔案不可寫入。</translation>
+        </message>
+        <message>
+            <source>Target file no longer exists.</source>
+            <translation>目標檔案已不存在。</translation>
+        </message>
+        <message>
+            <source>Testing raw serial channel transparency…</source>
+            <translation>正在測試序列埠原始通道透明性…</translation>
+        </message>
+        <message>
+            <source>Uploaded file checksum mismatch; original file was not modified.</source>
+            <translation>上傳檔案校驗碼不一致，原檔案未被修改。</translation>
+        </message>
+        <message>
+            <source>Uploaded file verification failed; original file was not modified.</source>
+            <translation>上傳檔案驗證失敗，原檔案未被修改。</translation>
+        </message>
+        <message>
+            <source>Verifying saved data…</source>
+            <translation>正在驗證儲存的資料…</translation>
+        </message>
+        <message>
+            <source>Verifying…</source>
+            <translation>正在驗證…</translation>
+        </message>
+        <message>
+            <source>ZMODEM file download failed.</source>
+            <translation>ZMODEM 下載檔案失敗。</translation>
+        </message>
+        <message>
+            <source>ZMODEM file upload failed.</source>
+            <translation>ZMODEM 上傳檔案失敗。</translation>
         </message>
     </context>
 </TS>

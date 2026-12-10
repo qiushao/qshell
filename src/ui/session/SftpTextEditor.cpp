@@ -96,21 +96,37 @@ struct LineEnding : QTextBlockUserData {
 }// namespace
 
 void SftpTextEditor::openFile(SSHTerminal *terminal, const QByteArray &path) {
+    if (terminal == nullptr) {
+        return;
+    }
+    openFile(terminal->remoteFileAccess(), path);
+}
+
+void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path) {
+    if (access == nullptr || !access->isAvailable()) {
+        return;
+    }
+    QObject *identity = access->sessionIdentity();
     for (auto *window : QApplication::topLevelWidgets()) {
         auto *existing = qobject_cast<SftpTextEditor *>(window);
-        if (existing && existing->isVisible() && existing->terminal_ == terminal && existing->path_ == path) {
+        if (existing != nullptr && existing->isVisible() && existing->access_ != nullptr &&
+            existing->sessionIdentity_ == identity && existing->path_ == path) {
             existing->setWindowState(existing->windowState() & ~Qt::WindowMinimized);
             existing->raise();
             existing->activateWindow();
             return;
         }
     }
-    (new SftpTextEditor(terminal, path))->show();
+    (new SftpTextEditor(access, path))->show();
 }
 
-SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
+SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path)
     : QDialog(nullptr, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
-                       Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint), terminal_(terminal), path_(path) {
+                       Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
+      access_(access),
+      sessionIdentity_(access != nullptr ? access->sessionIdentity() : nullptr),
+      path_(path),
+      maxEditorBytes_(access != nullptr ? access->maxEditorBytes() : SSHTerminal::maxEditorBytes) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QString::fromUtf8(path) + QStringLiteral("[*]"));
     resize(800, 560);
@@ -146,16 +162,28 @@ SftpTextEditor::SftpTextEditor(SSHTerminal *terminal, const QByteArray &path)
         setWindowModified(modified);
         updateSaveButton();
     });
-    connect(terminal, &SSHTerminal::fileTransferred, this, &SftpTextEditor::transferFinished);
-    connect(terminal, &SSHTerminal::sftpHomeChanged, this, [this] {
-        if (!terminal_ || !terminal_->sftpHome().isEmpty()) return;
-        terminal_.clear();
+    connect(access, &RemoteFileAccess::fileTransferred, this, &SftpTextEditor::transferFinished);
+    connect(access, &RemoteFileAccess::requestProgress, this, &SftpTextEditor::onRequestProgress);
+    connect(access, &RemoteFileAccess::availabilityChanged, this, [this] {
+        if (!access_ || access_->isAvailable()) {
+            return;
+        }
+        access_.clear();
+        loading_ = false;
         saving_ = false;
         closeAfterSave_ = false;
         updateSaveButton();
-        status_->setText(tr("Disconnected. You can copy your changes from the editor."));
+        if (!unconfirmedSave_) {
+            status_->setText(tr("Disconnected. You can copy your changes from the editor."));
+        }
     });
-    request_ = terminal->readFile(path);
+    request_ = access->readFile(path);
+}
+
+SftpTextEditor::~SftpTextEditor() {
+    if (access_ != nullptr && loading_ && request_ != 0) {
+        access_->cancelRequest(request_);
+    }
 }
 
 bool SftpTextEditor::loadText(const QByteArray &data) {
@@ -204,23 +232,67 @@ bool SftpTextEditor::loadText(const QByteArray &data) {
     return true;
 }
 
-void SftpTextEditor::transferFinished(quint64 id, const QByteArray &data, int error, bool writable) {
-    if (!terminal_ || id != request_) return;
+QString SftpTextEditor::limitExceededText() const {
+    constexpr qint64 bytesPerKiB = 1024;
+    constexpr qint64 bytesPerMiB = 1024 * 1024;
+    if (maxEditorBytes_ >= bytesPerMiB && maxEditorBytes_ % bytesPerMiB == 0) {
+        return tr("File exceeds the %1 MiB editor limit.").arg(maxEditorBytes_ / bytesPerMiB);
+    }
+    return tr("File exceeds the %1 KiB editor limit.").arg(maxEditorBytes_ / bytesPerKiB);
+}
+
+void SftpTextEditor::onRequestProgress(quint64 id, const QString &stage, qint64 transferred, qint64 total) {
+    if (!access_ || id != request_ || stage.isEmpty()) {
+        return;
+    }
+    if (total > 0 && transferred >= 0) {
+        const int percent = static_cast<int>(qBound(qint64(0), (transferred * 100) / total, qint64(100)));
+        status_->setText(QStringLiteral("%1 (%2%)").arg(stage).arg(percent));
+    } else {
+        status_->setText(stage);
+    }
+}
+
+void SftpTextEditor::transferFinished(quint64 id,
+                                      const QByteArray &data,
+                                      RemoteFileError errorCode,
+                                      const QString &errorMessage,
+                                      bool writable) {
+    if (!access_ || id != request_) {
+        return;
+    }
     const bool wasSaving = saving_;
+    loading_ = false;
     saving_ = false;
-    if (wasSaving) editor_->setReadOnly(false);
-    if (error == SSHTerminal::fileTooLarge) status_->setText(tr("File exceeds the %1 MiB editor limit.").arg(SSHTerminal::maxEditorBytes / (1024 * 1024)));
-    else if (error == SSHTerminal::notRegularFile)
+    request_ = 0;
+    if (wasSaving) {
+        editor_->setReadOnly(false);
+    }
+    if (errorCode == RemoteFileError::FileTooLarge) {
+        status_->setText(limitExceededText());
+    } else if (errorCode == RemoteFileError::NotRegularFile) {
         status_->setText(tr("Only regular text files can be edited."));
-    else if (error)
-        status_->setText((wasSaving ? tr("Cannot save file (SFTP error %1).") : tr("Cannot read file (SFTP error %1).")).arg(error));
-    else if (wasSaving) {
+    } else if (errorCode == RemoteFileError::UnconfirmedSave) {
+        unconfirmedSave_ = true;
+        status_->setText(errorMessage.isEmpty()
+                                 ? tr("Save result unconfirmed; please reopen the file to verify.")
+                                 : errorMessage);
+    } else if (errorCode != RemoteFileError::None) {
+        status_->setText(errorMessage.isEmpty()
+                                 ? (wasSaving ? tr("Cannot save file.") : tr("Cannot read file."))
+                                 : errorMessage);
+    } else if (wasSaving) {
+        unconfirmedSave_ = false;
         editor_->document()->setModified(false);
         status_->setText(tr("Saved · %1").arg(QString::fromLatin1(encoding_)));
-        if (closeAfterSave_) accept();
+        if (closeAfterSave_) {
+            accept();
+        }
     } else if (loadText(data)) {
         editor_->setReadOnly(!writable);
-        if (!writable) setWindowTitle(tr("%1 (Read-only)").arg(QString::fromUtf8(path_)));
+        if (!writable) {
+            setWindowTitle(tr("%1 (Read-only)").arg(QString::fromUtf8(path_)));
+        }
         status_->setText(QString::fromLatin1(encoding_));
     } else {
         status_->setText(tr("Binary file or unsupported text encoding."));
@@ -230,11 +302,13 @@ void SftpTextEditor::transferFinished(quint64 id, const QByteArray &data, int er
 }
 
 void SftpTextEditor::updateSaveButton() {
-    save_->setEnabled(terminal_ && !editor_->isReadOnly() && editor_->document()->isModified());
+    save_->setEnabled(access_ != nullptr && !editor_->isReadOnly() && editor_->document()->isModified());
 }
 
 void SftpTextEditor::save() {
-    if (!save_->isEnabled()) return;
+    if (!save_->isEnabled()) {
+        return;
+    }
     QString text;
     for (auto block = editor_->document()->begin(); block.isValid(); block = block.next()) {
         text += block.text();
@@ -252,16 +326,17 @@ void SftpTextEditor::save() {
         return;
     }
     const QByteArray contents = bom_ + encoded;
-    if (contents.size() > SSHTerminal::maxEditorBytes) {
-        status_->setText(tr("File exceeds the %1 MiB editor limit.").arg(SSHTerminal::maxEditorBytes / (1024 * 1024)));
+    if (contents.size() > maxEditorBytes_) {
+        status_->setText(limitExceededText());
         closeAfterSave_ = false;
         return;
     }
+    unconfirmedSave_ = false;
     saving_ = true;
     editor_->setReadOnly(true);
     updateSaveButton();
     status_->setText(tr("Saving…"));
-    request_ = terminal_->writeFile(path_, contents);
+    request_ = access_->writeFile(path_, contents);
 }
 
 void SftpTextEditor::reject() {

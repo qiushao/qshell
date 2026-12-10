@@ -12,11 +12,13 @@
 #include <QMenu>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
 
 class QFileDialog;
 class QFocusEvent;
 class IPtyProcess;
 class QProgressDialog;
+class RemoteFileAccess;
 class TerminalCommandCompletion;
 
 class BaseTerminal : public QTermWidget {
@@ -41,6 +43,9 @@ public:
     void populateFileTransferMenu(QMenu *menu);
     bool prepareZmodemUpload(const QStringList &filePaths);
     bool prepareZmodemDownload(const QString &directoryPath);
+    virtual RemoteFileAccess *remoteFileAccess() { return nullptr; }
+    [[nodiscard]] virtual bool isFileAccessBusy() const { return false; }
+    [[nodiscard]] bool isManualFileTransferBusy() const;
 
 signals:
     void onSessionError(BaseTerminal *terminal);
@@ -56,6 +61,18 @@ protected:
     void displayTerminalData(const QByteArray &data);
     virtual void sendUserData(const QByteArray &data);
     virtual void writeToBackend(const QByteArray &data) = 0;
+    [[nodiscard]] virtual bool isFileAccessInZmodemPhase() const { return false; }
+    virtual QByteArray consumeFileAccessBackendData(const QByteArray &data) { return data; }
+    bool beginAutomatedZmodemDownload(
+            const QString &directory,
+            qint64 maxFileBytes,
+            std::function<void(qint64, qint64)> onProgress,
+            std::function<void(bool, const QStringList &, const QString &)> onFinished);
+    bool beginAutomatedZmodemUpload(
+            const QString &filePath,
+            std::function<void(qint64, qint64)> onProgress,
+            std::function<void(bool, const QStringList &, const QString &)> onFinished);
+    void cancelAutomatedZmodem();
     bool isBinarySerial() const;
 
     void changeEvent(QEvent *event) override;
@@ -94,6 +111,8 @@ private:
     void startPendingXyModemTransfer();
     void clearPendingXyModemCommand();
     void displayBackendData(const QByteArray &data);
+    void handleTerminalOutputFromZmodem(const QByteArray &data);
+    void finishAutomatedZmodem(bool ok, const QString &error);
     void onXyModemFileStarted(XyModemTransfer::Protocol protocol,
                               XyModemTransfer::Direction direction,
                               const QString &fileName,
@@ -146,6 +165,18 @@ private:
     QString zmodemDirectory_;
     QStringList pendingZmodemUploadPaths_;
     QString pendingZmodemDownloadDirectory_;
+    struct AutomatedZmodemSession {
+        bool active = false;
+        ZmodemTransfer::Direction direction = ZmodemTransfer::Direction::Download;
+        QString downloadDirectory;
+        QStringList uploadPaths;
+        QStringList receivedFiles;
+        qint64 maxFileBytes = -1;
+        QString forcedError;
+        std::function<void(qint64, qint64)> onProgress;
+        std::function<void(bool, const QStringList &, const QString &)> onFinished;
+    };
+    AutomatedZmodemSession automatedZmodem_;
     TerminalCommandCompletion *commandCompletion_ = nullptr;
     bool processingOutput_ = false;
 };

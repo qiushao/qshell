@@ -1,8 +1,10 @@
 // CollapsibleDockWidget.cpp
 #include "CollapsibleDockWidget.h"
+#include "core/RemoteFileAccess.h"
 #include "ui/InterfaceTheme.h"
 #include "SftpFileTree.h"
 #include "SftpTextEditor.h"
+#include "ui/terminal/BaseTerminal.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QButtonGroup>
 #include <QEvent>
@@ -59,10 +61,14 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     contentWidget_->addWidget(sessionTree);
     setWidget(contentWidget_);
     connect(group, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *button) {
-        if (!terminal_) return;
+        if (!terminal_ || !fileViews_.contains(terminal_)) {
+            return;
+        }
         auto &view = fileViews_[terminal_];
         view.showFiles = button == filesButton_;
-        if (view.showFiles) view.tree->refreshRoot();
+        if (view.showFiles && view.tree->hasRoot()) {
+            view.tree->refreshRoot();
+        }
         updateFileView();
     });
 
@@ -74,28 +80,39 @@ CollapsibleDockWidget::CollapsibleDockWidget(QWidget *sessionTree, QWidget *pare
     connect(toggleButton_, &QPushButton::clicked, this, &CollapsibleDockWidget::toggleCollapse);
 }
 
-void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
-    if (terminal_ == terminal) return;
+void CollapsibleDockWidget::setTerminal(BaseTerminal *terminal) {
+    if (terminal_ == terminal) {
+        return;
+    }
     terminal_ = terminal;
-    if (terminal && !fileViews_.contains(terminal)) {
-        auto *tree = new SftpFileTree(contentWidget_, terminal);
+    RemoteFileAccess *access = terminal != nullptr ? terminal->remoteFileAccess() : nullptr;
+    if (terminal != nullptr && access != nullptr && !fileViews_.contains(terminal)) {
+        auto *ssh = qobject_cast<SSHTerminal *>(terminal);
+        auto *tree = new SftpFileTree(contentWidget_, access, ssh);
         contentWidget_->addWidget(tree);
         fileViews_.insert(terminal, {tree});
-        connect(terminal, &SSHTerminal::directoryListed, tree, &SftpFileTree::directoryListed);
-        connect(tree, &SftpFileTree::listDirectory, terminal, &SSHTerminal::listDirectory);
-        connect(tree, &SftpFileTree::openFile, terminal, [terminal](const QByteArray &path) {
-            if (!terminal->sftpHome().isEmpty()) SftpTextEditor::openFile(terminal, path);
+        connect(access, &RemoteFileAccess::directoryListed, tree, &SftpFileTree::onDirectoryListed);
+        connect(access, &RemoteFileAccess::requestProgress, tree, &SftpFileTree::onRequestProgress);
+        connect(tree, &SftpFileTree::listDirectory, access, &RemoteFileAccess::listDirectory);
+        connect(tree, &SftpFileTree::openFile, access, [access](const QByteArray &path) {
+            if (access->isAvailable()) {
+                SftpTextEditor::openFile(access, path);
+            }
         });
-        connect(terminal, &SSHTerminal::sftpHomeChanged, this, [this, terminal, tree] {
-            if (terminal->sftpHome().isEmpty()) {
+        connect(access, &RemoteFileAccess::availabilityChanged, this, [this, terminal, access, tree] {
+            if (!access->isAvailable()) {
                 tree->setRootPath({});
                 fileViews_[terminal].showFiles = false;
             }
-            if (terminal_ == terminal) updateFileView();
+            if (terminal_ == terminal) {
+                updateFileView();
+            }
         });
         connect(terminal, &QObject::destroyed, this, [this, terminal, tree] {
             fileViews_.remove(terminal);
-            if (!terminal_) updateFileView();
+            if (!terminal_) {
+                updateFileView();
+            }
             tree->deleteLater();
         });
     }
@@ -103,22 +120,31 @@ void CollapsibleDockWidget::setTerminal(SSHTerminal *terminal) {
 }
 
 void CollapsibleDockWidget::openDirectory(const QByteArray &path) {
-    if (!terminal_ || terminal_->sftpHome().isEmpty()) return;
+    RemoteFileAccess *access = terminal_ != nullptr ? terminal_->remoteFileAccess() : nullptr;
+    if (!terminal_ || !access || !access->isAvailable() || !fileViews_.contains(terminal_)) {
+        return;
+    }
     auto &view = fileViews_[terminal_];
-    if (collapsed_) toggleCollapse();
+    if (collapsed_) {
+        toggleCollapse();
+    }
     view.showFiles = true;
     updateFileView();
     view.tree->openDirectory(path);
 }
 
 void CollapsibleDockWidget::updateFileView() {
-    const bool available = terminal_ && !terminal_->sftpHome().isEmpty();
+    RemoteFileAccess *access = terminal_ != nullptr ? terminal_->remoteFileAccess() : nullptr;
+    const bool available = terminal_ != nullptr && access != nullptr && access->isAvailable() &&
+                           fileViews_.contains(terminal_);
     filesButton_->setEnabled(available);
     const auto view = fileViews_.value(terminal_);
     if (available && view.showFiles) {
         filesButton_->setChecked(true);
         contentWidget_->setCurrentWidget(view.tree);
-        if (!view.tree->hasRoot()) view.tree->setRootPath(terminal_->sftpHome());
+        if (!view.tree->hasRoot()) {
+            view.tree->setRootPath(access->initialRootPath());
+        }
     } else {
         sessionsButton_->setChecked(true);
         contentWidget_->setCurrentIndex(0);

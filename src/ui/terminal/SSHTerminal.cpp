@@ -3,9 +3,11 @@
 #include "WindowsX11Server.h"
 #endif
 #include "qtermwidget.h"
+#include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDebug>
 #include <QMessageBox>
+#include <QSet>
 #include <QTimer>
 #include <QUuid>
 #include <utility>
@@ -20,6 +22,88 @@ constexpr qsizetype sshPacketBytes = 32700;
 QByteArray temporarySibling(const QByteArray &path) {
     return path.first(path.lastIndexOf('/') + 1) + ".qshell-" + QUuid::createUuid().toByteArray(QUuid::Id128);
 }
+
+class SshFileAccess final : public RemoteFileAccess {
+public:
+    explicit SshFileAccess(SSHTerminal *terminal)
+        : RemoteFileAccess(terminal), terminal_(terminal) {
+        QObject::connect(terminal_, &SSHTerminal::sftpHomeChanged, this, [this]() {
+            if (terminal_->sftpHome().isEmpty()) {
+                writeRequests_.clear();
+            }
+            emit availabilityChanged();
+        });
+        QObject::connect(terminal_, &SSHTerminal::directoryListed, this,
+                         [this](quint64 requestId, const QList<SftpEntry> &entries, int error) {
+                             emit directoryListed(requestId, entries, {}, error);
+                         });
+        QObject::connect(terminal_, &SSHTerminal::fileTransferred, this,
+                         [this](quint64 requestId, const QByteArray &contents, int error, bool writable) {
+                             const bool wasWrite = writeRequests_.remove(requestId);
+                             RemoteFileError code = RemoteFileError::None;
+                             QString message;
+                             if (error == SSHTerminal::fileTooLarge) {
+                                 code = RemoteFileError::FileTooLarge;
+                             } else if (error == SSHTerminal::notRegularFile) {
+                                 code = RemoteFileError::NotRegularFile;
+                             } else if (error != 0) {
+                                 code = RemoteFileError::Other;
+                                 message = (wasWrite
+                                                    ? QCoreApplication::translate("SftpTextEditor",
+                                                                                  "Cannot save file (SFTP error %1).")
+                                                    : QCoreApplication::translate("SftpTextEditor",
+                                                                                  "Cannot read file (SFTP error %1)."))
+                                                   .arg(error);
+                             }
+                             emit fileTransferred(requestId, contents, code, message, writable);
+                         });
+    }
+
+    [[nodiscard]] bool isAvailable() const override {
+        return terminal_ != nullptr && !terminal_->sftpHome().isEmpty();
+    }
+
+    [[nodiscard]] QByteArray initialRootPath() const override {
+        return terminal_ != nullptr ? terminal_->sftpHome() : QByteArray();
+    }
+
+    [[nodiscard]] qint64 maxEditorBytes() const override {
+        return SSHTerminal::maxEditorBytes;
+    }
+
+    [[nodiscard]] QObject *sessionIdentity() const override {
+        return terminal_;
+    }
+
+    [[nodiscard]] bool supportsFullFileManagement() const override {
+        return true;
+    }
+
+    void listDirectory(quint64 requestId, const QByteArray &path) override {
+        if (terminal_ != nullptr) {
+            terminal_->listDirectory(requestId, path);
+        }
+    }
+
+    quint64 readFile(const QByteArray &path) override {
+        return terminal_ != nullptr ? terminal_->readFile(path) : 0;
+    }
+
+    quint64 writeFile(const QByteArray &path, const QByteArray &contents) override {
+        if (terminal_ == nullptr) {
+            return 0;
+        }
+        const quint64 id = terminal_->writeFile(path, contents);
+        if (id != 0) {
+            writeRequests_.insert(id);
+        }
+        return id;
+    }
+
+private:
+    SSHTerminal *terminal_;
+    QSet<quint64> writeRequests_;
+};
 }
 
 // ==================== SSHTerminal ====================
@@ -38,6 +122,11 @@ SSHTerminal::SSHTerminal(const SessionData &session, QWidget *parent)
     QObject::connect(this, &QTermWidget::termSizeChange, [this](int lines, int columns) {
         resizePty(columns, lines);
     });
+    fileAccess_ = new SshFileAccess(this);
+}
+
+RemoteFileAccess *SSHTerminal::remoteFileAccess() {
+    return fileAccess_;
 }
 
 SSHTerminal::~SSHTerminal() {

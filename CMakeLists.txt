@@ -30,6 +30,16 @@ find_package(Qt6 COMPONENTS
         Svg
         REQUIRED)
 
+find_package(ZLIB QUIET)
+if (ZLIB_FOUND)
+    set(QSHELL_ZLIB_TARGET ZLIB::ZLIB)
+else ()
+    find_package(Qt6 COMPONENTS ZlibPrivate QUIET)
+    if (TARGET Qt6::ZlibPrivate)
+        set(QSHELL_ZLIB_TARGET Qt6::ZlibPrivate)
+    endif ()
+endif ()
+
 # clang-tidy
 option(QSLOG_CLANG_TIDY_ENABLE "run clang-tidy" ON)
 if(QSLOG_CLANG_TIDY_ENABLE AND ${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
@@ -39,6 +49,9 @@ if(QSLOG_CLANG_TIDY_ENABLE AND ${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 endif()
 
 add_subdirectory(third_party)
+if (QSHELL_ZLIB_TARGET)
+    add_compile_definitions(QSHELL_HAS_ZLIB)
+endif ()
 add_subdirectory(src)
 
 include(CTest)

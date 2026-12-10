@@ -66,7 +66,11 @@ public:
 
 }
 
-SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal) : QWidget(parent), terminal_(terminal) {
+SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal)
+    : SftpFileTree(parent, terminal ? terminal->remoteFileAccess() : nullptr, terminal) {}
+
+SftpFileTree::SftpFileTree(QWidget *parent, RemoteFileAccess *access, SSHTerminal *terminal)
+    : QWidget(parent), access_(access), terminal_(terminal) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     tree_ = new QTreeWidget(this);
@@ -126,6 +130,8 @@ void SftpFileTree::setRootPath(const QByteArray &path, bool showRoot) {
         delete job_;
         job_ = nullptr;
         status_->hide();
+    } else if (!job_) {
+        status_->hide();
     }
     revealPath_.clear();
     revealParent_ = QPersistentModelIndex();
@@ -156,7 +162,7 @@ void SftpFileTree::openDirectory(const QByteArray &path) {
     // Keep the login tree for its descendants. A directory outside the tree
     // (or reachable only by its exact path) can be opened as a new root.
     if (rootPath_.isEmpty() || (path != rootPath_ && !path.startsWith(childPath(rootPath_, {})))) {
-        const auto home = terminal_ ? terminal_->sftpHome() : QByteArray();
+        const auto home = access_ ? access_->initialRootPath() : QByteArray();
         if (home.isEmpty() || (path != home && !path.startsWith(childPath(home, {})))) return openAsRoot(path);
         setRootPath(home);
     }
@@ -197,9 +203,29 @@ QString SftpFileTree::errorText(int error) {
 }
 
 void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error) {
+    onDirectoryListed(requestId, entries, {}, error);
+}
+
+void SftpFileTree::onRequestProgress(quint64 requestId, const QString &stage, qint64 transferred, qint64 total) {
+    if (job_ || !pending_.contains(requestId)) return;
+    if (stage.isEmpty()) {
+        status_->hide();
+        return;
+    }
+    if (total > 0 && transferred >= 0) {
+        const int percent = static_cast<int>(qBound(qint64(0), (transferred * 100) / total, qint64(100)));
+        status_->setText(QStringLiteral("%1 (%2%)").arg(stage).arg(percent));
+    } else {
+        status_->setText(stage);
+    }
+    status_->show();
+}
+
+void SftpFileTree::onDirectoryListed(quint64 requestId, const QList<RemoteFileEntry> &entries, const QString &error, int rawErrorCode) {
     // Deleting an ancestor invalidates its persistent indexes, even when a
     // different item with the same path has since appeared in the tree.
     auto *parent = tree_->itemFromIndex(pending_.take(requestId));
+    if (pending_.isEmpty() && !job_) status_->hide();
     if (!parent) return;
 
     QHash<QByteArray, QTreeWidgetItem *> existing;
@@ -212,10 +238,11 @@ void SftpFileTree::directoryListed(quint64 requestId, const QList<SftpEntry> &en
         }
     }
     const bool navigating = !revealPath_.isEmpty() && revealParent_ == tree_->indexFromItem(parent);
-    if (error) {
+    if (rawErrorCode != 0 || !error.isEmpty()) {
         if (navigating) return openAsRoot(revealPath_);
-        auto *message = new QTreeWidgetItem(parent, {errorText(error)});
-        message->setData(0, ErrorRole, error);
+        const QString text = !error.isEmpty() ? error : errorText(rawErrorCode);
+        auto *message = new QTreeWidgetItem(parent, {text});
+        message->setData(0, ErrorRole, rawErrorCode != 0 ? QVariant(rawErrorCode) : QVariant(text));
         return;
     }
 
@@ -265,7 +292,7 @@ void SftpFileTree::changeEvent(QEvent *event) {
         showHiddenAction_->setText(tr("Show hidden files"));
         for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
             const auto error = (*it)->data(0, ErrorRole);
-            if (error.isValid()) (*it)->setText(0, errorText(error.toInt()));
+            if (error.isValid() && error.typeId() == QMetaType::Int) (*it)->setText(0, errorText(error.toInt()));
         }
     }
 }
@@ -539,11 +566,19 @@ void SftpFileTree::showMenu(const QPoint &position) {
         tree_->setCurrentItem(nullptr);
         tree_->clearSelection();
     } else if (!item->isSelected()) {
-        tree_->setCurrentItem(tree_->indexFromItem(item) == tree_->rootIndex() ? nullptr : item);
+        auto *target = tree_->indexFromItem(item) == tree_->rootIndex() ? nullptr : item;
+        if (target != nullptr) {
+            tree_->setCurrentItem(target, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        } else {
+            tree_->setCurrentItem(nullptr);
+            tree_->clearSelection();
+        }
     }
     const QPersistentModelIndex index(tree_->indexFromItem(item));
-    const bool valid = terminal_ && index.data(PathRole).isValid();
-    const auto entries = terminal_ ? selectedEntries() : QList<QPersistentModelIndex>();
+    const bool fullManagement = terminal_ != nullptr && (!access_ || access_->supportsFullFileManagement());
+    const bool hasBackend = terminal_ != nullptr || access_ != nullptr;
+    const bool valid = hasBackend && index.data(PathRole).isValid();
+    const auto entries = fullManagement ? selectedEntries() : QList<QPersistentModelIndex>();
     const bool entry = valid && index.parent().isValid();
     const bool single = entries.size() <= 1;
     const auto dir = item && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator ? index : QPersistentModelIndex(index.parent());
@@ -553,7 +588,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     auto action = [&](const QString &text, bool enabled, auto callback, const QKeySequence &shortcut = {}) {
         auto *act = menu->addAction(text, this, [this, index, callback] {
-            if (index.isValid() && terminal_ && !job_) callback();
+            if (index.isValid() && (terminal_ || access_) && !job_) callback();
         });
         if (!shortcut.isEmpty()) {
             act->setShortcut(shortcut);
@@ -561,31 +596,33 @@ void SftpFileTree::showMenu(const QPoint &position) {
         }
         act->setEnabled(enabled && !job_);
     };
-    action(tr("Copy"), !entries.isEmpty(), [this, entries] {
-        QList<QByteArray> paths;
-        for (const auto &itemIndex : entries) {
-            if (itemIndex.isValid()) paths.append(itemIndex.data(PathRole).toByteArray());
-        }
-        copy(paths);
-    }, QKeySequence::Copy);
-    action(tr("Paste"), valid && !clipboardFiles(QApplication::clipboard()->mimeData()).isEmpty(),
-           [this, directory] { paste(directory); }, QKeySequence::Paste);
-    menu->addSeparator();
-    action(tr("Create directory"), valid, [this, dir] { editName(dir, tr("Create directory"), false, true); });
-    action(tr("Create file"), valid, [this, dir] { editName(dir, tr("Create file"), false, false); });
-    action(tr("Rename"), entry && single, [this, index] { editName(index, tr("Rename"), true, false); });
-    action(tr("Delete"), !entries.isEmpty(), [this, entries] {
-        QList<QPersistentModelIndex> validEntries;
-        for (const auto &itemIndex : entries) {
-            if (itemIndex.isValid()) validEntries.append(itemIndex);
-        }
-        confirmDelete(validEntries);
-    }, QKeySequence::Delete);
-    menu->addSeparator();
-    action(tr("Open in terminal"), valid, [this, directory] { openInTerminal(directory); });
-    action(tr("Properties"), valid && single, [this, path] { properties(path); });
-    menu->addSeparator();
-    action(tr("Refresh"), terminal_ && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });
+    if (fullManagement) {
+        action(tr("Copy"), !entries.isEmpty(), [this, entries] {
+            QList<QByteArray> paths;
+            for (const auto &itemIndex : entries) {
+                if (itemIndex.isValid()) paths.append(itemIndex.data(PathRole).toByteArray());
+            }
+            copy(paths);
+        }, QKeySequence::Copy);
+        action(tr("Paste"), valid && !clipboardFiles(QApplication::clipboard()->mimeData()).isEmpty(),
+               [this, directory] { paste(directory); }, QKeySequence::Paste);
+        menu->addSeparator();
+        action(tr("Create directory"), valid, [this, dir] { editName(dir, tr("Create directory"), false, true); });
+        action(tr("Create file"), valid, [this, dir] { editName(dir, tr("Create file"), false, false); });
+        action(tr("Rename"), entry && single, [this, index] { editName(index, tr("Rename"), true, false); });
+        action(tr("Delete"), !entries.isEmpty(), [this, entries] {
+            QList<QPersistentModelIndex> validEntries;
+            for (const auto &itemIndex : entries) {
+                if (itemIndex.isValid()) validEntries.append(itemIndex);
+            }
+            confirmDelete(validEntries);
+        }, QKeySequence::Delete);
+        menu->addSeparator();
+        action(tr("Open in terminal"), valid, [this, directory] { openInTerminal(directory); });
+        action(tr("Properties"), valid && single, [this, path] { properties(path); });
+        menu->addSeparator();
+    }
+    action(tr("Refresh"), hasBackend && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });
     menu->addAction(showHiddenAction_);
     menu->popup(tree_->viewport()->mapToGlobal(position));
 }

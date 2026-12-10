@@ -1,4 +1,5 @@
 #include "SerialTerminal.h"
+#include "core/SerialFileAccess.h"
 #include "qtermwidget.h"
 #include <QDebug>
 #include <QEvent>
@@ -21,6 +22,30 @@ SerialTerminal::SerialTerminal(const SessionData &session, QWidget *parent) : Ba
         setFocusProxy(binaryInput_);
         binaryInput_->installEventFilter(this);
         QObject::connect(binaryInput_, &QLineEdit::returnPressed, this, &SerialTerminal::sendBinaryInput);
+    } else {
+        SerialFileAccess::Transport transport;
+        transport.sessionIdentity = this;
+        transport.isConnected = [this]() { return isConnect(); };
+        transport.baudRate = [this]() { return sessionData_.serialConfig.baudRate; };
+        transport.isManualTransferBusy = [this]() { return isManualFileTransferBusy(); };
+        transport.writeRaw = [this](const QByteArray &data) { writeToBackend(data); };
+        transport.beginZmodemDownload =
+                [this](const QString &directory,
+                       const qint64 maxFileBytes,
+                       std::function<void(qint64, qint64)> onProgress,
+                       std::function<void(bool, const QStringList &, const QString &)> onFinished) {
+                    return beginAutomatedZmodemDownload(
+                            directory, maxFileBytes, std::move(onProgress), std::move(onFinished));
+                };
+        transport.beginZmodemUpload =
+                [this](const QString &filePath,
+                       std::function<void(qint64, qint64)> onProgress,
+                       std::function<void(bool, const QStringList &, const QString &)> onFinished) {
+                    return beginAutomatedZmodemUpload(
+                            filePath, std::move(onProgress), std::move(onFinished));
+                };
+        transport.cancelZmodem = [this]() { cancelAutomatedZmodem(); };
+        fileAccess_ = new SerialFileAccess(std::move(transport), this);
     }
 
     // 把串口传过来的数据传给终端
@@ -34,7 +59,30 @@ SerialTerminal::SerialTerminal(const SessionData &session, QWidget *parent) : Ba
 }
 
 SerialTerminal::~SerialTerminal() {
+    if (fileAccess_ != nullptr) {
+        delete fileAccess_;
+        fileAccess_ = nullptr;
+    }
     delete serial_;
+}
+
+RemoteFileAccess *SerialTerminal::remoteFileAccess() {
+    return fileAccess_;
+}
+
+bool SerialTerminal::isFileAccessBusy() const {
+    return fileAccess_ != nullptr && fileAccess_->isBusy();
+}
+
+bool SerialTerminal::isFileAccessInZmodemPhase() const {
+    return fileAccess_ != nullptr && fileAccess_->isInZmodemPhase();
+}
+
+QByteArray SerialTerminal::consumeFileAccessBackendData(const QByteArray &data) {
+    if (fileAccess_ == nullptr) {
+        return data;
+    }
+    return fileAccess_->consumeBackendData(data);
 }
 
 void SerialTerminal::connect() {
@@ -47,6 +95,9 @@ void SerialTerminal::connect() {
     connect_ = serial_->open(QIODevice::ReadWrite);
     if (connect_) {
         qDebug() << "open serial " << sessionData_.name << " sucess";
+        if (fileAccess_ != nullptr) {
+            fileAccess_->notifyConnectionChanged(true);
+        }
     } else {
         QMessageBox::critical(this, tr("Error"), serial_->errorString());
     }
@@ -54,6 +105,9 @@ void SerialTerminal::connect() {
 
 void SerialTerminal::disconnect() {
     connect_ = false;
+    if (fileAccess_ != nullptr) {
+        fileAccess_->notifyConnectionChanged(false);
+    }
     if (binaryInput_ != nullptr) {
         binaryInput_->clear();
     }

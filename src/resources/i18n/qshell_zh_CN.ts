@@ -1,4 +1,5 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
     <context>
         <name>BaseTerminal</name>
@@ -247,6 +248,22 @@
 %1
 
 错误: %2</translation>
+        </message>
+        <message>
+            <source>File exceeds the editor limit.</source>
+            <translation>文件超过编辑器大小限制。</translation>
+        </message>
+        <message>
+            <source>Unexpected ZMODEM transfer direction.</source>
+            <translation>意外的 ZMODEM 传输方向。</translation>
+        </message>
+        <message>
+            <source>Unexpected multiple files in ZMODEM download.</source>
+            <translation>ZMODEM 下载意外包含多个文件。</translation>
+        </message>
+        <message>
+            <source>ZMODEM transfer canceled.</source>
+            <translation>ZMODEM 传输已取消。</translation>
         </message>
     </context>
     <context>
@@ -1534,10 +1551,6 @@ Remove the old entry from:
             <translation>无法写入下载文件</translation>
         </message>
         <message>
-            <source>Invalid ZMODEM session ending.</source>
-            <translation>无效的 ZMODEM 会话结束数据。</translation>
-        </message>
-        <message>
             <source>The remote side canceled the ZMODEM transfer.</source>
             <translation>远端已取消 ZMODEM 传输。</translation>
         </message>
@@ -1814,6 +1827,22 @@ Remove the old entry from:
             <source>Save changes before closing?</source>
             <translation>关闭前保存修改吗？</translation>
         </message>
+        <message>
+            <source>Cannot read file.</source>
+            <translation>无法读取文件。</translation>
+        </message>
+        <message>
+            <source>Cannot save file.</source>
+            <translation>无法保存文件。</translation>
+        </message>
+        <message>
+            <source>File exceeds the %1 KiB editor limit.</source>
+            <translation>文件超过编辑器的 %1 KiB 大小限制。</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>保存结果未确认，请重新打开文件核对</translation>
+        </message>
     </context>
     <context>
         <name>PlainTextEditor</name>
@@ -1926,6 +1955,213 @@ Remove the old entry from:
         <message>
             <source>End of search range</source>
             <translation>已到达查找范围边界</translation>
+        </message>
+    </context>
+    <context>
+        <name>SerialFileAccess</name>
+        <message>
+            <source>Cannot create local temporary directory.</source>
+            <translation>无法创建本地临时目录。</translation>
+        </message>
+        <message>
+            <source>Cannot create temporary file in target directory.</source>
+            <translation>无法在目标目录中创建临时文件。</translation>
+        </message>
+        <message>
+            <source>Cannot determine file size.</source>
+            <translation>无法获取文件大小。</translation>
+        </message>
+        <message>
+            <source>Cannot list directory losslessly: raw serial channel alters bytes and neither base64 nor od is available.</source>
+            <translation>无法无损列出目录：原始串口通道会修改字节，且设备缺少 base64 和 od。</translation>
+        </message>
+        <message>
+            <source>Cannot open downloaded file.</source>
+            <translation>无法打开已下载的文件。</translation>
+        </message>
+        <message>
+            <source>Cannot prepare file for saving.</source>
+            <translation>无法准备保存文件。</translation>
+        </message>
+        <message>
+            <source>Cannot read directory.</source>
+            <translation>无法读取目录。</translation>
+        </message>
+        <message>
+            <source>Cannot read downloaded verification file.</source>
+            <translation>无法读取用于校验的下载文件。</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: incomplete data or byte modification detected.</source>
+            <translation>无法无损读取文件：检测到数据不完整或字节转换。</translation>
+        </message>
+        <message>
+            <source>Cannot read file losslessly: the serial channel alters raw bytes (such as newline conversion) and neither sz, base64, nor od is available.</source>
+            <translation>无法无损读取文件：串口通道会修改原始字节（如换行转换），且设备缺少 sz、base64 和 od。</translation>
+        </message>
+        <message>
+            <source>Cannot verify uploaded file before replacing target; save aborted.</source>
+            <translation>无法在替换目标前完成文件校验，已停止保存。</translation>
+        </message>
+        <message>
+            <source>Cannot write temporary upload file.</source>
+            <translation>无法写入本地临时上传文件。</translation>
+        </message>
+        <message>
+            <source>Checking file metadata…</source>
+            <translation>正在检查文件信息…</translation>
+        </message>
+        <message>
+            <source>Decompressing on device…</source>
+            <translation>正在设备上解压…</translation>
+        </message>
+        <message>
+            <source>Detecting device capabilities…</source>
+            <translation>正在探测设备能力…</translation>
+        </message>
+        <message>
+            <source>Device failed to decompress uploaded file.</source>
+            <translation>设备解压上传文件失败。</translation>
+        </message>
+        <message>
+            <source>Device failed to write file chunk %1.</source>
+            <translation>设备写入第 %1 块数据失败。</translation>
+        </message>
+        <message>
+            <source>Device shell did not respond. Please log in and return to an idle shell prompt, then retry.</source>
+            <translation>设备 shell 未响应。请先登录设备并返回空闲 shell 提示符后重试。</translation>
+        </message>
+        <message>
+            <source>Directory does not exist.</source>
+            <translation>目录不存在。</translation>
+        </message>
+        <message>
+            <source>Failed to decompress file data from device.</source>
+            <translation>解压设备返回的文件数据失败。</translation>
+        </message>
+        <message>
+            <source>Failed to parse directory listing from device.</source>
+            <translation>解析设备返回的目录列表失败。</translation>
+        </message>
+        <message>
+            <source>Failed to prepare temporary file on device.</source>
+            <translation>在设备上准备临时文件失败。</translation>
+        </message>
+        <message>
+            <source>Failed to read file data from device.</source>
+            <translation>从设备读取文件数据失败。</translation>
+        </message>
+        <message>
+            <source>Failed to replace target file on device.</source>
+            <translation>替换设备上的目标文件失败。</translation>
+        </message>
+        <message>
+            <source>File does not exist.</source>
+            <translation>文件不存在。</translation>
+        </message>
+        <message>
+            <source>Listing directory…</source>
+            <translation>正在读取目录…</translation>
+        </message>
+        <message>
+            <source>Loading…</source>
+            <translation>正在读取…</translation>
+        </message>
+        <message>
+            <source>No supported file read tool is available on the device.</source>
+            <translation>设备上没有可用的文件读取工具。</translation>
+        </message>
+        <message>
+            <source>No supported file write tool is available on the device.</source>
+            <translation>设备上没有可用的文件写入工具。</translation>
+        </message>
+        <message>
+            <source>Not a directory.</source>
+            <translation>不是目录。</translation>
+        </message>
+        <message>
+            <source>Permission denied</source>
+            <translation>权限不足</translation>
+        </message>
+        <message>
+            <source>Permission denied.</source>
+            <translation>权限不足。</translation>
+        </message>
+        <message>
+            <source>Preparing to save…</source>
+            <translation>正在准备保存…</translation>
+        </message>
+        <message>
+            <source>Probing device shell…</source>
+            <translation>正在探测设备 shell…</translation>
+        </message>
+        <message>
+            <source>Replacing target file…</source>
+            <translation>正在替换目标文件…</translation>
+        </message>
+        <message>
+            <source>Save result unconfirmed; please reopen the file to verify.</source>
+            <translation>保存结果未确认，请重新打开文件核对</translation>
+        </message>
+        <message>
+            <source>Saving…</source>
+            <translation>正在保存…</translation>
+        </message>
+        <message>
+            <source>Serial file operation timed out.</source>
+            <translation>串口文件操作超时。</translation>
+        </message>
+        <message>
+            <source>Serial operation timed out.</source>
+            <translation>串口操作超时。</translation>
+        </message>
+        <message>
+            <source>Serial port disconnected.</source>
+            <translation>串口连接已断开。</translation>
+        </message>
+        <message>
+            <source>Serial port is busy with another transfer.</source>
+            <translation>串口忙，正在进行其他文件传输。</translation>
+        </message>
+        <message>
+            <source>Serial port is disconnected.</source>
+            <translation>串口未连接。</translation>
+        </message>
+        <message>
+            <source>Target file is not writable.</source>
+            <translation>目标文件不可写。</translation>
+        </message>
+        <message>
+            <source>Target file no longer exists.</source>
+            <translation>目标文件已不存在。</translation>
+        </message>
+        <message>
+            <source>Testing raw serial channel transparency…</source>
+            <translation>正在测试串口原始通道透明性…</translation>
+        </message>
+        <message>
+            <source>Uploaded file checksum mismatch; original file was not modified.</source>
+            <translation>上传文件校验不一致，原文件未被修改。</translation>
+        </message>
+        <message>
+            <source>Uploaded file verification failed; original file was not modified.</source>
+            <translation>上传文件校验失败，原文件未被修改。</translation>
+        </message>
+        <message>
+            <source>Verifying saved data…</source>
+            <translation>正在校验保存的数据…</translation>
+        </message>
+        <message>
+            <source>Verifying…</source>
+            <translation>正在校验…</translation>
+        </message>
+        <message>
+            <source>ZMODEM file download failed.</source>
+            <translation>ZMODEM 下载文件失败。</translation>
+        </message>
+        <message>
+            <source>ZMODEM file upload failed.</source>
+            <translation>ZMODEM 上传文件失败。</translation>
         </message>
     </context>
 </TS>

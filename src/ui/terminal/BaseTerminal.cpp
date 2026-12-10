@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -199,6 +200,10 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
             });
     QObject::connect(this, &QTermWidget::sendData, this,
                      [this](const char *data, int size) {
+                         if (isFileAccessBusy()) {
+                             commandCompletion_->reset();
+                             return;
+                         }
                          if (xyModemTransfer_->isActive()) {
                              commandCompletion_->reset();
                              if (size == 1 && data[0] == 0x03) {
@@ -294,7 +299,7 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
                      &ZmodemTransfer::terminalDataReady,
                      this,
                      [this](const QByteArray &data) {
-                         displayTerminalData(data);
+                         handleTerminalOutputFromZmodem(data);
                      });
     QObject::connect(zmodemTransfer_, &ZmodemTransfer::detected,
                      this, [this](ZmodemTransfer::Direction direction) {
@@ -306,8 +311,18 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
                      this, &BaseTerminal::onZmodemFileStarted);
     QObject::connect(zmodemTransfer_, &ZmodemTransfer::fileProgress,
                      this, &BaseTerminal::onZmodemFileProgress);
+    QObject::connect(zmodemTransfer_, &ZmodemTransfer::fileFinished,
+                     this, [this](ZmodemTransfer::Direction, const QString &filePath) {
+                         if (automatedZmodem_.active) {
+                             automatedZmodem_.receivedFiles.append(filePath);
+                         }
+                     });
     QObject::connect(zmodemTransfer_, &ZmodemTransfer::transferFinished,
                      this, [this](ZmodemTransfer::Direction direction, int fileCount) {
+                         if (automatedZmodem_.active) {
+                             finishAutomatedZmodem(true, {});
+                             return;
+                         }
                          closeZmodemProgress();
                          QTimer::singleShot(0, this, [this, direction, fileCount]() {
                              const QString action =
@@ -324,10 +339,24 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
                      });
     QObject::connect(zmodemTransfer_, &ZmodemTransfer::transferCanceled,
                      this, [this](ZmodemTransfer::Direction) {
+                         if (automatedZmodem_.active) {
+                             const QString error = automatedZmodem_.forcedError.isEmpty()
+                                                           ? tr("ZMODEM transfer canceled.")
+                                                           : automatedZmodem_.forcedError;
+                             finishAutomatedZmodem(false, error);
+                             return;
+                         }
                          closeZmodemProgress();
                      });
     QObject::connect(zmodemTransfer_, &ZmodemTransfer::transferFailed,
                      this, [this](ZmodemTransfer::Direction, const QString &message) {
+                         if (automatedZmodem_.active) {
+                             const QString error = automatedZmodem_.forcedError.isEmpty()
+                                                           ? message
+                                                           : automatedZmodem_.forcedError;
+                             finishAutomatedZmodem(false, error);
+                             return;
+                         }
                          closeZmodemProgress();
                          QTimer::singleShot(0, this, [this, message]() {
                              QMessageBox::warning(this,
@@ -343,6 +372,7 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
 BaseTerminal::~BaseTerminal() {
     // 确保关闭日志文件
     stopLogging();
+    cancelAutomatedZmodem();
     closeXyModemProgress();
     closeZmodemProgress();
 
@@ -478,8 +508,84 @@ bool BaseTerminal::isBinarySerial() const {
            sessionData_.serialConfig.dataMode == SerialDataMode::Bin;
 }
 
+bool BaseTerminal::isManualFileTransferBusy() const {
+    if (xyModemTransfer_->isActive() || pendingXyModemCommand_ != XyModemCommand::None) {
+        return true;
+    }
+    if (!automatedZmodem_.active &&
+        (zmodemTransfer_->isActive() || !pendingZmodemUploadPaths_.isEmpty() ||
+         !pendingZmodemDownloadDirectory_.isEmpty())) {
+        return true;
+    }
+    return false;
+}
+
+bool BaseTerminal::beginAutomatedZmodemDownload(
+        const QString &directory,
+        const qint64 maxFileBytes,
+        std::function<void(qint64, qint64)> onProgress,
+        std::function<void(bool, const QStringList &, const QString &)> onFinished) {
+    if (isBinarySerial() || !isConnect() || isManualFileTransferBusy() || automatedZmodem_.active) {
+        return false;
+    }
+    automatedZmodem_ = AutomatedZmodemSession{};
+    automatedZmodem_.active = true;
+    automatedZmodem_.direction = ZmodemTransfer::Direction::Download;
+    automatedZmodem_.downloadDirectory = directory;
+    automatedZmodem_.maxFileBytes = maxFileBytes;
+    automatedZmodem_.onProgress = std::move(onProgress);
+    automatedZmodem_.onFinished = std::move(onFinished);
+    return true;
+}
+
+bool BaseTerminal::beginAutomatedZmodemUpload(
+        const QString &filePath,
+        std::function<void(qint64, qint64)> onProgress,
+        std::function<void(bool, const QStringList &, const QString &)> onFinished) {
+    if (isBinarySerial() || !isConnect() || isManualFileTransferBusy() || automatedZmodem_.active) {
+        return false;
+    }
+    automatedZmodem_ = AutomatedZmodemSession{};
+    automatedZmodem_.active = true;
+    automatedZmodem_.direction = ZmodemTransfer::Direction::Upload;
+    automatedZmodem_.uploadPaths = {filePath};
+    automatedZmodem_.onProgress = std::move(onProgress);
+    automatedZmodem_.onFinished = std::move(onFinished);
+    return true;
+}
+
+void BaseTerminal::cancelAutomatedZmodem() {
+    if (!automatedZmodem_.active) {
+        return;
+    }
+    automatedZmodem_ = AutomatedZmodemSession{};
+    if (zmodemTransfer_->isActive()) {
+        zmodemTransfer_->cancel();
+    }
+}
+
+void BaseTerminal::finishAutomatedZmodem(const bool ok, const QString &error) {
+    auto callback = std::move(automatedZmodem_.onFinished);
+    const QStringList files = automatedZmodem_.receivedFiles;
+    automatedZmodem_ = AutomatedZmodemSession{};
+    if (callback) {
+        callback(ok, files, error);
+    }
+}
+
+void BaseTerminal::handleTerminalOutputFromZmodem(const QByteArray &data) {
+    if (isFileAccessBusy()) {
+        const QByteArray passthrough = consumeFileAccessBackendData(data);
+        if (!passthrough.isEmpty()) {
+            displayTerminalData(passthrough);
+        }
+        return;
+    }
+    displayTerminalData(data);
+}
+
 bool BaseTerminal::sendBinaryData(const QByteArray &data) {
-    if (!isConnect() || xyModemTransfer_->isActive() || zmodemTransfer_->isActive() ||
+    if (!isConnect() || isFileAccessBusy() || xyModemTransfer_->isActive() || zmodemTransfer_->isActive() ||
         pendingXyModemCommand_ != XyModemCommand::None) {
         return false;
     }
@@ -493,6 +599,10 @@ bool BaseTerminal::sendBinaryData(const QByteArray &data) {
 }
 
 void BaseTerminal::sendUserData(const QByteArray &data) {
+    if (isFileAccessBusy()) {
+        commandCompletion_->reset();
+        return;
+    }
     if (isConnect() && !isBinarySerial()) {
         // Replies generated while parsing terminal output are not user input.
         if (!processingOutput_) commandCompletion_->beforeSend(data);
@@ -525,6 +635,17 @@ void BaseTerminal::receiveBackendData(const QByteArray &data) {
         processPendingXyModemData(data);
         return;
     }
+    if (isFileAccessBusy()) {
+        if (isFileAccessInZmodemPhase()) {
+            zmodemTransfer_->enqueueData(data);
+            return;
+        }
+        const QByteArray passthrough = consumeFileAccessBackendData(data);
+        if (!passthrough.isEmpty()) {
+            displayTerminalData(passthrough);
+        }
+        return;
+    }
     displayBackendData(data);
 }
 
@@ -548,7 +669,7 @@ void BaseTerminal::displayTerminalData(
 
 bool BaseTerminal::prepareZmodemUpload(
         const QStringList &filePaths) {
-    if (isBinarySerial() || !isConnect() || zmodemTransfer_->isActive() || filePaths.isEmpty()) {
+    if (isBinarySerial() || !isConnect() || isFileAccessBusy() || zmodemTransfer_->isActive() || filePaths.isEmpty()) {
         return false;
     }
 
@@ -569,7 +690,7 @@ bool BaseTerminal::prepareZmodemUpload(
 
 bool BaseTerminal::prepareZmodemDownload(
         const QString &directoryPath) {
-    if (isBinarySerial() || !isConnect() || zmodemTransfer_->isActive()) {
+    if (isBinarySerial() || !isConnect() || isFileAccessBusy() || zmodemTransfer_->isActive()) {
         return false;
     }
 
@@ -670,6 +791,20 @@ void BaseTerminal::onZmodemDetected(
         return;
     }
 
+    if (automatedZmodem_.active) {
+        if (direction != automatedZmodem_.direction) {
+            automatedZmodem_.forcedError = tr("Unexpected ZMODEM transfer direction.");
+            zmodemTransfer_->reject();
+            return;
+        }
+        if (direction == ZmodemTransfer::Direction::Download) {
+            zmodemTransfer_->acceptDownload(automatedZmodem_.downloadDirectory);
+        } else {
+            zmodemTransfer_->acceptUpload(automatedZmodem_.uploadPaths);
+        }
+        return;
+    }
+
     const QString initialDirectory =
             zmodemDirectory_.isEmpty()
                     ? QDir::homePath()
@@ -726,6 +861,24 @@ void BaseTerminal::onZmodemFileStarted(
         qint64 size,
         int fileNumber,
         int fileCount) {
+    if (automatedZmodem_.active) {
+        if (direction == ZmodemTransfer::Direction::Download) {
+            if (fileNumber > 1) {
+                automatedZmodem_.forcedError = tr("Unexpected multiple files in ZMODEM download.");
+                zmodemTransfer_->cancel();
+                return;
+            }
+            if (automatedZmodem_.maxFileBytes >= 0 && size > automatedZmodem_.maxFileBytes) {
+                automatedZmodem_.forcedError = tr("File exceeds the editor limit.");
+                zmodemTransfer_->cancel();
+                return;
+            }
+        }
+        if (automatedZmodem_.onProgress) {
+            automatedZmodem_.onProgress(0, size);
+        }
+        return;
+    }
     closeZmodemProgress();
 
     zmodemProgressDirection_ = direction;
@@ -750,10 +903,22 @@ void BaseTerminal::onZmodemFileStarted(
 }
 
 void BaseTerminal::onZmodemFileProgress(
-        ZmodemTransfer::Direction,
+        ZmodemTransfer::Direction direction,
         const QString &,
         qint64 transferred,
         qint64 size) {
+    if (automatedZmodem_.active) {
+        if (direction == ZmodemTransfer::Direction::Download &&
+            automatedZmodem_.maxFileBytes >= 0 && transferred > automatedZmodem_.maxFileBytes) {
+            automatedZmodem_.forcedError = tr("File exceeds the editor limit.");
+            zmodemTransfer_->cancel();
+            return;
+        }
+        if (automatedZmodem_.onProgress) {
+            automatedZmodem_.onProgress(transferred, size);
+        }
+        return;
+    }
     if (zmodemProgress_ == nullptr) {
         return;
     }
@@ -829,7 +994,7 @@ void BaseTerminal::closeZmodemProgress() {
 
 void BaseTerminal::startXyModemSend(
         const XyModemTransfer::Protocol protocol) {
-    if (!isConnect() || pendingXyModemCommand_ != XyModemCommand::None || xyModemTransfer_->isActive() || zmodemTransfer_->isActive()) {
+    if (!isConnect() || isFileAccessBusy() || pendingXyModemCommand_ != XyModemCommand::None || xyModemTransfer_->isActive() || zmodemTransfer_->isActive()) {
         return;
     }
 
@@ -871,7 +1036,7 @@ QStringList BaseTerminal::selectXyModemSendFiles(
 
 void BaseTerminal::startXyModemReceive(
         const XyModemTransfer::Protocol protocol) {
-    if (!isConnect() || pendingXyModemCommand_ != XyModemCommand::None || xyModemTransfer_->isActive() || zmodemTransfer_->isActive()) {
+    if (!isConnect() || isFileAccessBusy() || pendingXyModemCommand_ != XyModemCommand::None || xyModemTransfer_->isActive() || zmodemTransfer_->isActive()) {
         return;
     }
 
@@ -1072,7 +1237,7 @@ void BaseTerminal::closeXyModemProgress() {
 
 void BaseTerminal::populateFileTransferMenu(QMenu *menu) {
     const bool canStartFileTransfer =
-            !isBinarySerial() && isConnect() && pendingXyModemCommand_ == XyModemCommand::None && !xyModemTransfer_->isActive() && !zmodemTransfer_->isActive();
+            !isBinarySerial() && isConnect() && !isFileAccessBusy() && pendingXyModemCommand_ == XyModemCommand::None && !xyModemTransfer_->isActive() && !zmodemTransfer_->isActive();
 
     QAction *sendXmodemAction =
             menu->addAction(

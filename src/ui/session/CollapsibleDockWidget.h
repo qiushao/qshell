@@ -8,11 +8,11 @@
 #include <QPushButton>
 #include <QWidget>
 
+class BaseTerminal;
 class QLabel;
 class QStackedWidget;
 class QToolButton;
 class SftpFileTree;
-class SSHTerminal;
 
 class CollapsibleDockWidget : public QDockWidget {
     Q_OBJECT
@@ -25,7 +25,7 @@ public:
 
     explicit CollapsibleDockWidget(QWidget *sessionTree, QWidget *parent = nullptr);
     void openDirectory(const QByteArray &path);
-    void setTerminal(SSHTerminal *terminal);
+    void setTerminal(BaseTerminal *terminal);
     [[nodiscard]] bool isCollapsed() const { return collapsed_; }
     [[nodiscard]] int expandedWidth() const { return expandedWidth_; }
     void setExpandedWidth(int width);
@@ -49,8 +49,8 @@ private:
         SftpFileTree *tree = nullptr;
         bool showFiles = false;
     };
-    QHash<SSHTerminal *, FileView> fileViews_;
-    QPointer<SSHTerminal> terminal_;
+    QHash<BaseTerminal *, FileView> fileViews_;
+    QPointer<BaseTerminal> terminal_;
     QWidget *titleBar_;
     QLabel *title_;
     int expandedWidth_;
