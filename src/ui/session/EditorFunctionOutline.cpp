@@ -46,6 +46,7 @@ FunctionQuery functionQuery(EditorLanguage language) {
         )"};
         case EditorLanguage::Ini:
         case EditorLanguage::Json:
+        case EditorLanguage::Xml:
         case EditorLanguage::PlainText: return {};
     }
     return {};

@@ -19,6 +19,7 @@ protected:
 
 private:
     void moveLines(bool up);
+    void deleteLines();
     void toggleLineComment();
     void highlightCurrentLine();
     void updateFontMetrics();

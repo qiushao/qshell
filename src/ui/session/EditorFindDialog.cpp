@@ -217,6 +217,7 @@ void EditorFindDialog::selectMatch(int index) {
     cursor.setPosition(match.start);
     cursor.setPosition(match.end, QTextCursor::KeepAnchor);
     editor_->setTextCursor(cursor);
+    editor_->centerCursor();
     editor_->ensureCursorVisible();
     lastMatch_ = index;
     status_->setText(tr("Match %1 of %2").arg(index + 1).arg(matches_->rowCount({})));

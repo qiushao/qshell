@@ -14,6 +14,7 @@
 PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), lineNumberArea_(new QWidget(this)) {
     new QShortcut(Qt::ALT | Qt::Key_Up, this, [this] { moveLines(true); }, Qt::WidgetShortcut);
     new QShortcut(Qt::ALT | Qt::Key_Down, this, [this] { moveLines(false); }, Qt::WidgetShortcut);
+    new QShortcut(Qt::CTRL | Qt::Key_D, this, [this] { deleteLines(); }, Qt::WidgetShortcut);
     new QShortcut(Qt::CTRL | Qt::Key_Slash, this, [this] { toggleLineComment(); }, Qt::WidgetShortcut);
     new QShortcut(Qt::CTRL | Qt::Key_O, this, [this] {
         auto *dialog = new EditorFunctionDialog(this, language_);
@@ -40,10 +41,14 @@ EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
     static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
     static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
     static const QRegularExpression cppSuffix(R"(^(?:h|cc|hh|cpp|hpp|cxx|hxx)$)");
+    static const QRegularExpression xmlSuffix(R"(^(?:xml|xsd|xsl|xslt|svg|plist)$)");
+    static const QRegularExpression xmlHeader(R"(^\s*<\?xml\b)");
     if (suffix == u"ini")
         language_ = EditorLanguage::Ini;
     else if (suffix == u"json")
         language_ = EditorLanguage::Json;
+    else if (xmlSuffix.match(suffix).hasMatch() || xmlHeader.match(document()->begin().text()).hasMatch())
+        language_ = EditorLanguage::Xml;
     else if (shellName.match(suffix).hasMatch() || shellHeader.match(document()->begin().text()).hasMatch())
         language_ = EditorLanguage::Shell;
     else if (extension == u"C" || cppSuffix.match(suffix).hasMatch())
@@ -98,9 +103,33 @@ void PlainTextEditor::moveLines(bool up) {
     setTextCursor(edit);
 }
 
+void PlainTextEditor::deleteLines() {
+    if (isReadOnly()) {
+        return;
+    }
+    const auto selection = textCursor();
+    const int column = selection.positionInBlock();
+    const auto first = document()->findBlock(selection.selectionStart());
+    const auto last = lastSelectedBlock(selection);
+    const int start = !last.next().isValid() && first.previous().isValid() ? first.position() - 1 : first.position();
+    const int end = last.next().isValid() ? last.next().position() : last.position() + last.length() - 1;
+    if (start == end) {
+        return;
+    }
+
+    QTextCursor edit(document());
+    edit.setPosition(start);
+    edit.setPosition(end, QTextCursor::KeepAnchor);
+    edit.removeSelectedText();
+    const auto block = edit.block();
+    edit.setPosition(block.position() + qMin(column, block.length() - 1));
+    setTextCursor(edit);
+}
+
 void PlainTextEditor::toggleLineComment() {
     if (isReadOnly() || language_ == EditorLanguage::PlainText ||
-        language_ == EditorLanguage::Ini || language_ == EditorLanguage::Json) return;
+        language_ == EditorLanguage::Ini || language_ == EditorLanguage::Json ||
+        language_ == EditorLanguage::Xml) return;
     const auto marker = language_ == EditorLanguage::Shell ? QStringLiteral("#") : QStringLiteral("//");
     auto selection = textCursor();
     const auto first = document()->findBlock(selection.selectionStart());

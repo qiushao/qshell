@@ -4,7 +4,7 @@
 #include <QList>
 #include <QString>
 
-enum class EditorLanguage { PlainText, Shell, C, Cpp, Java, JavaScript, Ini, Json };
+enum class EditorLanguage { PlainText, Shell, C, Cpp, Java, JavaScript, Ini, Json, Xml };
 
 struct EditorFunction {
     QString name;

@@ -22,8 +22,8 @@
 namespace {
 class CodeHighlighter : public QSyntaxHighlighter {
 public:
-    CodeHighlighter(QTextDocument *document, EditorLanguage language) : QSyntaxHighlighter(document) {
-        if (language == EditorLanguage::PlainText) return;
+    CodeHighlighter(QTextDocument *document, EditorLanguage language) : QSyntaxHighlighter(document), language_(language) {
+        if (language == EditorLanguage::PlainText || language == EditorLanguage::Xml) return;
         if (language == EditorLanguage::Ini) {
             // Comments, section headers, assignment keys and values.
             tokens_.setPattern(QStringLiteral(
@@ -59,9 +59,13 @@ public:
 
 protected:
     void highlightBlock(const QString &text) override {
-        if (tokens_.pattern().isEmpty()) return;
         static const QColor colors[] = {QColor(94, 143, 100), QColor(181, 107, 50),
                                         QColor(108, 113, 196), QColor(38, 139, 155)};
+        if (language_ == EditorLanguage::Xml) {
+            highlightXmlBlock(text, colors);
+            return;
+        }
+        if (tokens_.pattern().isEmpty()) return;
         qsizetype pos = 0;
         setCurrentBlockState(0);
         if (previousBlockState() == 1) {
@@ -85,6 +89,123 @@ protected:
     }
 
 private:
+    static bool isXmlNameStart(QChar ch) {
+        return ch.isLetter() || ch == u'_' || ch == u':';
+    }
+
+    static bool isXmlNameChar(QChar ch) {
+        return ch.isLetterOrNumber() || ch == u'_' || ch == u'-' || ch == u'.' || ch == u':';
+    }
+
+    void highlightXmlBlock(const QString &text, const QColor (&colors)[4]) {
+        static const QRegularExpression entityRegex(QStringLiteral(R"(&(?:[A-Za-z_][\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);)"));
+        int state = previousBlockState() > 0 ? previousBlockState() : 0;
+        qsizetype pos = 0;
+        const qsizetype len = text.size();
+
+        while (pos < len) {
+            if (state == 1) {
+                const auto end = text.indexOf(QStringLiteral("-->"), pos);
+                const qsizetype next = end < 0 ? len : end + 3;
+                setFormat(static_cast<int>(pos), static_cast<int>(next - pos), colors[0]);
+                pos = next;
+                if (end >= 0) {
+                    state = 0;
+                }
+            } else if (state == 2) {
+                const auto end = text.indexOf(QStringLiteral("]]>"), pos);
+                if (end < 0) {
+                    pos = len;
+                } else {
+                    setFormat(static_cast<int>(end), 3, colors[2]);
+                    pos = end + 3;
+                    state = 0;
+                }
+            } else if (state == 3) {
+                while (pos < len && text[pos].isSpace()) {
+                    ++pos;
+                }
+                if (pos >= len) {
+                    break;
+                }
+                const auto rest = QStringView(text).sliced(pos);
+                if (rest.startsWith(u"/>") || rest.startsWith(u"?>")) {
+                    setFormat(static_cast<int>(pos), 2, colors[2]);
+                    pos += 2;
+                    state = 0;
+                } else if (text[pos] == u'>') {
+                    setFormat(static_cast<int>(pos), 1, colors[2]);
+                    ++pos;
+                    state = 0;
+                } else if (text[pos] == u'"' || text[pos] == u'\'') {
+                    const auto end = text.indexOf(text[pos], pos + 1);
+                    const qsizetype next = end < 0 ? len : end + 1;
+                    setFormat(static_cast<int>(pos), static_cast<int>(next - pos), colors[1]);
+                    pos = next;
+                } else if (text[pos] == u'<') {
+                    state = 0;
+                } else if (isXmlNameChar(text[pos])) {
+                    qsizetype end = pos + 1;
+                    while (end < len && isXmlNameChar(text[end])) {
+                        ++end;
+                    }
+                    setFormat(static_cast<int>(pos), static_cast<int>(end - pos), colors[3]);
+                    pos = end;
+                } else {
+                    ++pos;
+                }
+            } else if (text[pos] == u'<') {
+                const auto rest = QStringView(text).sliced(pos);
+                if (rest.startsWith(u"<!--")) {
+                    const auto end = text.indexOf(QStringLiteral("-->"), pos + 4);
+                    const qsizetype next = end < 0 ? len : end + 3;
+                    setFormat(static_cast<int>(pos), static_cast<int>(next - pos), colors[0]);
+                    pos = next;
+                    state = end < 0 ? 1 : 0;
+                } else if (rest.startsWith(u"<![CDATA[")) {
+                    setFormat(static_cast<int>(pos), 9, colors[2]);
+                    pos += 9;
+                    state = 2;
+                } else if (pos + 1 < len && (text[pos + 1] == u'/' || text[pos + 1] == u'?' || text[pos + 1] == u'!')) {
+                    qsizetype end = pos + 2;
+                    while (end < len && isXmlNameChar(text[end])) {
+                        ++end;
+                    }
+                    if (end > pos + 2) {
+                        setFormat(static_cast<int>(pos), static_cast<int>(end - pos), colors[2]);
+                        pos = end;
+                        state = 3;
+                    } else {
+                        ++pos;
+                    }
+                } else if (pos + 1 < len && isXmlNameStart(text[pos + 1])) {
+                    qsizetype end = pos + 2;
+                    while (end < len && isXmlNameChar(text[end])) {
+                        ++end;
+                    }
+                    setFormat(static_cast<int>(pos), static_cast<int>(end - pos), colors[2]);
+                    pos = end;
+                    state = 3;
+                } else {
+                    ++pos;
+                }
+            } else if (text[pos] == u'&') {
+                const auto match = entityRegex.match(text, pos, QRegularExpression::NormalMatch,
+                                                     QRegularExpression::AnchorAtOffsetMatchOption);
+                if (match.hasMatch()) {
+                    setFormat(static_cast<int>(pos), static_cast<int>(match.capturedLength()), colors[3]);
+                    pos += match.capturedLength();
+                } else {
+                    ++pos;
+                }
+            } else {
+                ++pos;
+            }
+        }
+        setCurrentBlockState(state);
+    }
+
+    EditorLanguage language_;
     QRegularExpression tokens_;
 };
 
