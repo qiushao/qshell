@@ -417,6 +417,8 @@ void BaseTerminal::startLocalShell() {
 
     if (!ret) {
         qWarning() << "startProcess failed:" << localShell_->lastError();
+        delete localShell_;
+        localShell_ = nullptr;
         return;
     }
 

@@ -32,6 +32,7 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTextBlock>
 #include <QMessageBox>
 #include <QPushButton>
@@ -1370,16 +1371,82 @@ void checkLive(const QStringList &args) {
     local.protocolType = ProtocolType::LocalShell;
     config->addSession(local);
     require(window.openSessionById(local.id), "local tab failed");
-    require(!files->isEnabled() && sessionButton->isChecked(), "local tab offers remote files");
+    require(files->isEnabled() && sessionButton->isChecked(), "incorrect local sidebar after SSH logout");
+    files->click();
+    require(pages->currentWidget()->findChild<QTreeWidget *>() != secondTree, "local tab reused the SSH tree");
+    for (auto *terminal : window.findChildren<BaseTerminal *>()) terminal->disconnect();
+}
+
+void checkLocalFiles(const QTemporaryDir &home) {
+    require(QDir(home.path()).mkdir("local folder"), "cannot create local fixture directory");
+    QFile note(home.filePath("local folder/note.txt"));
+    require(note.open(QIODevice::WriteOnly) && note.write("hello") == 5, "cannot create local fixture file");
+    note.close();
+
+    SessionData local;
+    local.id = local.name = "local";
+    local.protocolType = ProtocolType::LocalShell;
+    ConfigManager::instance()->addSession(local);
+    MainWindow window;
+    window.show();
+    require(window.openSessionById(local.id), "local tab failed");
+    auto *dock = window.findChild<CollapsibleDockWidget *>();
+    auto *pages = qobject_cast<QStackedWidget *>(dock->widget());
+    auto *files = button(dock->titleBarWidget(), "Files");
+    require(files->isEnabled(), "local Files button is disabled");
+    files->click();
+    auto *tree = pages->currentWidget()->findChild<QTreeWidget *>();
+    require(tree && tree->topLevelItemCount() == 1, "missing local file tree");
+    auto *root = tree->topLevelItem(0);
+    require(root->text(0) == home.path(), "local tree did not start in the shell home");
+    waitFor([&] { return child(root, "local folder"); }, "local home was not listed");
+    auto *folder = child(root, "local folder");
+    folder->setExpanded(true);
+    waitFor([&] { return child(folder, "note.txt"); }, "local folder did not expand");
+    auto *dialog = openEditor(window, tree, child(folder, "note.txt"));
+    auto *edit = dialog->findChild<QPlainTextEdit *>();
+    waitFor([&] { return edit->toPlainText() == "hello"; }, "local file did not open");
+    edit->insertPlainText("new ");
+    button(dialog, "Save")->click();
+    waitFor([&] { return !edit->document()->isModified(); }, "local changes did not save");
+    require(note.open(QIODevice::ReadOnly) && note.readAll() == "new hello", "incorrect local file contents");
+    closeEditor(dialog);
+
+    require(window.openSessionById(local.id) && !files->isChecked(), "new session inherited local tree state");
+    require(window.switchToTabIndex(0) && files->isChecked() && tree->isVisible() && folder->isExpanded(),
+            "returning to local session lost its expanded tree");
+    require(QDir(home.path()).mkdir("new folder"), "cannot create local refresh fixture");
+    files->click();
+    waitFor([&] { return child(root, "new folder"); }, "refresh missed new local directory");
+    require(window.disconnectCurrentSession() && !files->isEnabled() && !tree->topLevelItemCount(),
+            "disconnected local session retained its tree");
+    require(window.connectCurrentSession() && files->isEnabled(), "reconnected local Files unavailable");
     for (auto *terminal : window.findChildren<BaseTerminal *>()) terminal->disconnect();
 }
 }
 
 int main(int argc, char **argv) {
+    const bool localOnly = argc == 2 && QByteArray(argv[1]) == "--local";
+    QTemporaryDir home;
+    if (localOnly) {
+        require(home.isValid(), "cannot isolate local shell home");
+        const auto path = home.path().toUtf8();
+        qputenv("HOME", path);
+        qputenv("USERPROFILE", path);
+        qputenv("XDG_CONFIG_HOME", path);
+        qputenv("XDG_DATA_HOME", path);
+#ifdef Q_OS_UNIX
+        qputenv("SHELL", "/bin/sh");
+#endif
+    }
     Q_INIT_RESOURCE(qtermwidget);
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("qshell-tests");
     QCoreApplication::setApplicationName("sftp-sidebar");
+    if (localOnly) {
+        checkLocalFiles(home);
+        return 0;
+    }
     checkTree();
     checkTreeSortingScrollAndMultiSelect();
     checkTreeShortcuts();

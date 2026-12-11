@@ -74,5 +74,5 @@ Subsystem sftp internal-sftp {"-R" if name == "two" else ""} -d {base}/{name}
             hosts.write(f"[127.0.0.1]:{port} " + (base / "host.pub").read_text())
 
     env = dict(os.environ, HOME=directory, XDG_DATA_HOME=directory, XDG_CONFIG_HOME=directory,
-               QT_QPA_PLATFORM="offscreen", DISPLAY="", LANG="C")
+               QT_QPA_PLATFORM="offscreen", DISPLAY="", LANG="C", SHELL="/bin/sh")
     subprocess.run([sys.argv[1], directory, getpass.getuser(), *ports], env=env, check=True, timeout=45)
