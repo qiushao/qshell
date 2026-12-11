@@ -21,8 +21,20 @@ constexpr int cleanupTimeoutMs = 3000;
 constexpr int closeRunnerTimeoutMs = 1500;
 constexpr int writeStreamTickMs = 20;
 constexpr qsizetype txPaceChunkBytes = 32;
+constexpr qsizetype txPaceConservativeChunkBytes = 16;
+constexpr int iuclcRecoveryDelayMs = 150;
 constexpr qsizetype minWriteCompressionSavingsBytes = 128;
 constexpr qint64 maxDirectoryPayloadBytes = 8 * 1024 * 1024;
+
+QByteArray expandHexEncoderCommand(const QByteArray &value) {
+    if (value == "hexdump") {
+        return QByteArrayLiteral(R"(hexdump -v -e '16/1 "%02x "' -e '"\n"')");
+    }
+    if (value == "busybox hexdump") {
+        return QByteArrayLiteral(R"(busybox hexdump -v -e '16/1 "%02x "' -e '"\n"')");
+    }
+    return value;
+}
 
 QByteArray randomHex(const int byteCount) {
     QByteArray raw(byteCount, '\0');
@@ -75,6 +87,7 @@ QByteArray buildFileModeSnippet(const SerialFileAccess::Capabilities &caps,
         return outVar + "=$(" + caps.statCmd + " -c '%a' -- \"$" + pathVar + "\" 2>/dev/null)";
     }
     const QByteArray lsCmd = commandOrDefault(caps.lsCmd, "ls");
+    const QByteArray pfCmd = commandOrDefault(caps.printfCmd, "printf");
     QByteArray s;
     s += "_ls=$(" + lsCmd + " -ld -- \"$" + pathVar + "\" 2>/dev/null); _m=0; ";
     s += "case \"$_ls\" in ?r*) _m=$((_m+400));; esac; ";
@@ -86,7 +99,7 @@ QByteArray buildFileModeSnippet(const SerialFileAccess::Capabilities &caps,
     s += "case \"$_ls\" in ???????r*) _m=$((_m+4));; esac; ";
     s += "case \"$_ls\" in ????????w*) _m=$((_m+2));; esac; ";
     s += "case \"$_ls\" in ?????????x*) _m=$((_m+1));; ?????????t*) _m=$((_m+1001));; ?????????T*) _m=$((_m+1000));; esac; ";
-    s += outVar + "=$(printf '%04d' \"$_m\")";
+    s += outVar + "=$(" + pfCmd + " '%04d' \"$_m\")";
     return s;
 }
 
@@ -94,19 +107,20 @@ QByteArray buildEmitRealPathSnippet(const SerialFileAccess::Capabilities &caps,
                                     const QByteArray &markerA,
                                     const QByteArray &markerB,
                                     const QByteArray &pathVar) {
+    const QByteArray pfCmd = commandOrDefault(caps.printfCmd, "printf");
     if (!caps.base64EncCmd.isEmpty()) {
-        return "_rp=$(printf '%s' \"$" + pathVar + "\" | " + caps.base64EncCmd +
-               " 2>/dev/null | while IFS= read -r _l; do printf '%s' \"$_l\"; done); "
-               "printf '\\n%s%s:REALB64:%s\\n' '" +
+        return "_rp=$(" + pfCmd + " '%s' \"$" + pathVar + "\" | " + caps.base64EncCmd +
+               " 2>/dev/null | while IFS= read -r _l; do " + pfCmd + " '%s' \"$_l\"; done); " +
+               pfCmd + " '\\n%s%s:REALB64:%s\\n' '" +
                markerA + "' '" + markerB + "' \"$_rp\"";
     }
     if (!caps.odCmd.isEmpty()) {
-        return "_rp=$(printf '%s' \"$" + pathVar + "\" | " + caps.odCmd +
-               " 2>/dev/null | while IFS= read -r _l; do printf '%s ' \"$_l\"; done); "
-               "printf '\\n%s%s:REALHEX:%s\\n' '" +
+        return "_rp=$(" + pfCmd + " '%s' \"$" + pathVar + "\" | " + caps.odCmd +
+               " 2>/dev/null | while IFS= read -r _l; do " + pfCmd + " '%s ' \"$_l\"; done); " +
+               pfCmd + " '\\n%s%s:REALHEX:%s\\n' '" +
                markerA + "' '" + markerB + "' \"$_rp\"";
     }
-    return "printf '\\n%s%s:REALRAW:%s\\n' '" + markerA + "' '" + markerB + "' \"$" + pathVar + "\"";
+    return pfCmd + " '\\n%s%s:REALRAW:%s\\n' '" + markerA + "' '" + markerB + "' \"$" + pathVar + "\"";
 }
 
 bool decodeHexBytes(const QByteArray &text, QByteArray *out) {
@@ -503,18 +517,20 @@ void SerialFileAccess::stopTxPace() {
     txPaceOffset_ = 0;
 }
 
-void SerialFileAccess::writePaced(const QByteArray &data) {
+void SerialFileAccess::writePaced(const QByteArray &data, const bool conservative) {
     stopTxPace();
     if (data.isEmpty() || !transport_.writeRaw) {
         return;
     }
     txPaceBuffer_ = data;
     txPaceOffset_ = 0;
+    txPaceChunkSize_ = conservative ? txPaceConservativeChunkBytes : txPaceChunkBytes;
     const int baud = (transport_.baudRate && transport_.baudRate() > 0) ? transport_.baudRate() : 115200;
     const double bytesPerSec = std::max(30.0, static_cast<double>(baud) / 10.0);
+    const double rateFactor = conservative ? 0.45 : 0.70;
     const int tickMs = std::clamp(
-            static_cast<int>(std::ceil((static_cast<double>(txPaceChunkBytes) * 1000.0) / (bytesPerSec * 0.70))),
-            3, 25);
+            static_cast<int>(std::ceil((static_cast<double>(txPaceChunkSize_) * 1000.0) / (bytesPerSec * rateFactor))),
+            3, 35);
     txPaceTimer_.setInterval(tickMs);
     pumpTxPace();
     if (txPaceOffset_ < txPaceBuffer_.size()) {
@@ -527,7 +543,7 @@ void SerialFileAccess::pumpTxPace() {
         stopTxPace();
         return;
     }
-    const qsizetype chunkLen = std::min(txPaceChunkBytes, txPaceBuffer_.size() - txPaceOffset_);
+    const qsizetype chunkLen = std::min(txPaceChunkSize_, txPaceBuffer_.size() - txPaceOffset_);
     const QByteArray chunk = txPaceBuffer_.mid(txPaceOffset_, chunkLen);
     txPaceOffset_ += chunkLen;
     transport_.writeRaw(chunk);
@@ -564,30 +580,38 @@ void SerialFileAccess::launchRunner() {
     stage1Command_ = " (echo " + runnerMarkerA_ + "''" + runnerMarkerB_ +
                      R"sh(:1;read -r _c&&eval "$_c"))sh";
     resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 15000));
-    if (transport_.writeRaw) {
-        transport_.writeRaw(stage1Command_ + '\n');
-    }
+    writePaced(stage1Command_ + '\n', runnerStartAttempts_ > 0);
 }
 
 void SerialFileAccess::sendStage2() {
     runnerState_ = RunnerState::WaitStage2;
-    const QByteArray sttyCmd = commandOrDefault(caps_.sttyCmd, "stty");
     QByteArray pfInit;
     if (!caps_.printfCmd.isEmpty()) {
         pfInit = "_pf='" + caps_.printfCmd + "';";
     } else {
-        pfInit = R"sh(_pf=printf;command -v printf >/dev/null 2>&1||_pf='busybox printf';)sh";
+        pfInit = R"sh(_pf=printf;printf '' >/dev/null 2>&1||_pf='busybox printf';)sh";
     }
-    stage2Command_ = "_g=$(" + sttyCmd + " -g 2>/dev/null);trap '[ -n \"$_g\" ]&&" + sttyCmd +
-                     " \"$_g\" 2>/dev/null' 0;trap 'exit 130' 1 2 15;" + sttyCmd + " -echo 2>/dev/null;_m=" +
-                     runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
-                     R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case $_a in "$_m") eval "$_s";[ -n "$_g" ]&&)sh" +
-                     sttyCmd +
-                     R"sh( -echo 2>/dev/null;;r):;;*)break;;esac;done;[ -n "$_g" ]&&)sh" +
-                     sttyCmd +
-                     R"sh( "$_g" 2>/dev/null;trap - 0;echo;echo "$_m:BYE")sh";
+    const QByteArray shellInit =
+            R"sh([ -n "${ZSH_VERSION:-}" ]&&emulate sh;[ -n "${BASH_VERSION:-}" ]&&shopt -u failglob 2>/dev/null;)sh";
+    if (!caps_.sttyCmd.isEmpty()) {
+        const QByteArray &sttyCmd = caps_.sttyCmd;
+        stage2Command_ =
+                shellInit + "_g=$(" + sttyCmd + " -g 2>/dev/null);trap '[ -n \"$_g\" ]&&" + sttyCmd +
+                " \"$_g\" 2>/dev/null' 0;trap 'exit 130' 1 2 15;" + sttyCmd + " -echo 2>/dev/null;_m=" +
+                runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
+                R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case "$_a" in "$_m") eval "$_s";[ -n "$_g" ]&&)sh" +
+                sttyCmd +
+                R"sh( -echo 2>/dev/null;;r):;;*)break;;esac;done;[ -n "$_g" ]&&)sh" +
+                sttyCmd +
+                R"sh( "$_g" 2>/dev/null;trap - 0;echo;echo "$_m:BYE")sh";
+    } else {
+        // Never invoke unprobed or broken stty implementations (e.g. old toybox stty -echo corrupts c_iflag/IUCLC).
+        stage2Command_ =
+                shellInit + "trap 'exit 130' 1 2 15;_m=" + runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
+                R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case "$_a" in "$_m") eval "$_s";;r):;;*)break;;esac;done;echo;echo "$_m:BYE")sh";
+    }
     resetWatchdog(computeTimeoutMs(stage2Command_.size() + 256, minProbeTimeoutMs, 15000));
-    writePaced(stage2Command_ + '\n');
+    writePaced(stage2Command_ + '\n', runnerStartAttempts_ > 0);
 }
 
 void SerialFileAccess::sendCommandToRunner() {
@@ -609,8 +633,8 @@ void SerialFileAccess::sendCommandToRunner() {
     wire.append('\n');
     ++commandAttempts_;
     resetWatchdog(pendingCommandTimeoutMs_);
-    if (commandAttempts_ > 1) {
-        writePaced(wire);
+    if (wire.size() > txPaceChunkBytes || commandAttempts_ > 1) {
+        writePaced(wire, commandAttempts_ > 1);
     } else {
         transport_.writeRaw(wire);
     }
@@ -672,6 +696,7 @@ void SerialFileAccess::sendCommand(const QByteArray &command, const int timeoutM
 
 void SerialFileAccess::beginProbeLiveness() {
     step_ = Step::ProbeLiveness;
+    iuclcRecoveryAttempted_ = false;
     resetStepParser();
     generateMarker();
     emit requestProgress(active_.id, tr("Probing device shell…"), -1, -1);
@@ -687,29 +712,37 @@ void SerialFileAccess::beginProbeCapabilities() {
 
     const QByteArray gzVector =
             R"(\0037\0213\0010\0000\0000\0000\0000\0000\0002\0003\0313\0310\0004\0000\0254\0052\0223\0330\0002\0000\0000\0000)";
-    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
-                     R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
+    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ + "'; ";
     if (!caps_.listingProbed) {
-        cmd += R"sh(_v=''; for _c in base64 'busybox base64'; do case "$(printf hi|$_c 2>/dev/null)" in *aGk=*) _v=$_c; break;; esac; done; _o "CAP:b64e=$_v"; )sh";
-        cmd += R"sh(_v=''; for _c in 'od -A n -v -t x1' 'busybox od -A n -v -t x1'; do case "$(printf AB|$_c 2>/dev/null)" in *41*42*) _v=$_c; break;; esac; done; _o "CAP:od=$_v"; )sh";
-        cmd += R"sh(_v=''; for _c in printf 'busybox printf'; do case "$($_c '%b' '\0101\0102' 2>/dev/null)" in AB) _v=$_c; break;; esac; done; _o "CAP:pf=$_v"; )sh";
-        cmd += R"sh(_v=''; for _c in 'gzip -c' 'busybox gzip -c'; do if printf hi|$_c >/dev/null 2>&1; then _v=$_c; break; fi; done; _o "CAP:gzc=$_v"; )sh";
-        cmd += R"sh(_v=''; for _c in stty 'busybox stty'; do _g=$($_c -g 2>/dev/null) && [ -n "$_g" ] && $_c "$_g" 2>/dev/null && { _v=$_c; break; }; done; _o "CAP:stty=$_v"; )sh";
+        cmd += R"sh(_pf=''; for _c in printf 'busybox printf'; do case "$($_c '%b' '\0101\0102' 2>/dev/null)" in AB) _pf=$_c; break;; esac; done; )sh";
+    } else {
+        cmd += "_pf='" + commandOrDefault(caps_.printfCmd, "printf") + "'; ";
+    }
+    cmd += R"sh(_o(){ if [ -n "$_pf" ]; then $_pf '%s:%s\n' "$_m" "$1"; else echo "$_m:$1"; fi; }; echo; _o START; )sh";
+    if (!caps_.listingProbed) {
+        cmd += R"sh(_o "CAP:pf=$_pf"; [ -n "$_pf" ] || _pf=printf; )sh";
+        cmd += R"sh(_v=''; for _c in base64 'busybox base64'; do case "$($_pf hi|$_c 2>/dev/null)" in *aGk=*) _v=$_c; break;; esac; done; _o "CAP:b64e=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in 'od -A n -v -t x1' 'busybox od -A n -v -t x1'; do case "$($_pf AB|$_c 2>/dev/null)" in *41*42*) _v=$_c; break;; esac; done; )sh";
+        cmd += R"sh(if [ -z "$_v" ]; then for _c in hexdump 'busybox hexdump'; do case "$($_pf AB|$_c -v -e '16/1 "%02x "' -e '"\n"' 2>/dev/null)" in *41*42*) _v=$_c; break;; esac; done; fi; _o "CAP:od=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in 'gzip -c' 'busybox gzip -c'; do if $_pf hi|$_c >/dev/null 2>&1; then _v=$_c; break; fi; done; _o "CAP:gzc=$_v"; )sh";
+        // Verify stty can restore -g BEFORE toggling -echo, and verify -echo does not mutate c_iflag (guards against toybox 0.7.6 stty bug).
+        cmd += R"sh(_v=''; for _c in stty 'busybox stty'; do _g=$($_c -g 2>/dev/null) || continue; case "$_g" in *:*:*) ;; *) continue;; esac; $_c "$_g" 2>/dev/null || continue; [ "$($_c -g 2>/dev/null)" = "$_g" ] || continue; _i1=${_g%%:*}; $_c -echo 2>/dev/null; _g2=$($_c -g 2>/dev/null); $_c "$_g" 2>/dev/null; _g3=$($_c -g 2>/dev/null); if [ "${_g2%%:*}" = "$_i1" ] && [ "$_g3" = "$_g" ]; then _v=$_c; break; fi; done; _o "CAP:stty=$_v"; )sh";
     }
     if (active_.operation == Operation::List || active_.operation == Operation::QueryWorkingDirectory) {
         cmd += "_o END:0)";
         sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
         return;
     }
-    cmd += "_bb=0; command -v busybox >/dev/null 2>&1 && _bb=1; ";
-    cmd += R"sh(_f(){ if command -v "$1" >/dev/null 2>&1; then echo "$1"; elif [ $_bb = 1 ] && busybox "$1" --help >/dev/null 2>&1; then echo "busybox $1"; fi; }; )sh";
+    cmd += "_bb=0; busybox --help >/dev/null 2>&1 && _bb=1; ";
+    cmd += R"sh(_has(){ command -v "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1; }; )sh";
+    cmd += R"sh(_f(){ if _has "$1"; then echo "$1"; elif [ $_bb = 1 ] && busybox "$1" --help >/dev/null 2>&1; then echo "busybox $1"; fi; }; )sh";
     cmd += R"sh(for _k in sz rz cat wc mv rm chmod mkdir ls; do _o "CAP:$_k=$(_f $_k)"; done; )sh";
-    cmd += R"sh(_v=''; for _c in 'base64 -d' 'busybox base64 -d'; do case "$(printf 'aGk=\n'|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:b64d=$_v"; )sh";
+    cmd += R"sh(_v=''; for _c in 'base64 -d' 'busybox base64 -d' 'base64 -D'; do case "$($_pf 'aGk=\n'|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:b64d=$_v"; )sh";
     cmd += "_g='" + gzVector +
-           R"sh('; _v=''; for _c in gunzip 'gzip -d' 'busybox gunzip' 'busybox gzip -d'; do case "$(printf '%b' "$_g"|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:gzd=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in sha256sum 'busybox sha256sum'; do case "$(printf hi|$_c 2>/dev/null)" in 8f434346648f6b96*) _v=$_c; break;; esac; done; _o "CAP:sha=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in stat 'busybox stat'; do $_c -c '%s %a' / >/dev/null 2>&1 && { _v=$_c; break; }; done; _o "CAP:stat=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in readlink 'busybox readlink'; do $_c -f / >/dev/null 2>&1 && { _v=$_c; break; }; done; _o "CAP:rl=$_v"; )sh";
+           R"sh('; _v=''; for _c in gunzip 'gzip -d' 'busybox gunzip' 'busybox gzip -d'; do case "$($_pf '%b' "$_g"|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:gzd=$_v"; )sh";
+    cmd += R"sh(_v=''; for _c in sha256sum 'busybox sha256sum'; do case "$($_pf hi|$_c 2>/dev/null)" in 8f434346648f6b96*) _v=$_c; break;; esac; done; _o "CAP:sha=$_v"; )sh";
+    cmd += R"sh(_v=''; for _c in stat 'busybox stat'; do case "$($_c -c '%s %a' -- / 2>/dev/null)" in [0-9]*' '[0-7]*) _v=$_c; break;; esac; done; _o "CAP:stat=$_v"; )sh";
+    cmd += R"sh(_v=''; for _c in readlink 'busybox readlink'; do $_c -f -- / >/dev/null 2>&1 && { _v=$_c; break; }; done; _o "CAP:rl=$_v"; )sh";
     cmd += "_o END:0)";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 512, minCommandTimeoutMs, 30000));
@@ -723,10 +756,10 @@ void SerialFileAccess::beginTransparencyTest() {
 
     const QByteArray vector = rawTransparencyVector();
     const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
-    QByteArray cmd = R"( (printf '\n%s%s:START\n%s%s:RAW:%d\n' ')" + markerA_ + "' '" + markerB_ +
+    QByteArray cmd = " (" + pfCmd + R"( '\n%s%s:START\n%s%s:RAW:%d\n' ')" + markerA_ + "' '" + markerB_ +
                      "' '" + markerA_ + "' '" + markerB_ + "' " + QByteArray::number(vector.size()) + "; ";
     cmd += pfCmd + " '%b' '" + encodePrintfOctal(vector) + "'; ";
-    cmd += "printf '\\n%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += pfCmd + " '\\n%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
 
     maxPayloadBytes_ = vector.size() + 64;
     sendCommand(cmd, computeTimeoutMs(cmd.size() + vector.size() + 128, minCommandTimeoutMs, 20000));
@@ -765,7 +798,7 @@ void SerialFileAccess::beginListDirectory() {
     const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
     QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
                      R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), active_.path) + "; _rc=0; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), active_.path, pfCmd) + "; _rc=0; ";
     cmd += R"sh(if [ ! -e "$_d" ]; then _o ERR:ENOENT; elif [ ! -d "$_d" ]; then _o ERR:ENOTDIR; elif [ ! -r "$_d" ] || [ ! -x "$_d" ]; then _o ERR:EACCES; else )sh";
     if (rawMode) {
         cmd += "_o RAWDELIM; ";
@@ -778,7 +811,7 @@ void SerialFileAccess::beginListDirectory() {
     // batch so large directories do not fork once per entry or exceed ARG_MAX.
     cmd += R"({ set --; _p="$_d"; [ "$_p" = "/" ] && _p=""; )";
     cmd += R"(for _e in "$_p"/* "$_p"/.*; do )";
-    cmd += R"(_n=${_e#"$_p"/}; )";
+    cmd += R"(_n=${_e##*/}; )";
     cmd += R"(case "$_n" in .|..) continue;; esac; )";
     cmd += R"([ ! -e "$_e" ] && [ ! -L "$_e" ] && continue; )";
     cmd += R"(if [ -d "$_e" ]; then _t=D; else _t=F; fi; )";
@@ -822,9 +855,10 @@ void SerialFileAccess::beginReadStat() {
     generateMarker();
     emit requestProgress(active_.id, tr("Checking file metadata…"), -1, -1);
 
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
     QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
                      R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path, pfCmd) + "; ";
     cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_real")) + "; ";
     cmd += R"sh(if [ ! -e "$_real" ]; then _o STAT:TYPE=missing; elif [ -d "$_real" ]; then _o STAT:TYPE=dir; elif [ -p "$_real" ]; then _o STAT:TYPE=fifo; elif [ -S "$_real" ]; then _o STAT:TYPE=socket; elif [ -b "$_real" ]; then _o STAT:TYPE=block; elif [ -c "$_real" ]; then _o STAT:TYPE=char; elif [ -f "$_real" ]; then )sh";
     cmd += "_r=0; [ -r \"$_real\" ] && _r=1; ";
@@ -948,8 +982,9 @@ void SerialFileAccess::beginReadTransfer(const ReadMethod requestedMethod) {
             step_ = Step::ReadZmodem;
             emit requestProgress(active_.id, stagePrefix, 0, origSize);
             const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
-            QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-            cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), targetPath) + "; _rc=1; _sent=0; ";
+            const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+            QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+            cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), targetPath, pfCmd) + "; _rc=1; _sent=0; ";
             if (tryGzip) {
                 // Android and minimal consoles may have neither TMPDIR nor /tmp.
                 const QByteArray mkdirCmd = commandOrDefault(caps_.mkdirCmd, "mkdir");
@@ -960,14 +995,14 @@ void SerialFileAccess::beginReadTransfer(const ReadMethod requestedMethod) {
                 cmd += "if " + caps_.gzipCmd + R"( < "$_r" > "$_gz" 2>/dev/null; then )";
                 cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_gz"), QByteArrayLiteral("_gs")) + "; ";
                 cmd += R"(if [ -n "$_gs" ] && [ "$_gs" -lt )" + QByteArray::number(origSize) + " ]; then ";
-                cmd += "printf '%s%s:ZMODE:gzip:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_gs\"; ";
+                cmd += pfCmd + " '%s%s:ZMODE:gzip:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_gs\"; ";
                 cmd += caps_.szCmd + " -b -e \"$_gz\" 2>/dev/null; _rc=$?; ";
                 cmd += "_sent=1; fi; break; else " + rmCmd + R"( -rf -- "$_td" 2>/dev/null; fi; done; )";
             }
             cmd += "if [ \"$_sent\" = 0 ]; then ";
-            cmd += "printf '%s%s:ZMODE:raw:" + QByteArray::number(origSize) + "\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+            cmd += pfCmd + " '%s%s:ZMODE:raw:" + QByteArray::number(origSize) + "\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
             cmd += caps_.szCmd + " -b -e \"$_r\" 2>/dev/null; _rc=$?; fi; ";
-            cmd += "printf '\\n%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
+            cmd += pfCmd + " '\\n%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
 
             sendCommand(cmd, computeTimeoutMs(4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
             return;
@@ -1028,36 +1063,37 @@ void SerialFileAccess::beginReadTransfer(const ReadMethod requestedMethod) {
 
     emit requestProgress(active_.id, stagePrefix, 0, origSize);
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), targetPath) + "; _rc=0; ";
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), targetPath, pfCmd) + "; _rc=0; ";
     if (tryGzip) {
         cmd += "_gs=$(" + caps_.gzipCmd + " < \"$_r\" 2>/dev/null | " + wcCmd + " -c); set -- $_gs; _gs=$1; ";
         cmd += R"(if [ -n "$_gs" ] && [ "$_gs" -lt )" + QByteArray::number(origSize) + " ]; then ";
         if (method == ReadMethod::Cat) {
-            cmd += "printf '%s%s:MODE:gzip:%s\\n%s%s:RAW:%s\\n' '" + markerA_ + "' '" + markerB_ +
+            cmd += pfCmd + " '%s%s:MODE:gzip:%s\\n%s%s:RAW:%s\\n' '" + markerA_ + "' '" + markerB_ +
                    "' \"$_gs\" '" + markerA_ + "' '" + markerB_ + "' \"$_gs\"; ";
             cmd += caps_.gzipCmd + " < \"$_r\" 2>/dev/null; _rc=$?; ";
         } else {
-            cmd += "printf '%s%s:MODE:gzip:%s\\n%s%s:DATA:" + dataTag + "\\n' '" + markerA_ + "' '" + markerB_ +
+            cmd += pfCmd + " '%s%s:MODE:gzip:%s\\n%s%s:DATA:" + dataTag + "\\n' '" + markerA_ + "' '" + markerB_ +
                    "' \"$_gs\" '" + markerA_ + "' '" + markerB_ + "'; ";
             cmd += caps_.gzipCmd + " < \"$_r\" 2>/dev/null | " + encoder + "; _rc=$?; ";
         }
         cmd += "else ";
     }
     if (method == ReadMethod::Cat) {
-        cmd += "printf '%s%s:MODE:raw:" + QByteArray::number(origSize) + "\\n%s%s:RAW:" +
+        cmd += pfCmd + " '%s%s:MODE:raw:" + QByteArray::number(origSize) + "\\n%s%s:RAW:" +
                QByteArray::number(origSize) + "\\n' '" + markerA_ + "' '" + markerB_ +
                "' '" + markerA_ + "' '" + markerB_ + "'; ";
         cmd += encoder + " < \"$_r\"; _rc=$?; ";
     } else {
-        cmd += "printf '%s%s:MODE:raw:" + QByteArray::number(origSize) + "\\n%s%s:DATA:" + dataTag + "\\n' '" +
+        cmd += pfCmd + " '%s%s:MODE:raw:" + QByteArray::number(origSize) + "\\n%s%s:DATA:" + dataTag + "\\n' '" +
                markerA_ + "' '" + markerB_ + "' '" + markerA_ + "' '" + markerB_ + "'; ";
         cmd += encoder + " < \"$_r\"; _rc=$?; ";
     }
     if (tryGzip) {
         cmd += "fi; ";
     }
-    cmd += "printf '\\n%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
+    cmd += pfCmd + " '\\n%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
 
     sendCommand(cmd, computeTimeoutMs(4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
 }
@@ -1098,13 +1134,14 @@ void SerialFileAccess::beginWritePrepare() {
     const QByteArray randSuffix = randomHex(6);
     const QByteArray mkdirCmd = commandOrDefault(caps_.mkdirCmd, "mkdir");
     const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path, pfCmd) + "; ";
     cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_real")) + "; ";
-    cmd += R"(if [ ! -e "$_real" ]; then printf '%s%s:PREP:ERR:ENOENT\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ ! -f "$_real" ]; then printf '%s%s:PREP:ERR:NOTREG\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ ! -w "$_real" ]; then printf '%s%s:PREP:ERR:EACCES\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += "if [ ! -e \"$_real\" ]; then " + pfCmd + " '%s%s:PREP:ERR:ENOENT\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += "elif [ ! -f \"$_real\" ]; then " + pfCmd + " '%s%s:PREP:ERR:NOTREG\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += "elif [ ! -w \"$_real\" ]; then " + pfCmd + " '%s%s:PREP:ERR:EACCES\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
     cmd += "else ";
     cmd += buildFileModeSnippet(caps_, QByteArrayLiteral("_real"), QByteArrayLiteral("_mode")) + "; ";
     cmd += "_dir=${_real%/*}; [ -z \"$_dir\" ] && _dir=/; ";
@@ -1120,41 +1157,41 @@ void SerialFileAccess::beginWritePrepare() {
         cmd += "if " + mkdirCmd + " -m 700 -- \"$_rzd\" 2>/dev/null; then ";
         if (writeUsesGzip_) {
             cmd += "if (: > \"$_out\") 2>/dev/null; then ";
-            cmd += "printf '%s%s:PREP:OK:%s:" + rzDirSuffix + ":" + plainSuffix + "\\n' '" +
+            cmd += pfCmd + " '%s%s:PREP:OK:%s:" + rzDirSuffix + ":" + plainSuffix + "\\n' '" +
                    markerA_ + "' '" + markerB_ + "' \"$_mode\"; ";
             cmd += "if [ -L \"$_p\" ]; then " +
                    buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_real")) + "; fi; ";
             cmd += "else " + rmCmd + " -rf -- \"$_rzd\" 2>/dev/null; ";
-            cmd += "printf '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
+            cmd += pfCmd + " '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
         } else {
-            cmd += "printf '%s%s:PREP:OK:%s:" + rzDirSuffix + ":\\n' '" +
+            cmd += pfCmd + " '%s%s:PREP:OK:%s:" + rzDirSuffix + ":\\n' '" +
                    markerA_ + "' '" + markerB_ + "' \"$_mode\"; ";
             cmd += "if [ -L \"$_p\" ]; then " +
                    buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_real")) + "; fi; ";
         }
-        cmd += "else printf '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
+        cmd += "else " + pfCmd + " '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
     } else {
         cmd += "_stg=\"$_base/" + stageSuffix + "\"; ";
         cmd += "_out=\"$_base/" + plainSuffix + "\"; ";
         cmd += "if (: > \"$_stg\") 2>/dev/null; then ";
         if (writeUsesGzip_) {
             cmd += "if (: > \"$_out\") 2>/dev/null; then ";
-            cmd += "printf '%s%s:PREP:OK:%s:" + stageSuffix + ":" + plainSuffix + "\\n' '" +
+            cmd += pfCmd + " '%s%s:PREP:OK:%s:" + stageSuffix + ":" + plainSuffix + "\\n' '" +
                    markerA_ + "' '" + markerB_ + "' \"$_mode\"; ";
             cmd += "if [ -L \"$_p\" ]; then " +
                    buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_real")) + "; fi; ";
             cmd += "else " + rmCmd + " -f -- \"$_stg\" 2>/dev/null; ";
-            cmd += "printf '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
+            cmd += pfCmd + " '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
         } else {
-            cmd += "printf '%s%s:PREP:OK:%s:" + stageSuffix + ":\\n' '" +
+            cmd += pfCmd + " '%s%s:PREP:OK:%s:" + stageSuffix + ":\\n' '" +
                    markerA_ + "' '" + markerB_ + "' \"$_mode\"; ";
             cmd += "if [ -L \"$_p\" ]; then " +
                    buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_real")) + "; fi; ";
         }
-        cmd += "else printf '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
+        cmd += "else " + pfCmd + " '%s%s:PREP:ERR:ETMP\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
     }
 
-    cmd += "fi; printf '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += "fi; " + pfCmd + " '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
 }
 
@@ -1180,11 +1217,12 @@ void SerialFileAccess::beginWriteStream() {
     const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
     const QByteArray chmodCmd = commandOrDefault(caps_.chmodCmd, "chmod");
     const QByteArray mvCmd = commandOrDefault(caps_.mvCmd, "mv");
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
     const QByteArray sttyCmd = caps_.sttyCmd;
 
     QByteArray cmd = " (exec 2>/dev/null; _mk='" + markerA_ + "''" + markerB_ +
-                     R"('; _w(){ printf '%s:%s\n' "$_mk" "$1"; }; printf '\n'; _w START; )";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+                     "'; _w(){ " + pfCmd + R"( '%s:%s\n' "$_mk" "$1"; }; )" + pfCmd + R"( '\n'; _w START; )";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path, pfCmd) + "; ";
     cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_r")) + "; ";
     cmd += R"(_e=''; [ ! -e "$_r" ] && _e=ENOENT; [ -z "$_e" ] && [ ! -f "$_r" ] && _e=NOTREG; [ -z "$_e" ] && [ ! -w "$_r" ] && _e=EACCES; )";
     cmd += R"(if [ -n "$_e" ]; then _w "PREP:ERR:$_e"; else )";
@@ -1193,11 +1231,12 @@ void SerialFileAccess::beginWriteStream() {
     cmd += R"(if : > "$_o"; then )";
     cmd += "_st=$(" + sttyCmd + " -g); ";
     cmd += "trap '[ -n \"$_st\" ] && " + sttyCmd + R"( "$_st" 2>/dev/null; )" + rmCmd +
-           R"( -f -- "$_o" 2>/dev/null' 0; trap 'exit 130' INT TERM HUP; trap '' PIPE; )";
-    cmd += sttyCmd + " -echo -inlcr -igncr -icrnl -ixon -ixoff -istrip -inpck icanon; ";
+           R"( -f -- "$_o" 2>/dev/null' 0; trap 'exit 130' 1 2 15; trap '' PIPE; )";
+    cmd += sttyCmd + " -echo icanon; ";
+    cmd += sttyCmd + " -inlcr -igncr -icrnl -ixon -ixoff -istrip -inpck; ";
     cmd += sttyCmd + " -iuclc; _w READY; ";
     if (currentWriteMethod_ == WriteMethod::Base64) {
-        cmd += R"({ while IFS= read -r _l; do [ "$_l" = "$_mk:EOF" ] && break; printf '%s\n' "$_l"; done; } | )";
+        cmd += R"({ while IFS= read -r _l; do [ "$_l" = "$_mk:EOF" ] && break; )" + pfCmd + R"( '%s\n' "$_l"; done; } | )";
         cmd += caps_.base64DecCmd;
         if (writeUsesGzip_) {
             cmd += " | " + caps_.gunzipCmd;
@@ -1361,9 +1400,11 @@ void SerialFileAccess::beginWriteTransfer(const WriteMethod method) {
         const QByteArray chmodCmd = commandOrDefault(caps_.chmodCmd, "chmod");
         const QByteArray mvCmd = commandOrDefault(caps_.mvCmd, "mv");
 
+        const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+
         QByteArray cmd = " (exec 2>/dev/null; _mk='" + markerA_ + "''" + markerB_ +
                          R"sh('; _w(){ echo "$_mk:$1"; }; echo; _w START; )sh";
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path, pfCmd) + "; ";
         cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_r")) + "; ";
         cmd += R"sh(_rc=0; _e=''; [ ! -e "$_r" ] && _e=ENOENT; [ -z "$_e" ] && [ ! -f "$_r" ] && _e=NOTREG; [ -z "$_e" ] && [ ! -w "$_r" ] && _e=EACCES; )sh";
         cmd += R"sh(if [ -n "$_e" ]; then _w "PREP:ERR:$_e"; else )sh";
@@ -1436,16 +1477,17 @@ void SerialFileAccess::sendNextWriteChunk() {
     writeChunkAcked_ = false;
     emit requestProgress(active_.id, tr("Saving…"), writeBytesSent_, writeWirePayload_.size());
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_t"), remoteStagePath_) + "; ";
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_t"), remoteStagePath_, pfCmd) + "; ";
     if (currentWriteMethod_ == WriteMethod::Base64) {
-        cmd += "printf '%s\\n' '" + chunk.toBase64() + "' | " + caps_.base64DecCmd + " >> \"$_t\" && ";
+        cmd += pfCmd + " '%s\\n' '" + chunk.toBase64() + "' | " + caps_.base64DecCmd + " >> \"$_t\" && ";
     } else {
         cmd += caps_.printfCmd + " '%b' '" + encodePrintfOctal(chunk) + "' >> \"$_t\" && ";
     }
-    cmd += "printf '%s%s:ACK:" + QByteArray::number(writeChunkIndex_) + "\\n' '" + markerA_ + "' '" + markerB_ + "' || ";
-    cmd += "printf '%s%s:ERR:" + QByteArray::number(writeChunkIndex_) + "\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += "printf '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += pfCmd + " '%s%s:ACK:" + QByteArray::number(writeChunkIndex_) + "\\n' '" + markerA_ + "' '" + markerB_ + "' || ";
+    cmd += pfCmd + " '%s%s:ERR:" + QByteArray::number(writeChunkIndex_) + "\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += pfCmd + " '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 128, minCommandTimeoutMs, 60000));
 }
@@ -1457,12 +1499,13 @@ void SerialFileAccess::beginWriteGunzip() {
     emit requestProgress(active_.id, tr("Decompressing on device…"), -1, -1);
 
     const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_s"), remoteStagePath_) + "; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_) + "; ";
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_s"), remoteStagePath_, pfCmd) + "; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_, pfCmd) + "; ";
     cmd += caps_.gunzipCmd + R"( < "$_s" > "$_o" 2>/dev/null; _rc=$?; )";
     cmd += rmCmd + " -f -- \"$_s\" 2>/dev/null; ";
-    cmd += "printf '%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
+    cmd += pfCmd + " '%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 30000));
 }
@@ -1476,13 +1519,14 @@ void SerialFileAccess::beginWriteVerify() {
         verifySizeText_.clear();
         verifyShaText_.clear();
 
-        QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_) + "; ";
+        const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+        QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_, pfCmd) + "; ";
         cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_o"), QByteArrayLiteral("_sz")) + "; ";
         cmd += "_sh=$(" + caps_.sha256Cmd + " \"$_o\" 2>/dev/null); set -- $_sh; _sh=$1; ";
-        cmd += "printf '%s%s:VSIZE:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_sz\"; ";
-        cmd += "printf '%s%s:VSHA:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_sh\"; ";
-        cmd += "printf '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+        cmd += pfCmd + " '%s%s:VSIZE:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_sz\"; ";
+        cmd += pfCmd + " '%s%s:VSHA:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_sh\"; ";
+        cmd += pfCmd + " '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
         sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
         return;
     }
@@ -1511,20 +1555,21 @@ void SerialFileAccess::beginWriteCommit() {
     const QByteArray chmodCmd = commandOrDefault(caps_.chmodCmd, "chmod");
     const QByteArray mvCmd = commandOrDefault(caps_.mvCmd, "mv");
     const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_) + "; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), resolvedPath_) + "; ";
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_, pfCmd) + "; ";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), resolvedPath_, pfCmd) + "; ";
     if (isValidOctalMode(remoteMode_)) {
         cmd += chmodCmd + " " + remoteMode_ + " -- \"$_o\" 2>/dev/null; ";
     }
     cmd += mvCmd + R"( -f -- "$_o" "$_r" 2>/dev/null; _rc=$?; )";
     if (!remoteTempDir_.isEmpty()) {
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), remoteTempDir_) + "; " + rmCmd + " -rf -- \"$_d\" 2>/dev/null; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), remoteTempDir_, pfCmd) + "; " + rmCmd + " -rf -- \"$_d\" 2>/dev/null; ";
     }
-    cmd += R"(if [ "$_rc" = 0 ]; then printf '%s%s:COMMIT:OK\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += "else printf '%s%s:COMMIT:ERR:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\"; fi; ";
-    cmd += "printf '%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
+    cmd += "if [ \"$_rc\" = 0 ]; then " + pfCmd + " '%s%s:COMMIT:OK\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    cmd += "else " + pfCmd + " '%s%s:COMMIT:ERR:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\"; fi; ";
+    cmd += pfCmd + " '%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
 }
@@ -1541,17 +1586,18 @@ void SerialFileAccess::beginWriteCleanup(const RemoteFileError errorCode, const 
     generateMarker();
 
     const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (" + pfCmd + " '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
     if (!remoteStagePath_.isEmpty()) {
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_a"), remoteStagePath_) + "; " + rmCmd + " -f -- \"$_a\" 2>/dev/null; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_a"), remoteStagePath_, pfCmd) + "; " + rmCmd + " -f -- \"$_a\" 2>/dev/null; ";
     }
     if (!remotePlainPath_.isEmpty() && remotePlainPath_ != remoteStagePath_) {
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_b"), remotePlainPath_) + "; " + rmCmd + " -f -- \"$_b\" 2>/dev/null; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_b"), remotePlainPath_, pfCmd) + "; " + rmCmd + " -f -- \"$_b\" 2>/dev/null; ";
     }
     if (!remoteTempDir_.isEmpty()) {
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_c"), remoteTempDir_) + "; " + rmCmd + " -rf -- \"$_c\" 2>/dev/null; ";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_c"), remoteTempDir_, pfCmd) + "; " + rmCmd + " -rf -- \"$_c\" 2>/dev/null; ";
     }
-    cmd += "printf '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += pfCmd + " '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 128, cleanupTimeoutMs, 10000));
 }
@@ -1634,6 +1680,14 @@ bool SerialFileAccess::isCommandEchoLine(const QByteArray &trimmedLine) const {
     if (sentPrefixLen >= 6 && trimmedLine.contains(sentCommand_.left(sentPrefixLen))) {
         return true;
     }
+    if (step_ == Step::ProbeLiveness) {
+        if (!markerA_.isEmpty() && trimmedLine.contains(markerA_.toLower())) {
+            return true;
+        }
+        if (iuclcRecoveryAttempted_ && trimmedLine.contains("stty -iuclc")) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -1642,7 +1696,7 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
     if (line.endsWith('\n')) {
         line.chop(1);
     }
-    if (line.endsWith('\r')) {
+    while (line.endsWith('\r')) {
         line.chop(1);
     }
 
@@ -1673,6 +1727,25 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
             }
             handleProtocolMessage(line.mid(markerPos + markerPrefix.size()));
             return;
+        }
+        if (step_ == Step::ProbeLiveness) {
+            const QByteArray lowerOk = marker_.toLower() + QByteArrayLiteral(":ok");
+            if (line.contains(lowerOk)) {
+                if (!iuclcRecoveryAttempted_ && transport_.writeRaw) {
+                    iuclcRecoveryAttempted_ = true;
+                    resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 20000));
+                    transport_.writeRaw(QByteArrayLiteral(" stty -iuclc 2>/dev/null; busybox stty -iuclc 2>/dev/null\n"));
+                    QTimer::singleShot(iuclcRecoveryDelayMs, this, [this]() {
+                        if (hasActive_ && step_ == Step::ProbeLiveness && transport_.writeRaw) {
+                            transport_.writeRaw(sentCommand_ + '\n');
+                        }
+                    });
+                } else {
+                    abortAllRequests(RemoteFileError::Other,
+                                     tr("Serial terminal maps uppercase input to lowercase (iuclc) and could not disable it."));
+                }
+                return;
+            }
         }
     }
 
@@ -1913,7 +1986,7 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
             } else if (key == "b64d") {
                 caps_.base64DecCmd = val;
             } else if (key == "od") {
-                caps_.odCmd = val;
+                caps_.odCmd = expandHexEncoderCommand(val);
             } else if (key == "cat") {
                 caps_.catCmd = val;
             } else if (key == "pf") {
@@ -2901,6 +2974,7 @@ void SerialFileAccess::clearActiveState() {
     sentCommandLines_.clear();
     runnerStartAttempts_ = 0;
     runnerPendingCommand_ = false;
+    iuclcRecoveryAttempted_ = false;
     stepRetries_ = 0;
     listUsesGzip_ = false;
     pendingFinishKind_ = PendingFinishKind::None;
@@ -2960,7 +3034,9 @@ void SerialFileAccess::abortAllRequests(const RemoteFileError errorCode, const Q
     }
 }
 
-QByteArray SerialFileAccess::buildAssignPathSnippet(const QByteArray &varName, const QByteArray &path) {
+QByteArray SerialFileAccess::buildAssignPathSnippet(const QByteArray &varName,
+                                                    const QByteArray &path,
+                                                    const QByteArray &printfCmd) {
     bool simpleAscii = !path.isEmpty();
     for (const char ch: path) {
         const auto byte = static_cast<unsigned char>(ch);
@@ -2991,7 +3067,8 @@ QByteArray SerialFileAccess::buildAssignPathSnippet(const QByteArray &varName, c
             escaped.append(buf, 5);
         }
     }
-    return varName + "=$(printf '%b' '" + escaped + "x'); " + varName + "=${" + varName + "%x}";
+    const QByteArray pfCmd = commandOrDefault(printfCmd, "printf");
+    return varName + "=$(" + pfCmd + " '%b' '" + escaped + "x'); " + varName + "=${" + varName + "%x}";
 }
 
 QByteArray SerialFileAccess::encodePrintfOctal(const QByteArray &data) {

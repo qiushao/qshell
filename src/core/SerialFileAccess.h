@@ -207,7 +207,7 @@ private:
     void sendStage2();
     void sendCommandToRunner();
     void closeRunner();
-    void writePaced(const QByteArray &data);
+    void writePaced(const QByteArray &data, bool conservative = false);
     void pumpTxPace();
     void stopTxPace();
     void completeDeferredFinish();
@@ -246,7 +246,10 @@ private:
     void clearActiveState();
     void abortAllRequests(RemoteFileError errorCode, const QString &errorMessage);
 
-    [[nodiscard]] static QByteArray buildAssignPathSnippet(const QByteArray &varName, const QByteArray &path);
+    [[nodiscard]] static QByteArray buildAssignPathSnippet(
+            const QByteArray &varName,
+            const QByteArray &path,
+            const QByteArray &printfCmd = QByteArrayLiteral("printf"));
     [[nodiscard]] static QByteArray encodePrintfOctal(const QByteArray &data);
     [[nodiscard]] static QByteArray rawTransparencyVector();
     [[nodiscard]] static bool parseNulDirectoryRecords(const QByteArray &raw, QList<RemoteFileEntry> &entries);
@@ -271,7 +274,9 @@ private:
     QTimer txPaceTimer_;
     QByteArray txPaceBuffer_;
     qsizetype txPaceOffset_ = 0;
+    qsizetype txPaceChunkSize_ = 32;
     QElapsedTimer lastRunnerBye_;
+    bool iuclcRecoveryAttempted_ = false;
 
     // Session subshell runner state (reused across steps & queued requests)
     RunnerState runnerState_ = RunnerState::Inactive;
