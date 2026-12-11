@@ -11,8 +11,13 @@ public:
     void connect() override;
     void disconnect() override;
     RemoteFileAccess *remoteFileAccess() override { return fileAccess_; }
+#if defined(Q_OS_WIN)
+    [[nodiscard]] QByteArray changeDirectoryCommand(const QByteArray &directory) const override;
+#endif
 
 protected:
+    [[nodiscard]] bool canQueryWorkingDirectory() const override;
+    void requestWorkingDirectory() override;
     void writeToBackend(const QByteArray &data) override;
 
 private:

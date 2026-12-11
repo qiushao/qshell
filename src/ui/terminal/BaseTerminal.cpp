@@ -1,4 +1,5 @@
 #include "BaseTerminal.h"
+#include "core/RemoteFileAccess.h"
 #include "TerminalCommandCompletion.h"
 #include "TerminalDisplay.h"
 
@@ -598,6 +599,25 @@ bool BaseTerminal::sendBinaryData(const QByteArray &data) {
         }
     }
     return true;
+}
+
+QByteArray BaseTerminal::changeDirectoryCommand(const QByteArray &directory) const {
+    auto quoted = directory;
+    quoted.replace("'", "'\\''");
+    return "cd '" + quoted + "'\r";
+}
+
+void BaseTerminal::addSessionContextActions(QMenu &menu) {
+    if (remoteFileAccess() == nullptr) {
+        return;
+    }
+    auto *action = menu.addAction(tr("Open Current Working Directory in Files"), this, [this]() {
+        if (canQueryWorkingDirectory()) {
+            requestWorkingDirectory();
+        }
+    });
+    action->setEnabled(canQueryWorkingDirectory());
+    menu.addSeparator();
 }
 
 void BaseTerminal::sendUserData(const QByteArray &data) {

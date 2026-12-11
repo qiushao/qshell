@@ -10,6 +10,7 @@
 #include <QMimeData>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <cctype>
 #include <utility>
 #include "ui/InterfaceTheme.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -53,6 +54,24 @@ QByteArray childPath(const QByteArray &parent, const QByteArray &name) {
     return parent.endsWith('/') ? parent + name : parent + '/' + name;
 }
 
+bool isWindowsDriveRoot(const QByteArray &path) {
+    return path.size() == 3 && std::isalpha(static_cast<unsigned char>(path.at(0))) != 0 &&
+           path.at(1) == ':' && path.at(2) == '/';
+}
+
+bool isAbsoluteTreePath(const QByteArray &path) {
+    if (path.startsWith('/')) return true;
+    return path.size() >= 3 && std::isalpha(static_cast<unsigned char>(path.at(0))) != 0 &&
+           path.at(1) == ':' && path.at(2) == '/';
+}
+
+QByteArray normalizeTreePath(QByteArray path) {
+    while (path.size() > 1 && path.endsWith('/') && !isWindowsDriveRoot(path)) {
+        path.chop(1);
+    }
+    return path;
+}
+
 enum ItemRole { PathRole = Qt::UserRole, RequestRole, ErrorRole };
 
 class FileTreeItem : public QTreeWidgetItem {
@@ -66,11 +85,11 @@ public:
 
 }
 
-SftpFileTree::SftpFileTree(QWidget *parent, SSHTerminal *terminal)
+SftpFileTree::SftpFileTree(QWidget *parent, BaseTerminal *terminal)
     : SftpFileTree(parent, terminal ? terminal->remoteFileAccess() : nullptr, terminal) {}
 
-SftpFileTree::SftpFileTree(QWidget *parent, RemoteFileAccess *access, SSHTerminal *terminal)
-    : QWidget(parent), access_(access), terminal_(terminal) {
+SftpFileTree::SftpFileTree(QWidget *parent, RemoteFileAccess *access, BaseTerminal *terminal)
+    : QWidget(parent), access_(access), sessionTerminal_(terminal), terminal_(qobject_cast<SSHTerminal *>(terminal)) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     tree_ = new QTreeWidget(this);
@@ -162,15 +181,16 @@ void SftpFileTree::openAsRoot(const QByteArray &path) {
 }
 
 void SftpFileTree::openDirectory(const QByteArray &path) {
-    if (!path.startsWith('/')) return;
+    const QByteArray normalized = normalizeTreePath(path);
+    if (!isAbsoluteTreePath(normalized)) return;
     // Keep the login tree for its descendants. A directory outside the tree
     // (or reachable only by its exact path) can be opened as a new root.
-    if (rootPath_.isEmpty() || (path != rootPath_ && !path.startsWith(childPath(rootPath_, {})))) {
-        const auto home = access_ ? access_->initialRootPath() : QByteArray();
-        if (home.isEmpty() || (path != home && !path.startsWith(childPath(home, {})))) return openAsRoot(path);
+    if (rootPath_.isEmpty() || (normalized != rootPath_ && !normalized.startsWith(childPath(rootPath_, {})))) {
+        const auto home = access_ ? normalizeTreePath(access_->initialRootPath()) : QByteArray();
+        if (home.isEmpty() || (normalized != home && !normalized.startsWith(childPath(home, {})))) return openAsRoot(normalized);
         setRootPath(home);
     }
-    revealPath_ = path;
+    revealPath_ = normalized;
     expandForNavigation(tree_->topLevelItem(0));
 }
 
@@ -495,15 +515,14 @@ void SftpFileTree::confirmDelete(const QList<QPersistentModelIndex> &indexes) {
 }
 
 void SftpFileTree::openInTerminal(const QByteArray &directory) {
+    if (!sessionTerminal_) return;
     for (unsigned char ch : directory) {
         if (ch < 32 || ch == 127)
             return showMessage(tr("Open in terminal"), tr("This path contains terminal control characters."), true);
     }
-    auto quoted = directory;
-    quoted.replace("'", "'\\''");
-    if (!terminal_->sendBinaryData("cd '" + quoted + "'\r"))
+    if (!sessionTerminal_->sendBinaryData(sessionTerminal_->changeDirectoryCommand(directory)))
         return showMessage(tr("Open in terminal"), tr("The terminal is busy or disconnected."), true);
-    terminal_->setFocus(Qt::OtherFocusReason);
+    sessionTerminal_->setFocus(Qt::OtherFocusReason);
 }
 
 QTreeWidgetItem *SftpFileTree::selectedItem() const {
@@ -626,6 +645,9 @@ void SftpFileTree::showMenu(const QPoint &position) {
         menu->addSeparator();
         action(tr("Open in terminal"), valid, [this, directory] { openInTerminal(directory); });
         action(tr("Properties"), valid && single, [this, path] { properties(path); });
+        menu->addSeparator();
+    } else if (sessionTerminal_ != nullptr) {
+        action(tr("Open in terminal"), valid && !directory.isEmpty(), [this, directory] { openInTerminal(directory); });
         menu->addSeparator();
     }
     action(tr("Refresh"), hasBackend && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });

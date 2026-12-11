@@ -265,6 +265,10 @@
             <source>ZMODEM transfer canceled.</source>
             <translation>ZMODEM 傳輸已取消。</translation>
         </message>
+        <message>
+            <source>Open Current Working Directory in Files</source>
+            <translation>在檔案中開啟目前工作目錄</translation>
+        </message>
     </context>
     <context>
         <name>CollapsibleDockWidget</name>
@@ -737,8 +741,8 @@ Do you want to remove it from the recent list?</source>
             <translation>檔案</translation>
         </message>
         <message>
-            <source>Could not determine the working directory of this SSH terminal.</source>
-            <translation>無法取得此 SSH 終端機的目前工作目錄。</translation>
+            <source>Could not determine the working directory of this terminal.</source>
+            <translation>無法取得此終端機的目前工作目錄。</translation>
         </message>
     </context>
     <context>
@@ -924,10 +928,6 @@ Remove the old entry from:
         <message>
             <source>Failed to start shell</source>
             <translation>無法啓動 Shell</translation>
-        </message>
-        <message>
-            <source>Open Current Working Directory in Files</source>
-            <translation>在檔案中開啟目前工作目錄</translation>
         </message>
     </context>
     <context>
@@ -2162,6 +2162,10 @@ Remove the old entry from:
         <message>
             <source>ZMODEM file upload failed.</source>
             <translation>ZMODEM 上傳檔案失敗。</translation>
+        </message>
+        <message>
+            <source>Could not determine the working directory of this serial terminal.</source>
+            <translation>無法取得此序列埠終端機的目前工作目錄。</translation>
         </message>
     </context>
 </TS>

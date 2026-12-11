@@ -85,6 +85,12 @@ public:
     quint64 readFile(const QByteArray &path) override;
     quint64 writeFile(const QByteArray &path, const QByteArray &contents) override;
     void cancelRequest(quint64 requestId) override;
+    void queryWorkingDirectory();
+
+signals:
+    void workingDirectoryResolved(const QByteArray &path, const QString &error);
+
+public:
 
     [[nodiscard]] bool isBusy() const;
     [[nodiscard]] bool isInZmodemPhase() const;
@@ -99,6 +105,7 @@ public:
 private:
     enum class Operation {
         List,
+        QueryWorkingDirectory,
         Read,
         Write
     };
@@ -109,6 +116,7 @@ private:
         ProbeCapabilities,
         TestTransparency,
         ListDirectory,
+        QueryWorkingDirectory,
         ReadStat,
         ReadZmodem,
         ReadBase64,
@@ -162,6 +170,7 @@ private:
     enum class PendingFinishKind {
         None,
         List,
+        WorkingDirectory,
         File
     };
 
@@ -180,6 +189,7 @@ private:
     void beginProbeCapabilities();
     void beginTransparencyTest();
     void beginListDirectory();
+    void beginQueryWorkingDirectory();
     void beginReadStat();
     void beginReadTransfer(ReadMethod method);
     void beginWritePrepare();
@@ -231,6 +241,7 @@ private:
     [[nodiscard]] bool isCommandEchoLine(const QByteArray &trimmedLine) const;
 
     void finishActiveList(const QList<RemoteFileEntry> &entries, const QString &error);
+    void finishActiveWorkingDirectory(const QByteArray &path, const QString &error);
     void finishActiveFile(const QByteArray &data, RemoteFileError errorCode, const QString &errorMessage, bool writable);
     void clearActiveState();
     void abortAllRequests(RemoteFileError errorCode, const QString &errorMessage);

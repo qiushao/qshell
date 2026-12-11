@@ -44,6 +44,7 @@ public:
     bool prepareZmodemUpload(const QStringList &filePaths);
     bool prepareZmodemDownload(const QString &directoryPath);
     virtual RemoteFileAccess *remoteFileAccess() { return nullptr; }
+    [[nodiscard]] virtual QByteArray changeDirectoryCommand(const QByteArray &directory) const;
     [[nodiscard]] virtual bool isFileAccessBusy() const { return false; }
     [[nodiscard]] bool isManualFileTransferBusy() const;
 
@@ -53,6 +54,7 @@ signals:
     void activated(BaseTerminal *terminal);
     void splitRequested(BaseTerminal *terminal, Qt::Orientation orientation);
     void closeSplitRequested(BaseTerminal *terminal);
+    void workingDirectoryResolved(const QByteArray &path, const QString &error = {});
 
 protected:
     void onDisplayOutput(const QString &line, const QString &timestamp);
@@ -77,7 +79,9 @@ protected:
 
     void changeEvent(QEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
-    virtual void addSessionContextActions(QMenu &) {}
+    [[nodiscard]] virtual bool canQueryWorkingDirectory() const { return false; }
+    virtual void requestWorkingDirectory() {}
+    virtual void addSessionContextActions(QMenu &menu);
     void contextMenuEvent(QContextMenuEvent *event) override;
 
 private slots:

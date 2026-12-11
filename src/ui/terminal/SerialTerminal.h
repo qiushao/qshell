@@ -20,6 +20,8 @@ public:
     [[nodiscard]] bool isFileAccessBusy() const override;
 
 protected:
+    [[nodiscard]] bool canQueryWorkingDirectory() const override;
+    void requestWorkingDirectory() override;
     void sendUserData(const QByteArray &data) override;
     void writeToBackend(const QByteArray &data) override;
     [[nodiscard]] bool isFileAccessInZmodemPhase() const override;

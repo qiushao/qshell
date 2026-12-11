@@ -265,6 +265,10 @@ Error: %2</translation>
             <source>ZMODEM transfer canceled.</source>
             <translation>ZMODEM transfer canceled.</translation>
         </message>
+        <message>
+            <source>Open Current Working Directory in Files</source>
+            <translation>Open Current Working Directory in Files</translation>
+        </message>
     </context>
     <context>
         <name>CollapsibleDockWidget</name>
@@ -737,8 +741,8 @@ Do you want to remove it from the recent list?</translation>
             <translation>Files</translation>
         </message>
         <message>
-            <source>Could not determine the working directory of this SSH terminal.</source>
-            <translation>Could not determine the working directory of this SSH terminal.</translation>
+            <source>Could not determine the working directory of this terminal.</source>
+            <translation>Could not determine the working directory of this terminal.</translation>
         </message>
     </context>
     <context>
@@ -924,10 +928,6 @@ Remove the old entry from:
         <message>
             <source>Failed to start shell</source>
             <translation>Failed to start shell</translation>
-        </message>
-        <message>
-            <source>Open Current Working Directory in Files</source>
-            <translation>Open Current Working Directory in Files</translation>
         </message>
     </context>
     <context>
@@ -2162,6 +2162,10 @@ Remove the old entry from:
         <message>
             <source>ZMODEM file upload failed.</source>
             <translation>ZMODEM file upload failed.</translation>
+        </message>
+        <message>
+            <source>Could not determine the working directory of this serial terminal.</source>
+            <translation>Could not determine the working directory of this serial terminal.</translation>
         </message>
     </context>
 </TS>

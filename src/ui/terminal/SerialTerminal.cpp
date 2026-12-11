@@ -46,6 +46,10 @@ SerialTerminal::SerialTerminal(const SessionData &session, QWidget *parent) : Ba
                 };
         transport.cancelZmodem = [this]() { cancelAutomatedZmodem(); };
         fileAccess_ = new SerialFileAccess(std::move(transport), this);
+        QObject::connect(fileAccess_, &SerialFileAccess::workingDirectoryResolved, this,
+                         [this](const QByteArray &path, const QString &error) {
+                             emit workingDirectoryResolved(path, error);
+                         });
     }
 
     // 把串口传过来的数据传给终端
@@ -72,6 +76,18 @@ RemoteFileAccess *SerialTerminal::remoteFileAccess() {
 
 bool SerialTerminal::isFileAccessBusy() const {
     return fileAccess_ != nullptr && fileAccess_->isBusy();
+}
+
+bool SerialTerminal::canQueryWorkingDirectory() const {
+    return !isBinarySerial() && isConnect() && fileAccess_ != nullptr && !isFileAccessBusy() &&
+           !isManualFileTransferBusy();
+}
+
+void SerialTerminal::requestWorkingDirectory() {
+    if (!canQueryWorkingDirectory()) {
+        return;
+    }
+    fileAccess_->queryWorkingDirectory();
 }
 
 bool SerialTerminal::isFileAccessInZmodemPhase() const {

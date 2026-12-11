@@ -283,14 +283,16 @@ void SSHTerminal::watchSessionWrite() {
     }
 }
 
-void SSHTerminal::addSessionContextActions(QMenu &menu) {
-    auto *action = menu.addAction(tr("Open Current Working Directory in Files"), this, [this] {
-        if (sftpHome_.isEmpty() || directoryQuery_ != DirectoryQuery::Idle) return;
-        directoryQuery_ = DirectoryQuery::Open;
-        scheduleIoPump();
-    });
-    action->setEnabled(!sftpHome_.isEmpty() && directoryQuery_ == DirectoryQuery::Idle);
-    menu.addSeparator();
+bool SSHTerminal::canQueryWorkingDirectory() const {
+    return !sftpHome_.isEmpty() && directoryQuery_ == DirectoryQuery::Idle;
+}
+
+void SSHTerminal::requestWorkingDirectory() {
+    if (!canQueryWorkingDirectory()) {
+        return;
+    }
+    directoryQuery_ = DirectoryQuery::Open;
+    scheduleIoPump();
 }
 
 void SSHTerminal::pumpWorkingDirectory() {

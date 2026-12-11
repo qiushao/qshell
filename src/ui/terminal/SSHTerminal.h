@@ -49,11 +49,11 @@ public:
 signals:
     void fileTransferred(quint64 requestId, const QByteArray &contents, int error, bool writable);
     void sftpHomeChanged();
-    void workingDirectoryResolved(const QByteArray &path);
     void directoryListed(quint64 requestId, const QList<SftpEntry> &entries, int error);
 
 protected:
-    void addSessionContextActions(QMenu &menu) override;
+    [[nodiscard]] bool canQueryWorkingDirectory() const override;
+    void requestWorkingDirectory() override;
     void writeToBackend(const QByteArray &data) override;
 
 private:

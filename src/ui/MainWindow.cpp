@@ -5,6 +5,7 @@
 #include "command/CommandButtonBar.h"
 #include "core/ConfigManager.h"
 #include "core/LanguageManager.h"
+#include "core/RemoteFileAccess.h"
 #include "mcp/McpHttpServer.h"
 #include "scriptengine/LuaScriptEngine.h"
 #include "scriptengine/ScriptRunner.h"
@@ -1344,21 +1345,22 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
             return clipboard->text(mode);
         });
     }
-    if (auto *ssh = qobject_cast<SSHTerminal *>(terminal)) {
-        connect(ssh, &SSHTerminal::workingDirectoryResolved, this, [this, ssh](const QByteArray &path) {
-            if (currentTab_ != ssh || ssh->sftpHome().isEmpty()) return;
-            if (path.isEmpty()) {
-                auto *box = new QMessageBox(QMessageBox::Warning, tr("Files"),
-                        tr("Could not determine the working directory of this SSH terminal."), QMessageBox::Ok, ssh);
-                box->setAttribute(Qt::WA_DeleteOnClose);
-                box->open();
-                return;
-            }
-            if (isFullscreen_) exitFullscreen();
-            if (sessionDock_->isHidden()) onToggleSessionManagerAction();
-            sessionDock_->openDirectory(path);
-        });
-    }
+    connect(terminal, &BaseTerminal::workingDirectoryResolved, this, [this, terminal](const QByteArray &path, const QString &error) {
+        RemoteFileAccess *access = terminal->remoteFileAccess();
+        if (currentTab_ != terminal || access == nullptr || !access->isAvailable()) return;
+        if (path.isEmpty()) {
+            const QString message = error.isEmpty()
+                    ? tr("Could not determine the working directory of this terminal.")
+                    : error;
+            auto *box = new QMessageBox(QMessageBox::Warning, tr("Files"), message, QMessageBox::Ok, terminal);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+            return;
+        }
+        if (isFullscreen_) exitFullscreen();
+        if (sessionDock_->isHidden()) onToggleSessionManagerAction();
+        sessionDock_->openDirectory(path);
+    });
     QObject::connect(terminal, &BaseTerminal::onSessionError,
                      this, &MainWindow::onSessionError);
     QObject::connect(terminal, &BaseTerminal::activated,

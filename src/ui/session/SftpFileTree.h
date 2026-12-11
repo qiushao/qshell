@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <functional>
 
+class BaseTerminal;
 class QAction;
 class QLabel;
 class SSHTerminal;
@@ -19,8 +20,8 @@ using SftpEntry = RemoteFileEntry;
 class SftpFileTree : public QWidget {
     Q_OBJECT
 public:
-    explicit SftpFileTree(QWidget *parent = nullptr, SSHTerminal *terminal = nullptr);
-    SftpFileTree(QWidget *parent, RemoteFileAccess *access, SSHTerminal *terminal = nullptr);
+    explicit SftpFileTree(QWidget *parent = nullptr, BaseTerminal *terminal = nullptr);
+    SftpFileTree(QWidget *parent, RemoteFileAccess *access, BaseTerminal *terminal = nullptr);
     bool hasRoot() const { return !rootPath_.isEmpty(); }
     void openDirectory(const QByteArray &path);
     void setRootPath(const QByteArray &path, bool showRoot = false);
@@ -60,6 +61,7 @@ private:
     static QString errorText(int error);
 
     QPointer<RemoteFileAccess> access_;
+    QPointer<BaseTerminal> sessionTerminal_;
     QPointer<SSHTerminal> terminal_;
     SftpFileJob *job_ = nullptr;
     QLabel *status_;

@@ -302,14 +302,42 @@ quint64 SerialFileAccess::writeFile(const QByteArray &path, const QByteArray &co
     return id;
 }
 
+void SerialFileAccess::queryWorkingDirectory() {
+    if (!isAvailable()) {
+        QTimer::singleShot(0, this, [this]() {
+            emit workingDirectoryResolved({}, tr("Serial port is disconnected."));
+        });
+        return;
+    }
+    if (transport_.isManualTransferBusy && transport_.isManualTransferBusy()) {
+        QTimer::singleShot(0, this, [this]() {
+            emit workingDirectoryResolved({}, tr("Serial port is busy with another transfer."));
+        });
+        return;
+    }
+    if (hasActive_ && active_.operation == Operation::QueryWorkingDirectory) {
+        return;
+    }
+    for (const Request &queued : queue_) {
+        if (queued.operation == Operation::QueryWorkingDirectory) {
+            return;
+        }
+    }
+    Request request;
+    request.operation = Operation::QueryWorkingDirectory;
+    enqueueRequest(request);
+}
+
 void SerialFileAccess::cancelRequest(const quint64 requestId) {
     for (qsizetype i = 0; i < queue_.size(); ++i) {
-        if (queue_.at(i).operation != Operation::List && queue_.at(i).id == requestId) {
+        const Operation op = queue_.at(i).operation;
+        if ((op == Operation::Read || op == Operation::Write) && queue_.at(i).id == requestId) {
             queue_.removeAt(i);
             return;
         }
     }
-    if (hasActive_ && active_.operation != Operation::List && active_.id == requestId) {
+    if (hasActive_ && (active_.operation == Operation::Read || active_.operation == Operation::Write) &&
+        active_.id == requestId) {
         if (step_ == Step::WriteCommit || writeCommitInFlight_) {
             return;
         }
@@ -359,6 +387,8 @@ void SerialFileAccess::startNextRequest() {
             const Request req = queue_.dequeue();
             if (req.operation == Operation::List) {
                 emit directoryListed(req.id, {}, tr("Serial port is busy with another transfer."));
+            } else if (req.operation == Operation::QueryWorkingDirectory) {
+                emit workingDirectoryResolved({}, tr("Serial port is busy with another transfer."));
             } else {
                 emit fileTransferred(req.id, {}, RemoteFileError::Busy,
                                      tr("Serial port is busy with another transfer."), false);
@@ -406,7 +436,8 @@ void SerialFileAccess::startNextRequest() {
             } else {
                 beginProbeCapabilities();
             }
-        } else if (!caps_.probed && active_.operation != Operation::List) {
+        } else if (!caps_.probed && active_.operation != Operation::List &&
+                   active_.operation != Operation::QueryWorkingDirectory) {
             beginProbeCapabilities();
         } else {
             runAfterProbe();
@@ -422,6 +453,9 @@ void SerialFileAccess::runAfterProbe() {
     switch (active_.operation) {
         case Operation::List:
             beginListDirectory();
+            break;
+        case Operation::QueryWorkingDirectory:
+            beginQueryWorkingDirectory();
             break;
         case Operation::Read:
             beginReadStat();
@@ -662,7 +696,7 @@ void SerialFileAccess::beginProbeCapabilities() {
         cmd += R"sh(_v=''; for _c in 'gzip -c' 'busybox gzip -c'; do if printf hi|$_c >/dev/null 2>&1; then _v=$_c; break; fi; done; _o "CAP:gzc=$_v"; )sh";
         cmd += R"sh(_v=''; for _c in stty 'busybox stty'; do _g=$($_c -g 2>/dev/null) && [ -n "$_g" ] && $_c "$_g" 2>/dev/null && { _v=$_c; break; }; done; _o "CAP:stty=$_v"; )sh";
     }
-    if (active_.operation == Operation::List) {
+    if (active_.operation == Operation::List || active_.operation == Operation::QueryWorkingDirectory) {
         cmd += "_o END:0)";
         sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
         return;
@@ -763,6 +797,23 @@ void SerialFileAccess::beginListDirectory() {
     cmd += R"sh(; fi; echo; _o "END:$_rc"))sh";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
+}
+
+void SerialFileAccess::beginQueryWorkingDirectory() {
+    step_ = Step::QueryWorkingDirectory;
+    resetStepParser();
+    generateMarker();
+    resolvedPath_.clear();
+
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
+                     R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
+    cmd += "_pwd=$(pwd -P 2>/dev/null || pwd; " + pfCmd + R"sh( x); _pwd=${_pwd%x}; _pwd=${_pwd%?}; )sh";
+    cmd += R"sh(case "$_pwd" in /*) )sh";
+    cmd += buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_pwd")) + "; ";
+    cmd += R"sh(_o END:0;; *) _o END:1;; esac))sh";
+
+    sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
 }
 
 void SerialFileAccess::beginReadStat() {
@@ -2107,7 +2158,8 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
     timeoutTimer_.stop();
     if (step_ == Step::ProbeCapabilities) {
         caps_.listingProbed = true;
-        caps_.probed = active_.operation != Operation::List;
+        caps_.probed = active_.operation != Operation::List &&
+                       active_.operation != Operation::QueryWorkingDirectory;
     }
     if (active_.cancelled && step_ != Step::ReadZmodem && step_ != Step::WriteZmodem) {
         finishActiveFile({}, RemoteFileError::None, {}, false);
@@ -2175,6 +2227,16 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
                 return;
             }
             finishActiveList(entries, {});
+            return;
+        }
+
+        case Step::QueryWorkingDirectory: {
+            if (exitCode == 0 && resolvedPath_.startsWith('/')) {
+                finishActiveWorkingDirectory(resolvedPath_, {});
+            } else {
+                finishActiveWorkingDirectory(
+                        {}, tr("Could not determine the working directory of this serial terminal."));
+            }
             return;
         }
 
@@ -2671,6 +2733,8 @@ void SerialFileAccess::completeDeferredFinish() {
     clearActiveState();
     if (kind == PendingFinishKind::List) {
         emit directoryListed(id, entries, errorMessage);
+    } else if (kind == PendingFinishKind::WorkingDirectory) {
+        emit workingDirectoryResolved(data, errorMessage);
     } else if (kind == PendingFinishKind::File && !cancelled) {
         emit fileTransferred(id, data, errorCode, errorMessage, writable);
     }
@@ -2705,6 +2769,41 @@ void SerialFileAccess::finishActiveList(const QList<RemoteFileEntry> &entries, c
     pendingFinishKind_ = PendingFinishKind::List;
     pendingFinishId_ = active_.id;
     pendingFinishEntries_ = entries;
+    pendingFinishErrorMessage_ = error;
+    pendingFinishCancelled_ = false;
+    step_ = Step::Idle;
+    resetStepParser();
+    markerA_.clear();
+    markerB_.clear();
+    marker_.clear();
+    closeRunner();
+}
+
+void SerialFileAccess::finishActiveWorkingDirectory(const QByteArray &path, const QString &error) {
+    if (!hasActive_) {
+        return;
+    }
+    if (runnerState_ == RunnerState::Inactive) {
+        clearActiveState();
+        emit workingDirectoryResolved(path, error);
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    if (!queue_.isEmpty()) {
+        hasActive_ = false;
+        active_ = Request{};
+        step_ = Step::Idle;
+        stepAfterTransparency_ = Step::Idle;
+        resetStepParser();
+        markerA_.clear();
+        markerB_.clear();
+        marker_.clear();
+        emit workingDirectoryResolved(path, error);
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    pendingFinishKind_ = PendingFinishKind::WorkingDirectory;
+    pendingFinishData_ = path;
     pendingFinishErrorMessage_ = error;
     pendingFinishCancelled_ = false;
     step_ = Step::Idle;
@@ -2853,6 +2952,8 @@ void SerialFileAccess::abortAllRequests(const RemoteFileError errorCode, const Q
         if (req.cancelled) continue;
         if (req.operation == Operation::List) {
             emit directoryListed(req.id, {}, errorMessage);
+        } else if (req.operation == Operation::QueryWorkingDirectory) {
+            emit workingDirectoryResolved({}, errorMessage);
         } else {
             emit fileTransferred(req.id, {}, errorCode, errorMessage, false);
         }

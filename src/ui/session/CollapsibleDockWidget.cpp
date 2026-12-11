@@ -5,7 +5,6 @@
 #include "SftpFileTree.h"
 #include "SftpTextEditor.h"
 #include "ui/terminal/BaseTerminal.h"
-#include "ui/terminal/SSHTerminal.h"
 #include <QButtonGroup>
 #include <QEvent>
 #include <QStackedWidget>
@@ -87,8 +86,7 @@ void CollapsibleDockWidget::setTerminal(BaseTerminal *terminal) {
     terminal_ = terminal;
     RemoteFileAccess *access = terminal != nullptr ? terminal->remoteFileAccess() : nullptr;
     if (terminal != nullptr && access != nullptr && !fileViews_.contains(terminal)) {
-        auto *ssh = qobject_cast<SSHTerminal *>(terminal);
-        auto *tree = new SftpFileTree(contentWidget_, access, ssh);
+        auto *tree = new SftpFileTree(contentWidget_, access, terminal);
         contentWidget_->addWidget(tree);
         fileViews_.insert(terminal, {tree});
         connect(access, &RemoteFileAccess::directoryListed, tree, &SftpFileTree::onDirectoryListed);
