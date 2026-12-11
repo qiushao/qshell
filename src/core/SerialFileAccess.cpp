@@ -18,6 +18,10 @@ constexpr int minCommandTimeoutMs = 5000;
 constexpr int minStreamIdleTimeoutMs = 8000;
 constexpr int maxStreamIdleTimeoutMs = 60000;
 constexpr int cleanupTimeoutMs = 3000;
+constexpr int closeRunnerTimeoutMs = 1500;
+constexpr int writeStreamTickMs = 20;
+constexpr qsizetype txPaceChunkBytes = 32;
+constexpr qsizetype minWriteCompressionSavingsBytes = 128;
 constexpr qint64 maxDirectoryPayloadBytes = 8 * 1024 * 1024;
 
 QByteArray randomHex(const int byteCount) {
@@ -187,10 +191,15 @@ SerialFileAccess::SerialFileAccess(Transport transport, QObject *parent)
       transport_(std::move(transport)) {
     timeoutTimer_.setSingleShot(true);
     connect(&timeoutTimer_, &QTimer::timeout, this, &SerialFileAccess::onStepTimeout);
+    writeStreamTimer_.setInterval(writeStreamTickMs);
+    connect(&writeStreamTimer_, &QTimer::timeout, this, &SerialFileAccess::pumpWriteStream);
+    connect(&txPaceTimer_, &QTimer::timeout, this, &SerialFileAccess::pumpTxPace);
 }
 
 SerialFileAccess::~SerialFileAccess() {
     timeoutTimer_.stop();
+    writeStreamTimer_.stop();
+    txPaceTimer_.stop();
     if (transport_.cancelZmodem) {
         transport_.cancelZmodem();
     }
@@ -214,11 +223,12 @@ QObject *SerialFileAccess::sessionIdentity() const {
 }
 
 bool SerialFileAccess::isBusy() const {
-    return hasActive_;
+    return hasActive_ || runnerState_ != RunnerState::Inactive;
 }
 
 bool SerialFileAccess::isInZmodemPhase() const {
-    return hasActive_ && (step_ == Step::ReadZmodem || step_ == Step::WriteZmodem);
+    return hasActive_ && runnerState_ == RunnerState::Executing &&
+           (step_ == Step::ReadZmodem || step_ == Step::WriteZmodem);
 }
 
 void SerialFileAccess::listDirectory(const quint64 requestId, const QByteArray &path) {
@@ -294,17 +304,22 @@ quint64 SerialFileAccess::writeFile(const QByteArray &path, const QByteArray &co
 
 void SerialFileAccess::cancelRequest(const quint64 requestId) {
     for (qsizetype i = 0; i < queue_.size(); ++i) {
-        if (queue_.at(i).id == requestId) {
+        if (queue_.at(i).operation != Operation::List && queue_.at(i).id == requestId) {
             queue_.removeAt(i);
             return;
         }
     }
-    if (hasActive_ && active_.id == requestId) {
-        if (step_ == Step::WriteCommit) {
+    if (hasActive_ && active_.operation != Operation::List && active_.id == requestId) {
+        if (step_ == Step::WriteCommit || writeCommitInFlight_) {
             return;
         }
-        clearActiveState();
-        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        // Keep the shell runner synchronized until the current remote command finishes.
+        active_.cancelled = true;
+        if (step_ == Step::WriteStream && !writeStreamFinishedSending_ && transport_.writeRaw && !marker_.isEmpty()) {
+            writeStreamTimer_.stop();
+            writeStreamFinishedSending_ = true;
+            transport_.writeRaw('\n' + marker_ + QByteArrayLiteral(":EOF\n"));
+        }
     }
 }
 
@@ -312,7 +327,11 @@ void SerialFileAccess::notifyConnectionChanged(const bool connected) {
     if (!connected) {
         caps_ = Capabilities{};
         rawChannelState_ = RawChannelState::Unknown;
-        if (hasActive_ && step_ == Step::WriteCommit) {
+        if (pendingFinishKind_ != PendingFinishKind::None) {
+            runnerState_ = RunnerState::Inactive;
+            completeDeferredFinish();
+        }
+        if (hasActive_ && (step_ == Step::WriteCommit || writeCommitInFlight_)) {
             const quint64 commitId = active_.id;
             clearActiveState();
             emit fileTransferred(commitId, {}, RemoteFileError::UnconfirmedSave,
@@ -369,13 +388,26 @@ void SerialFileAccess::startNextRequest() {
         writeChunkCount_ = 0;
         writeBytesSent_ = 0;
         writeChunkAcked_ = false;
+        writeInlineCommit_ = false;
+        writeCommitInFlight_ = false;
+        writeStreamFinishedSending_ = false;
+        writeStreamPayloadOffset_ = 0;
+        writeStreamWireSent_ = 0;
+        stepRetries_ = 0;
+        listUsesGzip_ = false;
         pendingCleanupErrorCode_ = RemoteFileError::None;
         pendingCleanupErrorMessage_.clear();
         verifySizeText_.clear();
         verifyShaText_.clear();
 
-        if (!caps_.probed) {
-            beginProbeLiveness();
+        if (!caps_.listingProbed && !caps_.probed) {
+            if (runnerState_ == RunnerState::Inactive) {
+                beginProbeLiveness();
+            } else {
+                beginProbeCapabilities();
+            }
+        } else if (!caps_.probed && active_.operation != Operation::List) {
+            beginProbeCapabilities();
         } else {
             runAfterProbe();
         }
@@ -415,13 +447,13 @@ void SerialFileAccess::generateMarker() {
 }
 
 void SerialFileAccess::resetStepParser() {
+    commandAttempts_ = 0;
     sawStart_ = false;
     payloadMode_ = PayloadMode::None;
     expectedRawBytes_ = 0;
     payloadOverflow_ = false;
     payloadCorrupt_ = false;
     rawEndDelimiter_.clear();
-    lineBuffer_.clear();
     base64Remainder_.clear();
     payloadBuffer_.clear();
 }
@@ -431,11 +463,176 @@ void SerialFileAccess::resetWatchdog(const int timeoutMs) {
     timeoutTimer_.start(timeoutMs);
 }
 
+void SerialFileAccess::stopTxPace() {
+    txPaceTimer_.stop();
+    txPaceBuffer_.clear();
+    txPaceOffset_ = 0;
+}
+
+void SerialFileAccess::writePaced(const QByteArray &data) {
+    stopTxPace();
+    if (data.isEmpty() || !transport_.writeRaw) {
+        return;
+    }
+    txPaceBuffer_ = data;
+    txPaceOffset_ = 0;
+    const int baud = (transport_.baudRate && transport_.baudRate() > 0) ? transport_.baudRate() : 115200;
+    const double bytesPerSec = std::max(30.0, static_cast<double>(baud) / 10.0);
+    const int tickMs = std::clamp(
+            static_cast<int>(std::ceil((static_cast<double>(txPaceChunkBytes) * 1000.0) / (bytesPerSec * 0.70))),
+            3, 25);
+    txPaceTimer_.setInterval(tickMs);
+    pumpTxPace();
+    if (txPaceOffset_ < txPaceBuffer_.size()) {
+        txPaceTimer_.start();
+    }
+}
+
+void SerialFileAccess::pumpTxPace() {
+    if (!hasActive_ || !transport_.writeRaw || txPaceOffset_ >= txPaceBuffer_.size()) {
+        stopTxPace();
+        return;
+    }
+    const qsizetype chunkLen = std::min(txPaceChunkBytes, txPaceBuffer_.size() - txPaceOffset_);
+    const QByteArray chunk = txPaceBuffer_.mid(txPaceOffset_, chunkLen);
+    txPaceOffset_ += chunkLen;
+    transport_.writeRaw(chunk);
+    if (txPaceOffset_ >= txPaceBuffer_.size()) {
+        stopTxPace();
+    }
+}
+
+void SerialFileAccess::launchRunner() {
+    stopTxPace();
+    if (lastRunnerBye_.isValid()) {
+        const qint64 elapsed = lastRunnerBye_.elapsed();
+        constexpr qint64 postByeSettleMs = 50;
+        if (elapsed < postByeSettleMs) {
+            const int delayMs = static_cast<int>(postByeSettleMs - elapsed);
+            runnerState_ = RunnerState::WaitStage1;
+            runnerPendingCommand_ = true;
+            resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 15000));
+            QTimer::singleShot(delayMs, this, [this]() {
+                if (hasActive_ && runnerState_ == RunnerState::WaitStage1 && runnerMarker_.isEmpty()) {
+                    launchRunner();
+                }
+            });
+            return;
+        }
+    }
+    runnerMarkerA_ = QByteArrayLiteral("QR") + randomHex(2);
+    runnerMarkerB_ = randomHex(2);
+    runnerMarker_ = runnerMarkerA_ + runnerMarkerB_;
+    runnerState_ = RunnerState::WaitStage1;
+    runnerPendingCommand_ = true;
+    stage2Command_.clear();
+    sentCommandLines_.clear();
+    stage1Command_ = " (echo " + runnerMarkerA_ + "''" + runnerMarkerB_ +
+                     R"sh(:1;read -r _c&&eval "$_c"))sh";
+    resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 15000));
+    if (transport_.writeRaw) {
+        transport_.writeRaw(stage1Command_ + '\n');
+    }
+}
+
+void SerialFileAccess::sendStage2() {
+    runnerState_ = RunnerState::WaitStage2;
+    const QByteArray sttyCmd = commandOrDefault(caps_.sttyCmd, "stty");
+    QByteArray pfInit;
+    if (!caps_.printfCmd.isEmpty()) {
+        pfInit = "_pf='" + caps_.printfCmd + "';";
+    } else {
+        pfInit = R"sh(_pf=printf;command -v printf >/dev/null 2>&1||_pf='busybox printf';)sh";
+    }
+    stage2Command_ = "_g=$(" + sttyCmd + " -g 2>/dev/null);trap '[ -n \"$_g\" ]&&" + sttyCmd +
+                     " \"$_g\" 2>/dev/null' 0;trap 'exit 130' 1 2 15;" + sttyCmd + " -echo 2>/dev/null;_m=" +
+                     runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
+                     R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case $_a in "$_m") eval "$_s";[ -n "$_g" ]&&)sh" +
+                     sttyCmd +
+                     R"sh( -echo 2>/dev/null;;r):;;*)break;;esac;done;[ -n "$_g" ]&&)sh" +
+                     sttyCmd +
+                     R"sh( "$_g" 2>/dev/null;trap - 0;echo;echo "$_m:BYE")sh";
+    resetWatchdog(computeTimeoutMs(stage2Command_.size() + 256, minProbeTimeoutMs, 15000));
+    writePaced(stage2Command_ + '\n');
+}
+
+void SerialFileAccess::sendCommandToRunner() {
+    if (!transport_.writeRaw) {
+        return;
+    }
+    runnerState_ = RunnerState::WaitCheck;
+    runnerPendingCommand_ = false;
+    sentCommandLines_.clear();
+    QByteArray wire;
+    wire.reserve(sentCommand_.size() + 32);
+    constexpr qsizetype lineSize = 200;
+    for (qsizetype i = 0; i < sentCommand_.size(); i += lineSize) {
+        const QByteArray part = sentCommand_.mid(i, std::min(lineSize, sentCommand_.size() - i));
+        sentCommandLines_.append(part);
+        wire.append(part);
+        wire.append('\n');
+    }
+    wire.append('\n');
+    ++commandAttempts_;
+    resetWatchdog(pendingCommandTimeoutMs_);
+    if (commandAttempts_ > 1) {
+        writePaced(wire);
+    } else {
+        transport_.writeRaw(wire);
+    }
+}
+
+void SerialFileAccess::closeRunner() {
+    if (runnerState_ == RunnerState::Inactive) {
+        completeDeferredFinish();
+        return;
+    }
+    const bool alreadyReady = (runnerState_ == RunnerState::Ready);
+    runnerState_ = RunnerState::Closing;
+    runnerPendingCommand_ = false;
+    resetWatchdog(closeRunnerTimeoutMs);
+    if (alreadyReady && transport_.writeRaw) {
+        transport_.writeRaw("Q\n\n");
+    }
+}
+
+void SerialFileAccess::restartRunnerOrAbort(const QString &errorMessage) {
+    stopTxPace();
+    if (runnerStartAttempts_ < 2) {
+        ++runnerStartAttempts_;
+        commandAttempts_ = 0;
+        runnerState_ = RunnerState::Inactive;
+        QTimer::singleShot(50, this, [this]() {
+            if (hasActive_ && runnerState_ == RunnerState::Inactive) {
+                launchRunner();
+            }
+        });
+        return;
+    }
+    runnerState_ = RunnerState::Inactive;
+    abortAllRequests(RemoteFileError::Other, errorMessage);
+}
+
 void SerialFileAccess::sendCommand(const QByteArray &command, const int timeoutMs) {
     sentCommand_ = command;
-    resetWatchdog(timeoutMs);
-    if (transport_.writeRaw) {
+    pendingCommandTimeoutMs_ = timeoutMs;
+    commandAttempts_ = 0;
+    if (!transport_.writeRaw) {
+        return;
+    }
+    if (step_ == Step::ProbeLiveness) {
+        resetWatchdog(timeoutMs);
         transport_.writeRaw(command + '\n');
+        return;
+    }
+    if (runnerState_ == RunnerState::Inactive) {
+        runnerStartAttempts_ = 0;
+        launchRunner();
+    } else if (runnerState_ == RunnerState::Ready) {
+        sendCommandToRunner();
+    } else {
+        runnerPendingCommand_ = true;
+        resetWatchdog(timeoutMs);
     }
 }
 
@@ -444,8 +641,8 @@ void SerialFileAccess::beginProbeLiveness() {
     resetStepParser();
     generateMarker();
     emit requestProgress(active_.id, tr("Probing device shell…"), -1, -1);
-    const QByteArray cmd = " printf '\\n%s%s:OK\\n' '" + markerA_ + "' '" + markerB_ + "'";
-    sendCommand(cmd, computeTimeoutMs(256, minProbeTimeoutMs, 20000));
+    const QByteArray cmd = " echo '" + markerA_ + "''" + markerB_ + ":OK'";
+    sendCommand(cmd, computeTimeoutMs(128, minProbeTimeoutMs, 20000));
 }
 
 void SerialFileAccess::beginProbeCapabilities() {
@@ -454,19 +651,26 @@ void SerialFileAccess::beginProbeCapabilities() {
     generateMarker();
     emit requestProgress(active_.id, tr("Detecting device capabilities…"), -1, -1);
 
-    // Compact POSIX/BusyBox capability probe inside a subshell (< 1800 bytes to stay well below TTY MAX_CANON).
     const QByteArray gzVector =
             R"(\0037\0213\0010\0000\0000\0000\0000\0000\0002\0003\0313\0310\0004\0000\0254\0052\0223\0330\0002\0000\0000\0000)";
-    QByteArray cmd = " (_a='" + markerA_ + "'; _b='" + markerB_ +
-                     R"sh('; _o(){ printf '%s%s:%s\n' "$_a" "$_b" "$1"; }; printf '\n'; _o START; )sh";
+    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
+                     R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
+    if (!caps_.listingProbed) {
+        cmd += R"sh(_v=''; for _c in base64 'busybox base64'; do case "$(printf hi|$_c 2>/dev/null)" in *aGk=*) _v=$_c; break;; esac; done; _o "CAP:b64e=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in 'od -A n -v -t x1' 'busybox od -A n -v -t x1'; do case "$(printf AB|$_c 2>/dev/null)" in *41*42*) _v=$_c; break;; esac; done; _o "CAP:od=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in printf 'busybox printf'; do case "$($_c '%b' '\0101\0102' 2>/dev/null)" in AB) _v=$_c; break;; esac; done; _o "CAP:pf=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in 'gzip -c' 'busybox gzip -c'; do if printf hi|$_c >/dev/null 2>&1; then _v=$_c; break; fi; done; _o "CAP:gzc=$_v"; )sh";
+        cmd += R"sh(_v=''; for _c in stty 'busybox stty'; do _g=$($_c -g 2>/dev/null) && [ -n "$_g" ] && $_c "$_g" 2>/dev/null && { _v=$_c; break; }; done; _o "CAP:stty=$_v"; )sh";
+    }
+    if (active_.operation == Operation::List) {
+        cmd += "_o END:0)";
+        sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
+        return;
+    }
     cmd += "_bb=0; command -v busybox >/dev/null 2>&1 && _bb=1; ";
-    cmd += R"sh(_f(){ if command -v "$1" >/dev/null 2>&1; then printf '%s' "$1"; elif [ $_bb = 1 ] && busybox "$1" --help >/dev/null 2>&1; then printf 'busybox %s' "$1"; fi; }; )sh";
+    cmd += R"sh(_f(){ if command -v "$1" >/dev/null 2>&1; then echo "$1"; elif [ $_bb = 1 ] && busybox "$1" --help >/dev/null 2>&1; then echo "busybox $1"; fi; }; )sh";
     cmd += R"sh(for _k in sz rz cat wc mv rm chmod mkdir ls; do _o "CAP:$_k=$(_f $_k)"; done; )sh";
-    cmd += R"sh(_v=''; for _c in base64 'busybox base64'; do case "$(printf hi|$_c 2>/dev/null)" in *aGk=*) _v=$_c; break;; esac; done; _o "CAP:b64e=$_v"; )sh";
     cmd += R"sh(_v=''; for _c in 'base64 -d' 'busybox base64 -d'; do case "$(printf 'aGk=\n'|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:b64d=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in 'od -A n -v -t x1' 'busybox od -A n -v -t x1'; do case "$(printf AB|$_c 2>/dev/null)" in *41*42*) _v=$_c; break;; esac; done; _o "CAP:od=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in printf 'busybox printf'; do case "$($_c '%b' '\0101\0102' 2>/dev/null)" in AB) _v=$_c; break;; esac; done; _o "CAP:pf=$_v"; )sh";
-    cmd += R"sh(_v=''; for _c in 'gzip -c' 'busybox gzip -c'; do if printf hi|$_c >/dev/null 2>&1; then _v=$_c; break; fi; done; _o "CAP:gzc=$_v"; )sh";
     cmd += "_g='" + gzVector +
            R"sh('; _v=''; for _c in gunzip 'gzip -d' 'busybox gunzip' 'busybox gzip -d'; do case "$(printf '%b' "$_g"|$_c 2>/dev/null)" in hi) _v=$_c; break;; esac; done; _o "CAP:gzd=$_v"; )sh";
     cmd += R"sh(_v=''; for _c in sha256sum 'busybox sha256sum'; do case "$(printf hi|$_c 2>/dev/null)" in 8f434346648f6b96*) _v=$_c; break;; esac; done; _o "CAP:sha=$_v"; )sh";
@@ -522,35 +726,41 @@ void SerialFileAccess::beginListDirectory() {
     } else {
         rawMode = true;
     }
+    listUsesGzip_ = !rawMode && GzipCodec::isAvailable() && !caps_.gzipCmd.isEmpty();
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), active_.path) + "; ";
-    cmd += R"(if [ ! -e "$_d" ]; then printf '%s%s:ERR:ENOENT\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ ! -d "$_d" ]; then printf '%s%s:ERR:ENOTDIR\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ ! -r "$_d" ] || [ ! -x "$_d" ]; then printf '%s%s:ERR:EACCES\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += "else ";
+    const QByteArray pfCmd = commandOrDefault(caps_.printfCmd, "printf");
+    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
+                     R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), active_.path) + "; _rc=0; ";
+    cmd += R"sh(if [ ! -e "$_d" ]; then _o ERR:ENOENT; elif [ ! -d "$_d" ]; then _o ERR:ENOTDIR; elif [ ! -r "$_d" ] || [ ! -x "$_d" ]; then _o ERR:EACCES; else )sh";
     if (rawMode) {
-        cmd += "printf '%s%s:RAWDELIM\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+        cmd += "_o RAWDELIM; ";
     } else if (!caps_.base64EncCmd.isEmpty()) {
-        cmd += "printf '%s%s:DATA:b64\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+        cmd += "_o DATA:b64; ";
     } else {
-        cmd += "printf '%s%s:DATA:od\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+        cmd += "_o DATA:od; ";
     }
-    cmd += R"({ _p="$_d"; [ "$_p" = "/" ] && _p=""; )";
+    // Some device shells run printf as an external program. Bound each argument
+    // batch so large directories do not fork once per entry or exceed ARG_MAX.
+    cmd += R"({ set --; _p="$_d"; [ "$_p" = "/" ] && _p=""; )";
     cmd += R"(for _e in "$_p"/* "$_p"/.*; do )";
     cmd += R"(_n=${_e#"$_p"/}; )";
     cmd += R"(case "$_n" in .|..) continue;; esac; )";
     cmd += R"([ ! -e "$_e" ] && [ ! -L "$_e" ] && continue; )";
     cmd += R"(if [ -d "$_e" ]; then _t=D; else _t=F; fi; )";
-    cmd += R"(printf '%s%s\0' "$_t" "$_n"; done; })";
+    cmd += R"(set -- "$@" "$_t$_n"; if [ "$#" -eq 64 ]; then )" + pfCmd + R"( '%s\0' "$@"; set --; fi; done; )";
+    cmd += R"(if [ "$#" -gt 0 ]; then )" + pfCmd + R"( '%s\0' "$@"; fi; })";
+    if (listUsesGzip_) {
+        cmd += " | " + caps_.gzipCmd;
+    }
     if (!rawMode) {
         cmd += " | " + encoder;
     }
+    cmd += "; _rc=$?";
     if (rawMode) {
-        cmd += "; printf '\\n%s%s:RAWEND\\n' '" + markerA_ + "' '" + markerB_ + "'";
+        cmd += "; echo; _o RAWEND";
     }
-    cmd += "; fi; ";
-    cmd += "printf '\\n%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += R"sh(; fi; echo; _o "END:$_rc"))sh";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
 }
@@ -561,23 +771,17 @@ void SerialFileAccess::beginReadStat() {
     generateMarker();
     emit requestProgress(active_.id, tr("Checking file metadata…"), -1, -1);
 
-    QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
+    QByteArray cmd = " (_m='" + markerA_ + "''" + markerB_ +
+                     R"sh('; _o(){ echo "$_m:$1"; }; echo; _o START; )sh";
     cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
     cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_real")) + "; ";
-    cmd += R"(if [ ! -e "$_real" ]; then printf '%s%s:STAT:TYPE=missing\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ -d "$_real" ]; then printf '%s%s:STAT:TYPE=dir\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ -p "$_real" ]; then printf '%s%s:STAT:TYPE=fifo\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ -S "$_real" ]; then printf '%s%s:STAT:TYPE=socket\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ -b "$_real" ]; then printf '%s%s:STAT:TYPE=block\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += R"(elif [ -c "$_real" ]; then printf '%s%s:STAT:TYPE=char\n' ')" + markerA_ + "' '" + markerB_ + "'; ";
-    cmd += "elif [ -f \"$_real\" ]; then ";
+    cmd += R"sh(if [ ! -e "$_real" ]; then _o STAT:TYPE=missing; elif [ -d "$_real" ]; then _o STAT:TYPE=dir; elif [ -p "$_real" ]; then _o STAT:TYPE=fifo; elif [ -S "$_real" ]; then _o STAT:TYPE=socket; elif [ -b "$_real" ]; then _o STAT:TYPE=block; elif [ -c "$_real" ]; then _o STAT:TYPE=char; elif [ -f "$_real" ]; then )sh";
     cmd += "_r=0; [ -r \"$_real\" ] && _r=1; ";
     cmd += "_w=0; [ -w \"$_real\" ] && _w=1; ";
     cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_real"), QByteArrayLiteral("_sz")) + "; ";
-    cmd += "printf '%s%s:STAT:TYPE=file:R=%s:W=%s:SIZE=%s\\n' '" + markerA_ + "' '" + markerB_ + R"(' "$_r" "$_w" "$_sz"; )";
+    cmd += R"sh(_o "STAT:TYPE=file:R=$_r:W=$_w:SIZE=$_sz"; )sh";
     cmd += "if [ -L \"$_p\" ]; then " + buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_real")) + "; fi; ";
-    cmd += "else printf '%s%s:STAT:TYPE=other\\n' '" + markerA_ + "' '" + markerB_ + "'; fi; ";
-    cmd += "printf '%s%s:END:0\\n' '" + markerA_ + "' '" + markerB_ + "')";
+    cmd += R"sh(else _o STAT:TYPE=other; fi; _o END:0))sh";
 
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
 }
@@ -611,20 +815,24 @@ SerialFileAccess::WriteMethod SerialFileAccess::selectWriteMethod(const bool all
     return WriteMethod::None;
 }
 
+bool SerialFileAccess::canUseStreamingWrite(const WriteMethod method) const {
+    return (method == WriteMethod::Base64 || method == WriteMethod::Printf) && !caps_.sttyCmd.isEmpty();
+}
+
 bool SerialFileAccess::shouldCompressForRead(const qint64 originalSize) const {
     return !readVerifyMode_ && originalSize >= compressionThresholdBytes &&
            GzipCodec::isAvailable() && !caps_.gzipCmd.isEmpty();
 }
 
 bool SerialFileAccess::shouldCompressForWrite(const QByteArray &plain, QByteArray *compressed) const {
-    if (plain.size() < compressionThresholdBytes || !GzipCodec::isAvailable() || caps_.gunzipCmd.isEmpty()) {
+    if (plain.size() < writeCompressionThresholdBytes || !GzipCodec::isAvailable() || caps_.gunzipCmd.isEmpty()) {
         return false;
     }
     QByteArray gz;
     if (!GzipCodec::compress(plain, &gz)) {
         return false;
     }
-    if (gz.size() >= plain.size()) {
+    if (gz.size() + minWriteCompressionSavingsBytes >= plain.size()) {
         return false;
     }
     if (compressed != nullptr) {
@@ -692,15 +900,18 @@ void SerialFileAccess::beginReadTransfer(const ReadMethod requestedMethod) {
             QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
             cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), targetPath) + "; _rc=1; _sent=0; ";
             if (tryGzip) {
-                const QByteArray gzTmp = QByteArrayLiteral("/tmp/.qshell_gz_") + randomHex(6);
-                cmd += "_gz='" + gzTmp + "'; ";
+                // Android and minimal consoles may have neither TMPDIR nor /tmp.
+                const QByteArray mkdirCmd = commandOrDefault(caps_.mkdirCmd, "mkdir");
+                cmd += R"(for _d in "${TMPDIR:-}" /tmp /data/local/tmp /var/tmp /dev/shm; do [ -d "$_d" ] || continue; )";
+                cmd += "_td=\"$_d/.qshell_gz_" + randomHex(6) + "\"; ";
+                cmd += mkdirCmd + R"( -m 700 -- "$_td" 2>/dev/null || continue; )";
+                cmd += "trap '" + rmCmd + R"( -rf -- "$_td"' 0; _gz=$_td/payload.gz; )";
                 cmd += "if " + caps_.gzipCmd + R"( < "$_r" > "$_gz" 2>/dev/null; then )";
                 cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_gz"), QByteArrayLiteral("_gs")) + "; ";
                 cmd += R"(if [ -n "$_gs" ] && [ "$_gs" -lt )" + QByteArray::number(origSize) + " ]; then ";
                 cmd += "printf '%s%s:ZMODE:gzip:%s\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_gs\"; ";
                 cmd += caps_.szCmd + " -b -e \"$_gz\" 2>/dev/null; _rc=$?; ";
-                cmd += rmCmd + " -f -- \"$_gz\" 2>/dev/null; _sent=1; ";
-                cmd += "else " + rmCmd + " -f -- \"$_gz\" 2>/dev/null; fi; fi; ";
+                cmd += "_sent=1; fi; break; else " + rmCmd + R"( -rf -- "$_td" 2>/dev/null; fi; done; )";
             }
             cmd += "if [ \"$_sent\" = 0 ]; then ";
             cmd += "printf '%s%s:ZMODE:raw:" + QByteArray::number(origSize) + "\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
@@ -818,6 +1029,16 @@ void SerialFileAccess::beginWritePrepare() {
         writeWirePayload_ = active_.contents;
     }
 
+    if (currentWriteMethod_ == WriteMethod::Zmodem) {
+        beginWriteTransfer(WriteMethod::Zmodem);
+        return;
+    }
+
+    if (canUseStreamingWrite(currentWriteMethod_)) {
+        beginWriteStream();
+        return;
+    }
+
     step_ = Step::WritePrepare;
     resetStepParser();
     generateMarker();
@@ -886,17 +1107,154 @@ void SerialFileAccess::beginWritePrepare() {
     sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
 }
 
+void SerialFileAccess::beginWriteStream() {
+    const QString gzipSuffix = writeUsesGzip_ ? QStringLiteral("+gzip") : QString();
+    lastWriteMethod_ = (currentWriteMethod_ == WriteMethod::Base64 ? QStringLiteral("base64")
+                                                                   : QStringLiteral("printf")) +
+                       gzipSuffix;
+    writeInlineCommit_ = !caps_.sha256Cmd.isEmpty();
+    writeStreamFinishedSending_ = false;
+    writeStreamPayloadOffset_ = 0;
+    writeStreamWireSent_ = 0;
+    writeBytesSent_ = 0;
+    writeChunkAcked_ = false;
+
+    step_ = Step::WriteStreamWaitReady;
+    resetStepParser();
+    generateMarker();
+    emit requestProgress(active_.id, tr("Preparing to save…"), -1, -1);
+
+    const QByteArray randSuffix = randomHex(6);
+    const QByteArray plainSuffix = QByteArrayLiteral(".qshell_out_") + randSuffix;
+    const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
+    const QByteArray chmodCmd = commandOrDefault(caps_.chmodCmd, "chmod");
+    const QByteArray mvCmd = commandOrDefault(caps_.mvCmd, "mv");
+    const QByteArray sttyCmd = caps_.sttyCmd;
+
+    QByteArray cmd = " (exec 2>/dev/null; _mk='" + markerA_ + "''" + markerB_ +
+                     R"('; _w(){ printf '%s:%s\n' "$_mk" "$1"; }; printf '\n'; _w START; )";
+    cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+    cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_r")) + "; ";
+    cmd += R"(_e=''; [ ! -e "$_r" ] && _e=ENOENT; [ -z "$_e" ] && [ ! -f "$_r" ] && _e=NOTREG; [ -z "$_e" ] && [ ! -w "$_r" ] && _e=EACCES; )";
+    cmd += R"(if [ -n "$_e" ]; then _w "PREP:ERR:$_e"; else )";
+    cmd += buildFileModeSnippet(caps_, QByteArrayLiteral("_r"), QByteArrayLiteral("_md")) + "; ";
+    cmd += R"(_d=${_r%/*}; [ "$_d" = "$_r" ] && _d=.; [ "$_d" = / ] && _d=''; _o="$_d/)" + plainSuffix + "\"; ";
+    cmd += R"(if : > "$_o"; then )";
+    cmd += "_st=$(" + sttyCmd + " -g); ";
+    cmd += "trap '[ -n \"$_st\" ] && " + sttyCmd + R"( "$_st" 2>/dev/null; )" + rmCmd +
+           R"( -f -- "$_o" 2>/dev/null' 0; trap 'exit 130' INT TERM HUP; trap '' PIPE; )";
+    cmd += sttyCmd + " -echo -inlcr -igncr -icrnl -ixon -ixoff -istrip -inpck icanon; ";
+    cmd += sttyCmd + " -iuclc; _w READY; ";
+    if (currentWriteMethod_ == WriteMethod::Base64) {
+        cmd += R"({ while IFS= read -r _l; do [ "$_l" = "$_mk:EOF" ] && break; printf '%s\n' "$_l"; done; } | )";
+        cmd += caps_.base64DecCmd;
+        if (writeUsesGzip_) {
+            cmd += " | " + caps_.gunzipCmd;
+        }
+        cmd += R"( > "$_o"; _rc=$?; )";
+    } else {
+        cmd += R"({ while IFS= read -r _l; do [ "$_l" = "$_mk:EOF" ] && break; )" + caps_.printfCmd +
+               R"( '%b' "$_l"; done; })";
+        if (writeUsesGzip_) {
+            cmd += " | " + caps_.gunzipCmd;
+        }
+        cmd += R"( > "$_o"; _rc=$?; )";
+    }
+    cmd += "[ -n \"$_st\" ] && " + sttyCmd + " \"$_st\"; ";
+    if (writeInlineCommit_) {
+        cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_o"), QByteArrayLiteral("_sz")) + "; ";
+        cmd += "_sh=$(" + caps_.sha256Cmd + R"( "$_o"); set -- $_sh; _sh=$1; )";
+        cmd += R"(if [ "$_rc" = 0 ] && [ "$_sz" = )" + QByteArray::number(active_.contents.size()) +
+               R"( ] && [ "$_sh" = ')" + writeExpectedSha256_ + "' ]; then ";
+        cmd += R"({ case "$_md" in [0-7]|[0-7][0-7]|[0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) )" +
+               chmodCmd + R"( "$_md" -- "$_o";; esac; }; )" + mvCmd + R"( -f -- "$_o" "$_r"; _mc=$?; )";
+        cmd += R"(if [ "$_mc" = 0 ]; then _w COMMIT:OK; else )" + rmCmd + R"( -f -- "$_o"; _w "COMMIT:ERR:$_mc"; fi; )";
+        cmd += "else " + rmCmd + R"( -f -- "$_o"; _w VERIFY:ERR; fi; )";
+    } else {
+        cmd += R"(if [ "$_rc" = 0 ]; then trap '[ -n "$_st" ] && )" + sttyCmd +
+               R"( "$_st" 2>/dev/null' 0; _w "PREP:OK:$_md:)" + plainSuffix + ":\"; ";
+        cmd += "if [ -L \"$_p\" ]; then " +
+               buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_r")) + "; fi; ";
+        cmd += "_w STREAM:OK; else " + rmCmd + R"( -f -- "$_o"; _w "STREAM:ERR:$_rc"; fi; )";
+    }
+    cmd += R"(else _w PREP:ERR:ETMP; fi; fi; _w END:0))";
+
+    sendCommand(cmd, computeTimeoutMs(cmd.size() + 256, minCommandTimeoutMs, 20000));
+}
+
+void SerialFileAccess::pumpWriteStream() {
+    if (!hasActive_ || step_ != Step::WriteStream || writeStreamFinishedSending_) {
+        writeStreamTimer_.stop();
+        return;
+    }
+
+    const int baud = (transport_.baudRate && transport_.baudRate() > 0) ? transport_.baudRate() : 115200;
+    const double bytesPerSec = std::max(30.0, (static_cast<double>(baud) / 10.0) * 0.85);
+    const qint64 leadBytes = std::clamp<qint64>(static_cast<qint64>(bytesPerSec * 0.06), 256, 1024);
+    const qint64 allowedWireBytes =
+            static_cast<qint64>((static_cast<double>(writeStreamElapsed_.elapsed()) / 1000.0) * bytesPerSec) +
+            leadBytes;
+    const qsizetype rawPerLine = currentWriteMethod_ == WriteMethod::Base64 ? base64StreamLineRawBytes
+                                                                            : printfStreamLineRawBytes;
+
+    QByteArray batch;
+    while (writeStreamPayloadOffset_ < writeWirePayload_.size() && writeStreamWireSent_ < allowedWireBytes) {
+        const qsizetype chunkLen = std::min(rawPerLine, writeWirePayload_.size() - writeStreamPayloadOffset_);
+        const QByteArray rawChunk = writeWirePayload_.mid(writeStreamPayloadOffset_, chunkLen);
+        QByteArray encodedLine =
+                currentWriteMethod_ == WriteMethod::Base64 ? rawChunk.toBase64() : encodePrintfOctal(rawChunk);
+        encodedLine.append('\n');
+        batch.append(encodedLine);
+        writeStreamPayloadOffset_ += chunkLen;
+        writeBytesSent_ = writeStreamPayloadOffset_;
+        writeStreamWireSent_ += encodedLine.size();
+    }
+
+    if (writeStreamPayloadOffset_ >= writeWirePayload_.size()) {
+        const QByteArray eofLine = marker_ + QByteArrayLiteral(":EOF\n");
+        batch.append(eofLine);
+        writeStreamWireSent_ += eofLine.size();
+        writeStreamFinishedSending_ = true;
+        writeStreamTimer_.stop();
+    }
+
+    if (!batch.isEmpty() && transport_.writeRaw) {
+        transport_.writeRaw(batch);
+    }
+
+    emit requestProgress(active_.id, tr("Saving…"), writeBytesSent_, writeWirePayload_.size());
+
+    if (writeStreamFinishedSending_) {
+        resetWatchdog(computeTimeoutMs(leadBytes + 8192, minCommandTimeoutMs, 60000));
+        if (writeInlineCommit_) {
+            step_ = Step::WriteCommit;
+            emit requestProgress(active_.id, tr("Verifying saved data…"), -1, -1);
+        }
+    } else {
+        resetWatchdog(computeTimeoutMs(leadBytes + 4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
+        if (!writeStreamTimer_.isActive()) {
+            writeStreamTimer_.start();
+        }
+    }
+}
+
 void SerialFileAccess::beginWriteTransfer(const WriteMethod method) {
     currentWriteMethod_ = method;
     const QString gzipSuffix = writeUsesGzip_ ? QStringLiteral("+gzip") : QString();
 
     if (method == WriteMethod::Zmodem) {
         lastWriteMethod_ = QStringLiteral("zmodem") + gzipSuffix;
+        writeInlineCommit_ = !caps_.sha256Cmd.isEmpty();
+        writeCommitInFlight_ = false;
+        writeChunkAcked_ = false;
+        pendingCleanupErrorCode_ = RemoteFileError::None;
+        pendingCleanupErrorMessage_.clear();
+
         zmodemTempDir_ = std::make_unique<QTemporaryDir>();
         if (!zmodemTempDir_->isValid()) {
             zmodemTempDir_.reset();
             writeZmodemFallbackAllowed_ = false;
-            beginWriteCleanup(RemoteFileError::Other, tr("Cannot create local temporary directory."));
+            finishActiveFile({}, RemoteFileError::Other, tr("Cannot create local temporary directory."), true);
             return;
         }
         const QString uploadName = writeUsesGzip_ ? QStringLiteral("payload.gz") : QStringLiteral("payload.bin");
@@ -906,7 +1264,7 @@ void SerialFileAccess::beginWriteTransfer(const WriteMethod method) {
             localFile.write(writeWirePayload_) != writeWirePayload_.size() ||
             !localFile.flush()) {
             zmodemTempDir_.reset();
-            beginWriteCleanup(RemoteFileError::Other, tr("Cannot write temporary upload file."));
+            finishActiveFile({}, RemoteFileError::Other, tr("Cannot write temporary upload file."), true);
             return;
         }
         localFile.close();
@@ -944,10 +1302,54 @@ void SerialFileAccess::beginWriteTransfer(const WriteMethod method) {
         generateMarker();
         emit requestProgress(active_.id, tr("Saving…"), 0, writeWirePayload_.size());
 
-        QByteArray cmd = " (printf '\\n%s%s:START\\n' '" + markerA_ + "' '" + markerB_ + "'; ";
-        cmd += buildAssignPathSnippet(QByteArrayLiteral("_d"), remoteTempDir_) + "; ";
-        cmd += "cd -- \"$_d\" && " + caps_.rzCmd + " -b -e -y 2>/dev/null; _rc=$?; ";
-        cmd += "printf '\\n%s%s:END:%d\\n' '" + markerA_ + "' '" + markerB_ + "' \"$_rc\")";
+        const QByteArray randSuffix = randomHex(6);
+        const QByteArray rzDirSuffix = QByteArrayLiteral(".qshell_rz_") + randSuffix;
+        const QByteArray plainSuffix = QByteArrayLiteral(".qshell_out_") + randSuffix;
+        const QByteArray mkdirCmd = commandOrDefault(caps_.mkdirCmd, "mkdir");
+        const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
+        const QByteArray chmodCmd = commandOrDefault(caps_.chmodCmd, "chmod");
+        const QByteArray mvCmd = commandOrDefault(caps_.mvCmd, "mv");
+
+        QByteArray cmd = " (exec 2>/dev/null; _mk='" + markerA_ + "''" + markerB_ +
+                         R"sh('; _w(){ echo "$_mk:$1"; }; echo; _w START; )sh";
+        cmd += buildAssignPathSnippet(QByteArrayLiteral("_p"), active_.path) + "; ";
+        cmd += buildResolveSymlinkSnippet(caps_, QByteArrayLiteral("_p"), QByteArrayLiteral("_r")) + "; ";
+        cmd += R"sh(_rc=0; _e=''; [ ! -e "$_r" ] && _e=ENOENT; [ -z "$_e" ] && [ ! -f "$_r" ] && _e=NOTREG; [ -z "$_e" ] && [ ! -w "$_r" ] && _e=EACCES; )sh";
+        cmd += R"sh(if [ -n "$_e" ]; then _w "PREP:ERR:$_e"; else )sh";
+        cmd += buildFileModeSnippet(caps_, QByteArrayLiteral("_r"), QByteArrayLiteral("_md")) + "; ";
+        cmd += R"sh(_d=${_r%/*}; [ "$_d" = "$_r" ] && _d=.; [ "$_d" = / ] && _d=''; )sh";
+        cmd += "_rzd=\"$_d/" + rzDirSuffix + "\"; _o=\"$_d/" + plainSuffix + "\"; ";
+        cmd += "if " + mkdirCmd + R"sh( -m 700 -- "$_rzd"; then )sh";
+        cmd += "trap '" + rmCmd + R"sh( -rf -- "$_rzd" "$_o"' 0; )sh";
+        cmd += "if cd -- \"$_rzd\"; then " + caps_.rzCmd + " -b -e -y; _rc=$?; ";
+        cmd += "if [ \"$_rc\" = 0 ]; then ";
+        if (writeUsesGzip_) {
+            cmd += caps_.gunzipCmd + R"sh( < "$_rzd/payload.gz" > "$_o"; _rc=$?; )sh";
+            cmd += R"sh([ "$_rc" = 0 ] || _w GUNZIP:ERR; )sh";
+        } else if (writeInlineCommit_) {
+            cmd += R"sh(_o="$_rzd/payload.bin"; )sh";
+        } else {
+            cmd += mvCmd + R"sh( -f -- "$_rzd/payload.bin" "$_o"; _rc=$?; )sh";
+        }
+        cmd += "if [ \"$_rc\" = 0 ]; then ";
+        if (writeInlineCommit_) {
+            cmd += buildFileSizeSnippet(caps_, QByteArrayLiteral("_o"), QByteArrayLiteral("_sz")) + "; ";
+            cmd += "_sh=$(" + caps_.sha256Cmd + R"( "$_o"); set -- $_sh; _sh=$1; )";
+            cmd += R"(if [ "$_sz" = )" + QByteArray::number(active_.contents.size()) +
+                   R"( ] && [ "$_sh" = ')" + writeExpectedSha256_ + "' ]; then ";
+            cmd += R"({ case "$_md" in [0-7]|[0-7][0-7]|[0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) )" +
+                   chmodCmd + R"( "$_md" -- "$_o";; esac; }; )" + mvCmd + R"( -f -- "$_o" "$_r"; _mc=$?; )";
+            cmd += R"(if [ "$_mc" = 0 ]; then _w COMMIT:OK; else _w "COMMIT:ERR:$_mc"; fi; )";
+            cmd += R"(else _w VERIFY:ERR; fi; )";
+        } else {
+            cmd += "trap '" + rmCmd + R"sh( -rf -- "$_rzd"' 0; )sh";
+            cmd += R"sh(_w "PREP:OK:$_md:)sh" + plainSuffix + ":\"; ";
+            cmd += "if [ -L \"$_p\" ]; then " +
+                   buildEmitRealPathSnippet(caps_, markerA_, markerB_, QByteArrayLiteral("_r")) + "; fi; ";
+            cmd += "_w STAGE:OK; ";
+        }
+        cmd += "fi; fi; else _rc=1; fi; else _w PREP:ERR:ETMP; fi; fi; echo; _w \"END:$_rc\")";
+
         sendCommand(cmd, computeTimeoutMs(4096, minStreamIdleTimeoutMs, maxStreamIdleTimeoutMs));
         return;
     }
@@ -1063,7 +1465,7 @@ void SerialFileAccess::beginWriteCommit() {
     cmd += buildAssignPathSnippet(QByteArrayLiteral("_o"), remotePlainPath_) + "; ";
     cmd += buildAssignPathSnippet(QByteArrayLiteral("_r"), resolvedPath_) + "; ";
     if (isValidOctalMode(remoteMode_)) {
-        cmd += chmodCmd + " " + remoteMode_ + " -- \"$_o\" 2>/dev/null && ";
+        cmd += chmodCmd + " " + remoteMode_ + " -- \"$_o\" 2>/dev/null; ";
     }
     cmd += mvCmd + R"( -f -- "$_o" "$_r" 2>/dev/null; _rc=$?; )";
     if (!remoteTempDir_.isEmpty()) {
@@ -1104,14 +1506,14 @@ void SerialFileAccess::beginWriteCleanup(const RemoteFileError errorCode, const 
 }
 
 QByteArray SerialFileAccess::consumeBackendData(const QByteArray &data) {
-    if (!hasActive_ || data.isEmpty()) {
+    if ((!hasActive_ && runnerState_ == RunnerState::Inactive) || data.isEmpty()) {
         return data;
     }
 
     QByteArray passthrough;
     lineBuffer_.append(data);
 
-    while (hasActive_ && !lineBuffer_.isEmpty()) {
+    while ((hasActive_ || runnerState_ != RunnerState::Inactive) && !lineBuffer_.isEmpty()) {
         if (payloadMode_ == PayloadMode::RawFixed || payloadMode_ == PayloadMode::RawDelimited) {
             const qsizetype before = lineBuffer_.size();
             consumeRawBytes(&passthrough);
@@ -1149,6 +1551,30 @@ bool SerialFileAccess::isCommandEchoLine(const QByteArray &trimmedLine) const {
     if (!markerB_.isEmpty() && trimmedLine.contains(markerB_)) {
         return true;
     }
+    if (!runnerMarkerA_.isEmpty() && trimmedLine.contains(runnerMarkerA_)) {
+        return true;
+    }
+    if (!runnerMarkerB_.isEmpty() && trimmedLine.contains(runnerMarkerB_)) {
+        return true;
+    }
+    if (runnerState_ != RunnerState::Executing) {
+        if (trimmedLine == "Q" || trimmedLine == "r" || trimmedLine == "x") {
+            return true;
+        }
+        if (sentCommandLines_.contains(trimmedLine)) {
+            return true;
+        }
+        if (!stage1Command_.isEmpty() &&
+            (trimmedLine.contains(stage1Command_.left(std::min<qsizetype>(stage1Command_.size(), 12))) ||
+             (trimmedLine.size() >= 6 && stage1Command_.contains(trimmedLine)))) {
+            return true;
+        }
+        if (!stage2Command_.isEmpty() &&
+            (trimmedLine.contains(stage2Command_.left(std::min<qsizetype>(stage2Command_.size(), 16))) ||
+             (trimmedLine.size() >= 6 && stage2Command_.contains(trimmedLine)))) {
+            return true;
+        }
+    }
     if (trimmedLine.size() >= 8 && sentCommand_.contains(trimmedLine)) {
         return true;
     }
@@ -1169,17 +1595,34 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
         line.chop(1);
     }
 
-    const QByteArray markerPrefix = marker_ + ':';
-    const qsizetype markerPos = line.indexOf(markerPrefix);
-    if (markerPos >= 0) {
-        if (markerPos > 0) {
-            const QByteArray prefix = line.left(markerPos);
-            if (!isCommandEchoLine(prefix)) {
-                passthrough->append(prefix);
+    if (!runnerMarker_.isEmpty()) {
+        const QByteArray runnerPrefix = runnerMarker_ + ':';
+        const qsizetype runnerPos = line.indexOf(runnerPrefix);
+        if (runnerPos >= 0) {
+            if (runnerPos > 0) {
+                const QByteArray prefix = line.left(runnerPos);
+                if (!isCommandEchoLine(prefix)) {
+                    passthrough->append(prefix);
+                }
             }
+            handleRunnerMessage(line.mid(runnerPos + runnerPrefix.size()));
+            return;
         }
-        handleProtocolMessage(line.mid(markerPos + markerPrefix.size()));
-        return;
+    }
+
+    if (!marker_.isEmpty()) {
+        const QByteArray markerPrefix = marker_ + ':';
+        const qsizetype markerPos = line.indexOf(markerPrefix);
+        if (markerPos >= 0) {
+            if (markerPos > 0) {
+                const QByteArray prefix = line.left(markerPos);
+                if (!isCommandEchoLine(prefix)) {
+                    passthrough->append(prefix);
+                }
+            }
+            handleProtocolMessage(line.mid(markerPos + markerPrefix.size()));
+            return;
+        }
     }
 
     if (!sawStart_) {
@@ -1314,6 +1757,74 @@ void SerialFileAccess::consumeRawBytes(QByteArray *passthrough) {
     }
 }
 
+void SerialFileAccess::handleRunnerMessage(const QByteArray &message) {
+    resetWatchdog(currentWatchdogMs_);
+
+    if (message == "1" && runnerState_ == RunnerState::WaitStage1) {
+        sendStage2();
+        return;
+    }
+    if (message == "SEND") {
+        if (runnerState_ == RunnerState::Closing) {
+            if (transport_.writeRaw) {
+                transport_.writeRaw("Q\n\n");
+            }
+            resetWatchdog(closeRunnerTimeoutMs);
+            return;
+        }
+        if (runnerPendingCommand_) {
+            sendCommandToRunner();
+            return;
+        }
+        if (pendingFinishKind_ != PendingFinishKind::None) {
+            runnerState_ = RunnerState::Closing;
+            if (transport_.writeRaw) {
+                transport_.writeRaw("Q\n\n");
+            }
+            resetWatchdog(closeRunnerTimeoutMs);
+            return;
+        }
+        runnerState_ = RunnerState::Ready;
+        return;
+    }
+    if (message.startsWith("CHK:") && runnerState_ == RunnerState::WaitCheck) {
+        const QByteArrayView received = QByteArrayView(message).sliced(4);
+        if (received == sentCommand_) {
+            runnerState_ = RunnerState::Executing;
+            resetWatchdog(pendingCommandTimeoutMs_);
+            if (transport_.writeRaw) {
+                transport_.writeRaw(runnerMarker_ + '\n');
+            }
+        } else if (received.isEmpty() && !sentCommand_.isEmpty()) {
+            if (transport_.writeRaw) {
+                transport_.writeRaw("x\n");
+            }
+            restartRunnerOrAbort(tr("Serial command failed its integrity check."));
+        } else if (commandAttempts_ < 3) {
+            runnerState_ = RunnerState::WaitStage2;
+            runnerPendingCommand_ = true;
+            if (transport_.writeRaw) {
+                transport_.writeRaw("r\n");
+            }
+        } else {
+            if (transport_.writeRaw) {
+                transport_.writeRaw("x\n");
+            }
+            runnerState_ = RunnerState::Inactive;
+            abortAllRequests(RemoteFileError::Other, tr("Serial command failed its integrity check."));
+        }
+        return;
+    }
+    if (message == "BYE") {
+        runnerState_ = RunnerState::Inactive;
+        lastRunnerBye_.start();
+        if (pendingFinishKind_ != PendingFinishKind::None) {
+            completeDeferredFinish();
+        }
+        return;
+    }
+}
+
 void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
     resetWatchdog(currentWatchdogMs_);
 
@@ -1378,6 +1889,8 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
                 caps_.mkdirCmd = val;
             } else if (key == "ls") {
                 caps_.lsCmd = val;
+            } else if (key == "stty") {
+                caps_.sttyCmd = val;
             }
         }
         return;
@@ -1501,7 +2014,9 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
         return;
     }
 
-    if (step_ == Step::WritePrepare && message.startsWith("PREP:")) {
+    if ((step_ == Step::WritePrepare || step_ == Step::WriteZmodem ||
+         step_ == Step::WriteStreamWaitReady || step_ == Step::WriteStream) &&
+        message.startsWith("PREP:")) {
         const QByteArray rest = message.mid(5);
         resolvedPath_ = active_.path;
         if (rest.startsWith("ERR:")) {
@@ -1533,6 +2048,22 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
         return;
     }
 
+    if (step_ == Step::WriteStreamWaitReady && message == "READY") {
+        step_ = Step::WriteStream;
+        writeStreamElapsed_.start();
+        pumpWriteStream();
+        return;
+    }
+
+    if (step_ == Step::WriteStream) {
+        if (message == "STREAM:OK") {
+            writeChunkAcked_ = true;
+        } else if (message.startsWith("STREAM:ERR:")) {
+            writeChunkAcked_ = false;
+        }
+        return;
+    }
+
     if (step_ == Step::WriteChunk) {
         if (message == "ACK:" + QByteArray::number(writeChunkIndex_)) {
             writeChunkAcked_ = true;
@@ -1551,11 +2082,22 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
         return;
     }
 
-    if (step_ == Step::WriteCommit) {
-        if (message == "COMMIT:OK") {
+    if (step_ == Step::WriteCommit || step_ == Step::WriteZmodem) {
+        if (message == "COMMIT:OK" || message == "STAGE:OK") {
             writeChunkAcked_ = true;
+        } else if (message == "GUNZIP:ERR") {
+            writeChunkAcked_ = false;
+            pendingCleanupErrorCode_ = RemoteFileError::Other;
+            pendingCleanupErrorMessage_ = tr("Device failed to decompress uploaded file.");
+        } else if (message == "VERIFY:ERR") {
+            writeChunkAcked_ = false;
+            pendingCleanupErrorCode_ = RemoteFileError::Other;
+            pendingCleanupErrorMessage_ =
+                    tr("Uploaded file checksum mismatch; original file was not modified.");
         } else if (message.startsWith("COMMIT:ERR:")) {
             writeChunkAcked_ = false;
+            pendingCleanupErrorCode_ = RemoteFileError::Other;
+            pendingCleanupErrorMessage_ = tr("Failed to replace target file on device.");
         }
         return;
     }
@@ -1563,10 +2105,17 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
 
 void SerialFileAccess::handleStepFinished(const int exitCode) {
     timeoutTimer_.stop();
+    if (step_ == Step::ProbeCapabilities) {
+        caps_.listingProbed = true;
+        caps_.probed = active_.operation != Operation::List;
+    }
+    if (active_.cancelled && step_ != Step::ReadZmodem && step_ != Step::WriteZmodem) {
+        finishActiveFile({}, RemoteFileError::None, {}, false);
+        return;
+    }
 
     switch (step_) {
         case Step::ProbeCapabilities:
-            caps_.probed = true;
             runAfterProbe();
             return;
 
@@ -1599,11 +2148,33 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
                 }
                 base64Remainder_.clear();
             }
-            if (payloadOverflow_ || payloadCorrupt_) {
+            QByteArray rawListing = payloadBuffer_;
+            bool decompressFailed = false;
+            if (listUsesGzip_ && !payloadOverflow_ && !payloadCorrupt_ && exitCode == 0) {
+                bool exceeded = false;
+                QByteArray decompressed;
+                if (!GzipCodec::decompress(payloadBuffer_, maxDirectoryPayloadBytes, &decompressed, &exceeded)) {
+                    if (exceeded) {
+                        payloadOverflow_ = true;
+                    } else {
+                        decompressFailed = true;
+                    }
+                } else {
+                    rawListing = std::move(decompressed);
+                }
+            }
+            QList<RemoteFileEntry> entries;
+            if (exitCode != 0 || payloadOverflow_ || payloadCorrupt_ || decompressFailed ||
+                !parseNulDirectoryRecords(rawListing, entries)) {
+                if (!payloadOverflow_ && stepRetries_ < 1) {
+                    ++stepRetries_;
+                    beginListDirectory();
+                    return;
+                }
                 finishActiveList({}, tr("Failed to parse directory listing from device."));
                 return;
             }
-            finishActiveList(parseNulDirectoryRecords(payloadBuffer_), {});
+            finishActiveList(entries, {});
             return;
         }
 
@@ -1649,11 +2220,16 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
                 }
                 return;
             }
-            if (payloadCorrupt_ || exitCode != 0 ||
-                (step_ == Step::ReadCat && static_cast<qint64>(payloadBuffer_.size()) != expectedRawBytes_) ||
-                (!readUsesGzip_ && expectedRawBytes_ >= 0 &&
-                 static_cast<qint64>(payloadBuffer_.size()) != expectedRawBytes_ &&
-                 (step_ == Step::ReadCat || readVerifyMode_))) {
+            const bool sizeMismatch =
+                    (step_ == Step::ReadCat && static_cast<qint64>(payloadBuffer_.size()) != expectedRawBytes_) ||
+                    (!readUsesGzip_ && expectedRawBytes_ >= 0 &&
+                     static_cast<qint64>(payloadBuffer_.size()) != expectedRawBytes_);
+            if (payloadCorrupt_ || exitCode != 0 || sizeMismatch) {
+                if (step_ != Step::ReadCat && stepRetries_ < 1) {
+                    ++stepRetries_;
+                    beginReadTransfer(currentReadMethod_);
+                    return;
+                }
                 const QString msg = step_ == Step::ReadCat
                                             ? tr("Cannot read file losslessly: incomplete data or byte modification detected.")
                                             : tr("Failed to read file data from device.");
@@ -1672,6 +2248,11 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
                 bool exceeded = false;
                 QByteArray decompressed;
                 if (!GzipCodec::decompress(payloadBuffer_, maxSerialEditorBytes, &decompressed, &exceeded)) {
+                    if (!exceeded && step_ != Step::ReadCat && stepRetries_ < 1) {
+                        ++stepRetries_;
+                        beginReadTransfer(currentReadMethod_);
+                        return;
+                    }
                     if (readVerifyMode_) {
                         readVerifyMode_ = false;
                         beginWriteCleanup(RemoteFileError::Other,
@@ -1748,6 +2329,34 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
             tryCompleteZmodemWrite();
             return;
 
+        case Step::WriteStreamWaitReady:
+            if (pendingCleanupErrorCode_ != RemoteFileError::None) {
+                finishActiveFile({}, pendingCleanupErrorCode_, pendingCleanupErrorMessage_, true);
+            } else {
+                finishActiveFile({}, RemoteFileError::Other,
+                                 tr("Failed to prepare temporary file on device."), true);
+            }
+            return;
+
+        case Step::WriteStream: {
+            writeStreamTimer_.stop();
+            if (!writeChunkAcked_ || remoteStagePath_.isEmpty()) {
+                finishActiveFile({}, RemoteFileError::Other,
+                                 tr("Device failed to write uploaded file."), true);
+                return;
+            }
+            if (resolvedPath_.isEmpty()) {
+                resolvedPath_ = active_.path;
+            }
+            const qsizetype slash = resolvedPath_.lastIndexOf('/');
+            const QByteArray dirPrefix = slash <= 0 ? QByteArrayLiteral("/") : resolvedPath_.left(slash + 1);
+            remotePlainPath_ = dirPrefix + remoteStagePath_;
+            remoteStagePath_.clear();
+            remoteTempDir_.clear();
+            beginWriteVerifyReadback();
+            return;
+        }
+
         case Step::WriteChunk: {
             if (!writeChunkAcked_) {
                 beginWriteCleanup(RemoteFileError::Other,
@@ -1792,6 +2401,11 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
         case Step::WriteCommit:
             if (writeChunkAcked_ && exitCode == 0) {
                 finishActiveFile({}, RemoteFileError::None, {}, true);
+            } else if (writeInlineCommit_) {
+                const QString msg = pendingCleanupErrorMessage_.isEmpty()
+                                            ? tr("Failed to replace target file on device.")
+                                            : pendingCleanupErrorMessage_;
+                finishActiveFile({}, RemoteFileError::Other, msg, true);
             } else {
                 beginWriteCleanup(RemoteFileError::Other, tr("Failed to replace target file on device."));
             }
@@ -1925,6 +2539,10 @@ void SerialFileAccess::handleZmodemWriteFinished(const bool ok, const QStringLis
     zmodemOk_ = ok;
     zmodemFiles_ = files;
     zmodemError_ = error;
+    if (ok && writeInlineCommit_) {
+        writeCommitInFlight_ = true;
+        emit requestProgress(active_.id, tr("Verifying saved data…"), -1, -1);
+    }
     resetWatchdog(computeTimeoutMs(256, minCommandTimeoutMs, 15000));
     tryCompleteZmodemWrite();
 }
@@ -1933,25 +2551,21 @@ void SerialFileAccess::tryCompleteZmodemWrite() {
     if (!hasActive_ || step_ != Step::WriteZmodem) {
         return;
     }
+    if (pendingCleanupErrorCode_ != RemoteFileError::None && !zmodemStarted_ && zmodemShellDone_) {
+        if (transport_.cancelZmodem) {
+            transport_.cancelZmodem();
+        }
+        zmodemTempDir_.reset();
+        finishActiveFile({}, pendingCleanupErrorCode_, pendingCleanupErrorMessage_, true);
+        return;
+    }
     if (!zmodemStarted_ && zmodemShellDone_) {
-        // rz failed before starting ZMODEM -> clean up rz dir and fall back to Base64/printf.
+        // rz failed before starting ZMODEM -> device trap cleaned rz dir; fall back to Base64/printf.
         if (transport_.cancelZmodem) {
             transport_.cancelZmodem();
         }
         zmodemTempDir_.reset();
         writeZmodemFallbackAllowed_ = false;
-        const QByteArray rmCmd = commandOrDefault(caps_.rmCmd, "rm");
-        if (!remoteTempDir_.isEmpty() && transport_.writeRaw) {
-            // Remove unused rz staging directory on device as part of next prepare.
-            QByteArray cleanup = " (" + buildAssignPathSnippet(QByteArrayLiteral("_d"), remoteTempDir_) + "; " +
-                                 rmCmd + " -rf -- \"$_d\" 2>/dev/null";
-            if (!remotePlainPath_.isEmpty() && remotePlainPath_ != remoteStagePath_) {
-                cleanup += "; " + buildAssignPathSnippet(QByteArrayLiteral("_p"), remotePlainPath_) + "; " +
-                           rmCmd + " -f -- \"$_p\" 2>/dev/null";
-            }
-            cleanup += ")\n";
-            transport_.writeRaw(cleanup);
-        }
         remoteTempDir_.clear();
         remoteStagePath_.clear();
         remotePlainPath_.clear();
@@ -1963,31 +2577,64 @@ void SerialFileAccess::tryCompleteZmodemWrite() {
     }
 
     zmodemTempDir_.reset();
-    if (!zmodemOk_ || zmodemShellExitCode_ != 0) {
-        const QString msg = !zmodemError_.isEmpty()
-                                    ? zmodemError_
-                                    : tr("ZMODEM file upload failed.");
-        beginWriteCleanup(RemoteFileError::Other, msg);
+    writeCommitInFlight_ = false;
+    if (active_.cancelled) {
+        finishActiveFile({}, RemoteFileError::None, {}, true);
+        return;
+    }
+    if (writeInlineCommit_) {
+        if (zmodemOk_ && writeChunkAcked_ && zmodemShellExitCode_ == 0) {
+            finishActiveFile({}, RemoteFileError::None, {}, true);
+            return;
+        }
+        const QString msg = !pendingCleanupErrorMessage_.isEmpty()
+                                    ? pendingCleanupErrorMessage_
+                                    : (!zmodemError_.isEmpty() ? zmodemError_
+                                                               : tr("ZMODEM file upload failed."));
+        finishActiveFile({}, RemoteFileError::Other, msg, true);
         return;
     }
 
-    if (writeUsesGzip_) {
-        beginWriteGunzip();
-    } else {
-        beginWriteVerify();
+    if (!zmodemOk_ || zmodemShellExitCode_ != 0 || !writeChunkAcked_ || remoteStagePath_.isEmpty()) {
+        const QString msg = !pendingCleanupErrorMessage_.isEmpty()
+                                    ? pendingCleanupErrorMessage_
+                                    : (!zmodemError_.isEmpty() ? zmodemError_
+                                                               : tr("ZMODEM file upload failed."));
+        finishActiveFile({}, RemoteFileError::Other, msg, true);
+        return;
     }
+
+    if (resolvedPath_.isEmpty()) {
+        resolvedPath_ = active_.path;
+    }
+    const qsizetype slash = resolvedPath_.lastIndexOf('/');
+    const QByteArray dirPrefix = slash <= 0 ? QByteArrayLiteral("/") : resolvedPath_.left(slash + 1);
+    remotePlainPath_ = dirPrefix + remoteStagePath_;
+    remoteStagePath_.clear();
+    remoteTempDir_.clear();
+    beginWriteVerifyReadback();
 }
 
 void SerialFileAccess::onStepTimeout() {
-    if (!hasActive_) {
+    if (runnerState_ == RunnerState::Closing && pendingFinishKind_ != PendingFinishKind::None) {
+        runnerState_ = RunnerState::Inactive;
+        completeDeferredFinish();
         return;
     }
-    if (step_ == Step::ProbeLiveness) {
+    if (!hasActive_) {
+        runnerState_ = RunnerState::Inactive;
+        return;
+    }
+    if (runnerState_ == RunnerState::WaitStage2) {
+        restartRunnerOrAbort(tr("Serial file operation timed out."));
+        return;
+    }
+    if (step_ == Step::ProbeLiveness || runnerState_ == RunnerState::WaitStage1) {
         abortAllRequests(RemoteFileError::Other,
                          tr("Device shell did not respond. Please log in and return to an idle shell prompt, then retry."));
         return;
     }
-    if (step_ == Step::WriteCommit) {
+    if (step_ == Step::WriteCommit || writeCommitInFlight_) {
         const quint64 commitId = active_.id;
         clearActiveState();
         emit fileTransferred(commitId, {}, RemoteFileError::UnconfirmedSave,
@@ -2002,14 +2649,70 @@ void SerialFileAccess::onStepTimeout() {
     abortAllRequests(RemoteFileError::Other, tr("Serial file operation timed out."));
 }
 
+void SerialFileAccess::completeDeferredFinish() {
+    const PendingFinishKind kind = pendingFinishKind_;
+    const quint64 id = pendingFinishId_;
+    const QList<RemoteFileEntry> entries = std::move(pendingFinishEntries_);
+    const QByteArray data = std::move(pendingFinishData_);
+    const RemoteFileError errorCode = pendingFinishErrorCode_;
+    const QString errorMessage = std::move(pendingFinishErrorMessage_);
+    const bool writable = pendingFinishWritable_;
+    const bool cancelled = pendingFinishCancelled_;
+
+    pendingFinishKind_ = PendingFinishKind::None;
+    pendingFinishId_ = 0;
+    pendingFinishEntries_.clear();
+    pendingFinishData_.clear();
+    pendingFinishErrorCode_ = RemoteFileError::None;
+    pendingFinishErrorMessage_.clear();
+    pendingFinishWritable_ = false;
+    pendingFinishCancelled_ = false;
+
+    clearActiveState();
+    if (kind == PendingFinishKind::List) {
+        emit directoryListed(id, entries, errorMessage);
+    } else if (kind == PendingFinishKind::File && !cancelled) {
+        emit fileTransferred(id, data, errorCode, errorMessage, writable);
+    }
+    QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+}
+
 void SerialFileAccess::finishActiveList(const QList<RemoteFileEntry> &entries, const QString &error) {
     if (!hasActive_) {
         return;
     }
-    const quint64 id = active_.id;
-    clearActiveState();
-    emit directoryListed(id, entries, error);
-    QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+    if (runnerState_ == RunnerState::Inactive) {
+        const quint64 id = active_.id;
+        clearActiveState();
+        emit directoryListed(id, entries, error);
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    if (!queue_.isEmpty()) {
+        const quint64 id = active_.id;
+        hasActive_ = false;
+        active_ = Request{};
+        step_ = Step::Idle;
+        stepAfterTransparency_ = Step::Idle;
+        resetStepParser();
+        markerA_.clear();
+        markerB_.clear();
+        marker_.clear();
+        emit directoryListed(id, entries, error);
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    pendingFinishKind_ = PendingFinishKind::List;
+    pendingFinishId_ = active_.id;
+    pendingFinishEntries_ = entries;
+    pendingFinishErrorMessage_ = error;
+    pendingFinishCancelled_ = false;
+    step_ = Step::Idle;
+    resetStepParser();
+    markerA_.clear();
+    markerB_.clear();
+    marker_.clear();
+    closeRunner();
 }
 
 void SerialFileAccess::finishActiveFile(const QByteArray &data,
@@ -2019,14 +2722,69 @@ void SerialFileAccess::finishActiveFile(const QByteArray &data,
     if (!hasActive_) {
         return;
     }
-    const quint64 id = active_.id;
-    clearActiveState();
-    emit fileTransferred(id, data, errorCode, errorMessage, writable);
-    QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+    if (runnerState_ == RunnerState::Inactive) {
+        const quint64 id = active_.id;
+        const bool cancelled = active_.cancelled;
+        clearActiveState();
+        if (!cancelled) {
+            emit fileTransferred(id, data, errorCode, errorMessage, writable);
+        }
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    if (!queue_.isEmpty()) {
+        const quint64 id = active_.id;
+        const bool cancelled = active_.cancelled;
+        timeoutTimer_.stop();
+        writeStreamTimer_.stop();
+        zmodemTempDir_.reset();
+        hasActive_ = false;
+        active_ = Request{};
+        step_ = Step::Idle;
+        stepAfterTransparency_ = Step::Idle;
+        resetStepParser();
+        markerA_.clear();
+        markerB_.clear();
+        marker_.clear();
+        readVerifyMode_ = false;
+        writeInlineCommit_ = false;
+        writeCommitInFlight_ = false;
+        writeStreamFinishedSending_ = false;
+        writeStreamPayloadOffset_ = 0;
+        writeStreamWireSent_ = 0;
+        zmodemStarted_ = false;
+        zmodemCompleted_ = false;
+        zmodemOk_ = false;
+        zmodemFiles_.clear();
+        zmodemError_.clear();
+        zmodemShellDone_ = false;
+        zmodemShellExitCode_ = -1;
+        if (!cancelled) {
+            emit fileTransferred(id, data, errorCode, errorMessage, writable);
+        }
+        QTimer::singleShot(0, this, &SerialFileAccess::startNextRequest);
+        return;
+    }
+    pendingFinishKind_ = PendingFinishKind::File;
+    pendingFinishId_ = active_.id;
+    pendingFinishData_ = data;
+    pendingFinishErrorCode_ = errorCode;
+    pendingFinishErrorMessage_ = errorMessage;
+    pendingFinishWritable_ = writable;
+    pendingFinishCancelled_ = active_.cancelled;
+    step_ = Step::Idle;
+    resetStepParser();
+    markerA_.clear();
+    markerB_.clear();
+    marker_.clear();
+    writeCommitInFlight_ = false;
+    closeRunner();
 }
 
 void SerialFileAccess::clearActiveState() {
     timeoutTimer_.stop();
+    writeStreamTimer_.stop();
+    stopTxPace();
     if (transport_.cancelZmodem && (step_ == Step::ReadZmodem || step_ == Step::WriteZmodem)) {
         transport_.cancelZmodem();
     }
@@ -2035,12 +2793,37 @@ void SerialFileAccess::clearActiveState() {
     active_ = Request{};
     step_ = Step::Idle;
     stepAfterTransparency_ = Step::Idle;
+    runnerState_ = RunnerState::Inactive;
+    runnerMarkerA_.clear();
+    runnerMarkerB_.clear();
+    runnerMarker_.clear();
+    stage1Command_.clear();
+    stage2Command_.clear();
+    sentCommandLines_.clear();
+    runnerStartAttempts_ = 0;
+    runnerPendingCommand_ = false;
+    stepRetries_ = 0;
+    listUsesGzip_ = false;
+    pendingFinishKind_ = PendingFinishKind::None;
+    pendingFinishId_ = 0;
+    pendingFinishEntries_.clear();
+    pendingFinishData_.clear();
+    pendingFinishErrorCode_ = RemoteFileError::None;
+    pendingFinishErrorMessage_.clear();
+    pendingFinishWritable_ = false;
+    pendingFinishCancelled_ = false;
     resetStepParser();
+    lineBuffer_.clear();
     sentCommand_.clear();
     markerA_.clear();
     markerB_.clear();
     marker_.clear();
     readVerifyMode_ = false;
+    writeInlineCommit_ = false;
+    writeCommitInFlight_ = false;
+    writeStreamFinishedSending_ = false;
+    writeStreamPayloadOffset_ = 0;
+    writeStreamWireSent_ = 0;
     zmodemStarted_ = false;
     zmodemCompleted_ = false;
     zmodemOk_ = false;
@@ -2051,6 +2834,13 @@ void SerialFileAccess::clearActiveState() {
 }
 
 void SerialFileAccess::abortAllRequests(const RemoteFileError errorCode, const QString &errorMessage) {
+    if (transport_.writeRaw && isAvailable()) {
+        if (runnerState_ == RunnerState::Ready) {
+            transport_.writeRaw("Q\n\n");
+        } else if (runnerState_ == RunnerState::WaitCheck) {
+            transport_.writeRaw("\nx\n");
+        }
+    }
     QList<Request> aborted;
     if (hasActive_) {
         aborted.append(active_);
@@ -2060,6 +2850,7 @@ void SerialFileAccess::abortAllRequests(const RemoteFileError errorCode, const Q
         aborted.append(queue_.dequeue());
     }
     for (const Request &req: aborted) {
+        if (req.cancelled) continue;
         if (req.operation == Operation::List) {
             emit directoryListed(req.id, {}, errorMessage);
         } else {
@@ -2121,24 +2912,18 @@ QByteArray SerialFileAccess::rawTransparencyVector() {
     return vector;
 }
 
-QList<RemoteFileEntry> SerialFileAccess::parseNulDirectoryRecords(const QByteArray &raw) {
-    QList<RemoteFileEntry> entries;
+bool SerialFileAccess::parseNulDirectoryRecords(const QByteArray &raw, QList<RemoteFileEntry> &entries) {
     qsizetype pos = 0;
     while (pos < raw.size()) {
         const qsizetype nul = raw.indexOf('\0', pos);
-        if (nul < 0) {
-            break;
-        }
-        if (nul > pos + 1) {
-            const char type = raw.at(pos);
-            const QByteArray name = raw.mid(pos + 1, nul - pos - 1);
-            if (!name.isEmpty() && name != "." && name != ".." && !name.contains('/')) {
-                entries.append({name, type == 'D'});
-            }
-        }
+        if (nul <= pos + 1) return false;
+        const char type = raw.at(pos);
+        const QByteArray name = raw.mid(pos + 1, nul - pos - 1);
+        if ((type != 'D' && type != 'F') || name == "." || name == ".." || name.contains('/')) return false;
+        entries.append({name, type == 'D'});
         pos = nul + 1;
     }
-    return entries;
+    return true;
 }
 
 bool SerialFileAccess::hasControlOrBackslash(const QByteArray &name) {

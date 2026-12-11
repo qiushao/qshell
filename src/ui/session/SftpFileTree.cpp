@@ -104,6 +104,10 @@ SftpFileTree::SftpFileTree(QWidget *parent, RemoteFileAccess *access, SSHTermina
         tree_->resizeColumnToContents(0);
     });
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+        if (item->data(0, ErrorRole).isValid() && item->parent()) {
+            requestDirectory(item->parent());
+            return;
+        }
         if (item->childIndicatorPolicy() == QTreeWidgetItem::DontShowIndicator && item->data(0, PathRole).isValid())
             emit openFile(item->data(0, PathRole).toByteArray());
     });
@@ -190,7 +194,9 @@ void SftpFileTree::expandForNavigation(QTreeWidgetItem *item) {
 }
 
 void SftpFileTree::requestDirectory(QTreeWidgetItem *item) {
-    pending_.remove(item->data(0, RequestRole).toULongLong());
+    const auto previous = item->data(0, RequestRole).toULongLong();
+    if (!terminal_ && pending_.contains(previous)) return;
+    pending_.remove(previous);
     const quint64 request = ++nextRequest_;
     item->setData(0, RequestRole, request);
     pending_.insert(request, tree_->indexFromItem(item));

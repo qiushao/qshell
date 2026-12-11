@@ -4,6 +4,7 @@
 #include "RemoteFileAccess.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QQueue>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -17,10 +18,14 @@ class SerialFileAccess : public RemoteFileAccess {
 public:
     static constexpr qint64 maxSerialEditorBytes = 200 * 1024;
     static constexpr qint64 compressionThresholdBytes = 16 * 1024;
+    static constexpr qint64 writeCompressionThresholdBytes = 2 * 1024;
     static constexpr qsizetype base64ChunkRawBytes = 576;
     static constexpr qsizetype printfChunkRawBytes = 128;
+    static constexpr qsizetype base64StreamLineRawBytes = 192;
+    static constexpr qsizetype printfStreamLineRawBytes = 48;
 
     struct Capabilities {
+        bool listingProbed = false;
         bool probed = false;
         QByteArray szCmd;
         QByteArray rzCmd;
@@ -40,6 +45,7 @@ public:
         QByteArray rmCmd;
         QByteArray mkdirCmd;
         QByteArray lsCmd;
+        QByteArray sttyCmd;
     };
 
     enum class RawChannelState {
@@ -110,6 +116,8 @@ private:
         ReadCat,
         WritePrepare,
         WriteZmodem,
+        WriteStreamWaitReady,
+        WriteStream,
         WriteChunk,
         WriteGunzip,
         WriteVerifyHash,
@@ -141,11 +149,28 @@ private:
         Printf
     };
 
+    enum class RunnerState {
+        Inactive,
+        WaitStage1,
+        WaitStage2,
+        Ready,
+        WaitCheck,
+        Executing,
+        Closing
+    };
+
+    enum class PendingFinishKind {
+        None,
+        List,
+        File
+    };
+
     struct Request {
         Operation operation = Operation::List;
         quint64 id = 0;
         QByteArray path;
         QByteArray contents;
+        bool cancelled = false;
     };
 
     void enqueueRequest(const Request &request);
@@ -158,6 +183,8 @@ private:
     void beginReadStat();
     void beginReadTransfer(ReadMethod method);
     void beginWritePrepare();
+    void beginWriteStream();
+    void pumpWriteStream();
     void beginWriteTransfer(WriteMethod method);
     void sendNextWriteChunk();
     void beginWriteGunzip();
@@ -166,8 +193,20 @@ private:
     void beginWriteCommit();
     void beginWriteCleanup(RemoteFileError errorCode, const QString &errorMessage);
 
+    void launchRunner();
+    void sendStage2();
+    void sendCommandToRunner();
+    void closeRunner();
+    void writePaced(const QByteArray &data);
+    void pumpTxPace();
+    void stopTxPace();
+    void completeDeferredFinish();
+    void handleRunnerMessage(const QByteArray &message);
+    void restartRunnerOrAbort(const QString &errorMessage);
+
     [[nodiscard]] ReadMethod selectReadMethod(bool allowZmodem, bool allowCat) const;
     [[nodiscard]] WriteMethod selectWriteMethod(bool allowZmodem) const;
+    [[nodiscard]] bool canUseStreamingWrite(WriteMethod method) const;
     [[nodiscard]] bool shouldCompressForRead(qint64 originalSize) const;
     [[nodiscard]] bool shouldCompressForWrite(const QByteArray &plain, QByteArray *compressed) const;
     [[nodiscard]] int computeTimeoutMs(qint64 expectedBytes, int minMs, int maxMs = 120000) const;
@@ -199,14 +238,15 @@ private:
     [[nodiscard]] static QByteArray buildAssignPathSnippet(const QByteArray &varName, const QByteArray &path);
     [[nodiscard]] static QByteArray encodePrintfOctal(const QByteArray &data);
     [[nodiscard]] static QByteArray rawTransparencyVector();
-    [[nodiscard]] static QList<RemoteFileEntry> parseNulDirectoryRecords(const QByteArray &raw);
+    [[nodiscard]] static bool parseNulDirectoryRecords(const QByteArray &raw, QList<RemoteFileEntry> &entries);
     [[nodiscard]] static bool hasControlOrBackslash(const QByteArray &name);
 
     Transport transport_;
     Capabilities caps_;
     RawChannelState rawChannelState_ = RawChannelState::Unknown;
 
-    quint64 nextFileRequestId_ = 0;
+    // Directory requests originate in the tree and count upwards from one.
+    quint64 nextFileRequestId_ = quint64{1} << 63;
     QQueue<Request> queue_;
     bool hasActive_ = false;
     Request active_;
@@ -215,6 +255,36 @@ private:
 
     QTimer timeoutTimer_;
     int currentWatchdogMs_ = 5000;
+    QTimer writeStreamTimer_;
+    QElapsedTimer writeStreamElapsed_;
+    QTimer txPaceTimer_;
+    QByteArray txPaceBuffer_;
+    qsizetype txPaceOffset_ = 0;
+    QElapsedTimer lastRunnerBye_;
+
+    // Session subshell runner state (reused across steps & queued requests)
+    RunnerState runnerState_ = RunnerState::Inactive;
+    QByteArray runnerMarkerA_;
+    QByteArray runnerMarkerB_;
+    QByteArray runnerMarker_;
+    QByteArray stage1Command_;
+    QByteArray stage2Command_;
+    QByteArrayList sentCommandLines_;
+    int runnerStartAttempts_ = 0;
+    int commandAttempts_ = 0;
+    int stepRetries_ = 0;
+    bool runnerPendingCommand_ = false;
+    int pendingCommandTimeoutMs_ = 5000;
+
+    // Deferred request completion (waits for runner BYE when queue is empty)
+    PendingFinishKind pendingFinishKind_ = PendingFinishKind::None;
+    quint64 pendingFinishId_ = 0;
+    QList<RemoteFileEntry> pendingFinishEntries_;
+    QByteArray pendingFinishData_;
+    RemoteFileError pendingFinishErrorCode_ = RemoteFileError::None;
+    QString pendingFinishErrorMessage_;
+    bool pendingFinishWritable_ = false;
+    bool pendingFinishCancelled_ = false;
 
     // Framing & stream parser state for the current command
     QByteArray markerA_;
@@ -227,6 +297,7 @@ private:
     qint64 maxPayloadBytes_ = maxSerialEditorBytes;
     bool payloadOverflow_ = false;
     bool payloadCorrupt_ = false;
+    bool listUsesGzip_ = false;
     QByteArray rawEndDelimiter_;
     QByteArray lineBuffer_;
     QByteArray base64Remainder_;
@@ -255,6 +326,11 @@ private:
     qsizetype writeChunkCount_ = 0;
     qsizetype writeBytesSent_ = 0;
     bool writeChunkAcked_ = false;
+    bool writeInlineCommit_ = false;
+    bool writeCommitInFlight_ = false;
+    bool writeStreamFinishedSending_ = false;
+    qsizetype writeStreamPayloadOffset_ = 0;
+    qint64 writeStreamWireSent_ = 0;
     RemoteFileError pendingCleanupErrorCode_ = RemoteFileError::None;
     QString pendingCleanupErrorMessage_;
     QByteArray verifySizeText_;
