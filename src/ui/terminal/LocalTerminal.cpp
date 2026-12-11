@@ -19,6 +19,22 @@
 namespace {
 constexpr qint64 editorLimit = 8 * 1024 * 1024;
 
+std::filesystem::path toFilesystemPath(const QString &path) {
+#if defined(Q_OS_WIN)
+    return {path.toStdWString()};
+#else
+    return {QFile::encodeName(path).toStdString()};
+#endif
+}
+
+QString fromFilesystemPath(const std::filesystem::path &path) {
+#if defined(Q_OS_WIN)
+    return QString::fromStdWString(path.native());
+#else
+    return QFile::decodeName(QByteArray::fromStdString(path.native()));
+#endif
+}
+
 struct TransferResult {
     RemoteFileError error = RemoteFileError::None;
     QString message;
@@ -53,9 +69,9 @@ public:
         auto future = QtConcurrent::run([path] {
             Listing result;
             std::error_code error;
-            std::filesystem::directory_iterator it(QDir(QString::fromUtf8(path)).filesystemPath(), error), end;
+            std::filesystem::directory_iterator it(toFilesystemPath(QDir(QString::fromUtf8(path)).path()), error), end;
             for (; !error && it != end; it.increment(error)) {
-                const QFileInfo info(it->path());
+                const QFileInfo info(fromFilesystemPath(it->path()));
                 result.entries.append({info.fileName().toUtf8(), info.isDir()});
             }
             if (error) result.error = QString::fromLocal8Bit(error.message());

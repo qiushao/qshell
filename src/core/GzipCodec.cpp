@@ -8,6 +8,9 @@
 
 #ifdef QSHELL_HAS_ZLIB
 #include <zlib.h>
+#ifdef compress
+#undef compress
+#endif
 #endif
 
 namespace GzipCodec {
