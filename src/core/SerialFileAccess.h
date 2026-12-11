@@ -160,6 +160,7 @@ private:
     enum class RunnerState {
         Inactive,
         WaitStage1,
+        WaitStage2Check,
         WaitStage2,
         Ready,
         WaitCheck,
@@ -212,7 +213,7 @@ private:
     void stopTxPace();
     void completeDeferredFinish();
     void handleRunnerMessage(const QByteArray &message);
-    void restartRunnerOrAbort(const QString &errorMessage);
+    void restartRunnerOrAbort(const QString &errorMessage, bool sendCtrlC = false);
 
     [[nodiscard]] ReadMethod selectReadMethod(bool allowZmodem, bool allowCat) const;
     [[nodiscard]] WriteMethod selectWriteMethod(bool allowZmodem) const;
@@ -283,6 +284,7 @@ private:
     QByteArray runnerMarkerA_;
     QByteArray runnerMarkerB_;
     QByteArray runnerMarker_;
+    QByteArray prevRunnerMarker_;
     QByteArray stage1Command_;
     QByteArray stage2Command_;
     QByteArrayList sentCommandLines_;

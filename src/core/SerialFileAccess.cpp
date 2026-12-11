@@ -186,6 +186,47 @@ bool isBase64Line(const QByteArray &line) {
     return true;
 }
 
+bool isLikelyCorruptedBase64Line(const QByteArray &line) {
+    if (line.isEmpty()) {
+        return false;
+    }
+    qsizetype b64Count = 0;
+    bool hasSpace = false;
+    bool hasNonPrintable = false;
+    for (const char ch: line) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
+            (byte >= '0' && byte <= '9') || byte == '+' || byte == '/' || byte == '=') {
+            ++b64Count;
+        } else if (byte == ' ' || byte == '\t') {
+            hasSpace = true;
+        } else if (byte < 0x20U || byte >= 0x7fU) {
+            hasNonPrintable = true;
+        }
+    }
+    if (hasNonPrintable) {
+        return true;
+    }
+    return !hasSpace && line.size() >= 8 && b64Count * 4 >= line.size() * 3;
+}
+
+bool isLikelyCorruptedHexLine(const QByteArray &line) {
+    if (line.isEmpty()) {
+        return false;
+    }
+    qsizetype hexOrSpace = 0;
+    for (const char ch: line) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if ((byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f') ||
+            (byte >= 'A' && byte <= 'F') || byte == ' ' || byte == '\t') {
+            ++hexOrSpace;
+        } else if (byte < 0x20U || byte >= 0x7fU) {
+            return true;
+        }
+    }
+    return line.size() >= 8 && hexOrSpace * 4 >= line.size() * 3;
+}
+
 bool isValidOctalMode(const QByteArray &mode) {
     if (mode.isEmpty() || mode.size() > 4) {
         return false;
@@ -570,6 +611,9 @@ void SerialFileAccess::launchRunner() {
             return;
         }
     }
+    if (!runnerMarker_.isEmpty()) {
+        prevRunnerMarker_ = runnerMarker_;
+    }
     runnerMarkerA_ = QByteArrayLiteral("QR") + randomHex(2);
     runnerMarkerB_ = randomHex(2);
     runnerMarker_ = runnerMarkerA_ + runnerMarkerB_;
@@ -577,38 +621,45 @@ void SerialFileAccess::launchRunner() {
     runnerPendingCommand_ = true;
     stage2Command_.clear();
     sentCommandLines_.clear();
-    stage1Command_ = " (echo " + runnerMarkerA_ + "''" + runnerMarkerB_ +
-                     R"sh(:1;read -r _c&&eval "$_c"))sh";
+    // Silence subshell stderr and verify stage2 verbatim before eval so UART bit-slips cannot leak errors or execute corrupted code.
+    if (!caps_.printfCmd.isEmpty()) {
+        stage1Command_ = " (exec 2>/dev/null;_m=" + runnerMarkerA_ + "''" + runnerMarkerB_ +
+                         ";echo $_m:1;IFS= read -r _c&&" + caps_.printfCmd +
+                         R"sh( '\n%s:2:%s\n' $_m "$_c"&&read -r _a&&[ "$_a" = $_m ]&&eval "$_c"))sh";
+    } else {
+        stage1Command_ = " (exec 2>/dev/null;_m=" + runnerMarkerA_ + "''" + runnerMarkerB_ +
+                         R"sh(;_p=printf;printf ''||_p='busybox printf';echo $_m:1;IFS= read -r _c&&$_p '\n%s:2:%s\n' $_m "$_c"&&read -r _a&&[ "$_a" = $_m ]&&eval "$_c"))sh";
+    }
     resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 15000));
     writePaced(stage1Command_ + '\n', runnerStartAttempts_ > 0);
 }
 
 void SerialFileAccess::sendStage2() {
-    runnerState_ = RunnerState::WaitStage2;
+    runnerState_ = RunnerState::WaitStage2Check;
     QByteArray pfInit;
     if (!caps_.printfCmd.isEmpty()) {
         pfInit = "_pf='" + caps_.printfCmd + "';";
     } else {
-        pfInit = R"sh(_pf=printf;printf '' >/dev/null 2>&1||_pf='busybox printf';)sh";
+        pfInit = R"sh(_pf=printf;printf ''||_pf='busybox printf';)sh";
     }
     const QByteArray shellInit =
-            R"sh([ -n "${ZSH_VERSION:-}" ]&&emulate sh;[ -n "${BASH_VERSION:-}" ]&&shopt -u failglob 2>/dev/null;)sh";
+            R"sh([ -n "${ZSH_VERSION:-}" ]&&emulate sh;[ -n "${BASH_VERSION:-}" ]&&shopt -u failglob;)sh";
     if (!caps_.sttyCmd.isEmpty()) {
         const QByteArray &sttyCmd = caps_.sttyCmd;
         stage2Command_ =
-                shellInit + "_g=$(" + sttyCmd + " -g 2>/dev/null);trap '[ -n \"$_g\" ]&&" + sttyCmd +
-                " \"$_g\" 2>/dev/null' 0;trap 'exit 130' 1 2 15;" + sttyCmd + " -echo 2>/dev/null;_m=" +
+                shellInit + "_g=$(" + sttyCmd + " -g);trap '[ -n \"$_g\" ]&&" + sttyCmd +
+                " \"$_g\"' 0;trap 'exit 130' 1 2 15;" + sttyCmd + " -echo;_m=" +
                 runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
                 R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case "$_a" in "$_m") eval "$_s";[ -n "$_g" ]&&)sh" +
                 sttyCmd +
-                R"sh( -echo 2>/dev/null;;r):;;*)break;;esac;done;[ -n "$_g" ]&&)sh" +
+                R"sh( -echo;;x)break;;*):;;esac;done;[ -n "$_g" ]&&)sh" +
                 sttyCmd +
-                R"sh( "$_g" 2>/dev/null;trap - 0;echo;echo "$_m:BYE")sh";
+                R"sh( "$_g";trap - 0;echo;echo "$_m:BYE")sh";
     } else {
         // Never invoke unprobed or broken stty implementations (e.g. old toybox stty -echo corrupts c_iflag/IUCLC).
         stage2Command_ =
                 shellInit + "trap 'exit 130' 1 2 15;_m=" + runnerMarkerA_ + "''" + runnerMarkerB_ + ";" + pfInit +
-                R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case "$_a" in "$_m") eval "$_s";;r):;;*)break;;esac;done;echo;echo "$_m:BYE")sh";
+                R"sh(while :;do _s=;echo;echo "$_m:SEND";while IFS= read -r _l&&[ -n "$_l" ];do _s=$_s$_l;done;[ "$_s" = Q ]&&break;$_pf '\n%s:CHK:%s\n' "$_m" "$_s";IFS= read -r _a||break;case "$_a" in "$_m") eval "$_s";;x)break;;*):;;esac;done;echo;echo "$_m:BYE")sh";
     }
     resetWatchdog(computeTimeoutMs(stage2Command_.size() + 256, minProbeTimeoutMs, 15000));
     writePaced(stage2Command_ + '\n', runnerStartAttempts_ > 0);
@@ -654,18 +705,25 @@ void SerialFileAccess::closeRunner() {
     }
 }
 
-void SerialFileAccess::restartRunnerOrAbort(const QString &errorMessage) {
+void SerialFileAccess::restartRunnerOrAbort(const QString &errorMessage, const bool sendCtrlC) {
     stopTxPace();
-    if (runnerStartAttempts_ < 2) {
+    if (runnerStartAttempts_ < 4) {
         ++runnerStartAttempts_;
-        commandAttempts_ = 0;
+        resetStepParser();
         runnerState_ = RunnerState::Inactive;
-        QTimer::singleShot(50, this, [this]() {
+        if (sendCtrlC && transport_.writeRaw && isAvailable()) {
+            transport_.writeRaw(QByteArrayLiteral("\x03\n"));
+        }
+        const int delayMs = sendCtrlC ? 120 : 50;
+        QTimer::singleShot(delayMs, this, [this]() {
             if (hasActive_ && runnerState_ == RunnerState::Inactive) {
                 launchRunner();
             }
         });
         return;
+    }
+    if (sendCtrlC && transport_.writeRaw && isAvailable()) {
+        transport_.writeRaw(QByteArrayLiteral("\x03\n"));
     }
     runnerState_ = RunnerState::Inactive;
     abortAllRequests(RemoteFileError::Other, errorMessage);
@@ -1655,19 +1713,44 @@ bool SerialFileAccess::isCommandEchoLine(const QByteArray &trimmedLine) const {
         return true;
     }
     if (runnerState_ != RunnerState::Executing) {
-        if (trimmedLine == "Q" || trimmedLine == "r" || trimmedLine == "x") {
+        if (trimmedLine == "Q" || trimmedLine == "r" || trimmedLine == "x" || trimmedLine == "^C") {
             return true;
         }
         if (sentCommandLines_.contains(trimmedLine)) {
             return true;
         }
+        auto matchesWithSingleBitGlitch = [&](const QByteArray &source) -> bool {
+            if (source.isEmpty() || trimmedLine.size() < 12) {
+                return false;
+            }
+            const qsizetype sampleLen = std::min<qsizetype>(16, trimmedLine.size());
+            if (source.contains(trimmedLine.left(sampleLen))) {
+                return true;
+            }
+            if (source.contains(trimmedLine.right(sampleLen))) {
+                return true;
+            }
+            if (trimmedLine.size() >= sampleLen * 2 &&
+                source.contains(trimmedLine.mid((trimmedLine.size() - sampleLen) / 2, sampleLen))) {
+                return true;
+            }
+            return false;
+        };
+        if (matchesWithSingleBitGlitch(sentCommand_)) {
+            return true;
+        }
         if (!stage1Command_.isEmpty() &&
             (trimmedLine.contains(stage1Command_.left(std::min<qsizetype>(stage1Command_.size(), 12))) ||
+             trimmedLine.contains("IFS= read -r _c") || trimmedLine.contains(":2:%s") ||
+             matchesWithSingleBitGlitch(stage1Command_) ||
              (trimmedLine.size() >= 6 && stage1Command_.contains(trimmedLine)))) {
             return true;
         }
         if (!stage2Command_.isEmpty() &&
             (trimmedLine.contains(stage2Command_.left(std::min<qsizetype>(stage2Command_.size(), 16))) ||
+             trimmedLine.contains("while IFS= read -r _l") || trimmedLine.contains(":CHK:%s") ||
+             trimmedLine.contains(":SEND") || trimmedLine.contains(":BYE") ||
+             matchesWithSingleBitGlitch(stage2Command_) ||
              (trimmedLine.size() >= 6 && stage2Command_.contains(trimmedLine)))) {
             return true;
         }
@@ -1698,6 +1781,13 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
     }
     while (line.endsWith('\r')) {
         line.chop(1);
+    }
+
+    if (!prevRunnerMarker_.isEmpty()) {
+        const QByteArray prevPrefix = prevRunnerMarker_ + ':';
+        if (line.contains(prevPrefix)) {
+            return;
+        }
     }
 
     if (!runnerMarker_.isEmpty()) {
@@ -1756,12 +1846,22 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
         return;
     }
 
+    if (sawStart_ && ((!markerA_.isEmpty() && line.contains(markerA_)) ||
+                      (!markerB_.isEmpty() && line.contains(markerB_)))) {
+        payloadCorrupt_ = true;
+        return;
+    }
+
     if (payloadMode_ == PayloadMode::Base64) {
         if (line.isEmpty()) {
             return;
         }
         if (isBase64Line(line)) {
             appendBase64Line(line);
+            return;
+        }
+        if (isLikelyCorruptedBase64Line(line)) {
+            payloadCorrupt_ = true;
             return;
         }
         passthrough->append(rawLine);
@@ -1775,8 +1875,24 @@ void SerialFileAccess::handleLine(const QByteArray &rawLine, QByteArray *passthr
         if (appendOdLine(line)) {
             return;
         }
+        if (isLikelyCorruptedHexLine(line)) {
+            payloadCorrupt_ = true;
+            return;
+        }
         passthrough->append(rawLine);
         return;
+    }
+
+    // Guard against a bit-flip in DATA:b64 / DATA:od header causing encoded payload to dump into the terminal.
+    if (payloadMode_ == PayloadMode::None &&
+        (step_ == Step::ListDirectory || step_ == Step::ReadBase64 || step_ == Step::ReadOd)) {
+        if (line.isEmpty()) {
+            return;
+        }
+        if (isBase64Line(line) || isLikelyCorruptedBase64Line(line) || isLikelyCorruptedHexLine(line)) {
+            payloadCorrupt_ = true;
+            return;
+        }
     }
 
     passthrough->append(rawLine);
@@ -1888,12 +2004,55 @@ void SerialFileAccess::handleRunnerMessage(const QByteArray &message) {
         sendStage2();
         return;
     }
+    if (message.startsWith("2:") && runnerState_ == RunnerState::WaitStage2Check) {
+        const QByteArrayView received = QByteArrayView(message).sliced(2);
+        if (received == stage2Command_) {
+            runnerState_ = RunnerState::WaitStage2;
+            resetWatchdog(computeTimeoutMs(256, minProbeTimeoutMs, 10000));
+            if (transport_.writeRaw) {
+                transport_.writeRaw(runnerMarker_ + '\n');
+            }
+        } else {
+            if (transport_.writeRaw) {
+                transport_.writeRaw("x\n");
+            }
+            restartRunnerOrAbort(tr("Serial runner failed its integrity check."), false);
+        }
+        return;
+    }
     if (message == "SEND") {
         if (runnerState_ == RunnerState::Closing) {
             if (transport_.writeRaw) {
                 transport_.writeRaw("Q\n\n");
             }
             resetWatchdog(closeRunnerTimeoutMs);
+            return;
+        }
+        if (runnerState_ == RunnerState::Executing && !sawStart_) {
+            // The runner marker ACK was corrupted on the wire, so stage2 skipped eval and looped back to SEND.
+            if (commandAttempts_ < 5) {
+                sendCommandToRunner();
+            } else {
+                if (transport_.writeRaw) {
+                    transport_.writeRaw("Q\n\n");
+                }
+                restartRunnerOrAbort(tr("Serial command failed its integrity check."), false);
+            }
+            return;
+        }
+        if (runnerState_ == RunnerState::Executing && sawStart_) {
+            // The remote command already finished and looped back to SEND, meaning its END marker was corrupted on RX.
+            runnerState_ = RunnerState::Ready;
+            if (step_ == Step::WriteCommit || writeCommitInFlight_) {
+                const quint64 commitId = active_.id;
+                clearActiveState();
+                emit fileTransferred(commitId, {}, RemoteFileError::UnconfirmedSave,
+                                     tr("Save result unconfirmed; please reopen the file to verify."), true);
+                abortAllRequests(RemoteFileError::Other, tr("Serial command end marker was lost."));
+                return;
+            }
+            payloadCorrupt_ = true;
+            handleStepFinished(1);
             return;
         }
         if (runnerPendingCommand_) {
@@ -1923,8 +2082,8 @@ void SerialFileAccess::handleRunnerMessage(const QByteArray &message) {
             if (transport_.writeRaw) {
                 transport_.writeRaw("x\n");
             }
-            restartRunnerOrAbort(tr("Serial command failed its integrity check."));
-        } else if (commandAttempts_ < 3) {
+            restartRunnerOrAbort(tr("Serial command failed its integrity check."), false);
+        } else if (commandAttempts_ < 5) {
             runnerState_ = RunnerState::WaitStage2;
             runnerPendingCommand_ = true;
             if (transport_.writeRaw) {
@@ -1940,10 +2099,31 @@ void SerialFileAccess::handleRunnerMessage(const QByteArray &message) {
         return;
     }
     if (message == "BYE") {
+        const RunnerState prevState = runnerState_;
         runnerState_ = RunnerState::Inactive;
         lastRunnerBye_.start();
         if (pendingFinishKind_ != PendingFinishKind::None) {
             completeDeferredFinish();
+            return;
+        }
+        if (hasActive_ && prevState != RunnerState::Closing) {
+            if (step_ == Step::WriteCommit || writeCommitInFlight_) {
+                const quint64 commitId = active_.id;
+                clearActiveState();
+                emit fileTransferred(commitId, {}, RemoteFileError::UnconfirmedSave,
+                                     tr("Save result unconfirmed; please reopen the file to verify."), true);
+                abortAllRequests(RemoteFileError::Other, tr("Serial runner exited unexpectedly."));
+                return;
+            }
+            const bool idempotentStep = step_ == Step::ProbeCapabilities || step_ == Step::TestTransparency ||
+                                        step_ == Step::ListDirectory || step_ == Step::QueryWorkingDirectory ||
+                                        step_ == Step::ReadStat || step_ == Step::ReadBase64 ||
+                                        step_ == Step::ReadOd || step_ == Step::ReadCat;
+            if (!sawStart_ || idempotentStep) {
+                restartRunnerOrAbort(tr("Serial runner exited unexpectedly."), false);
+                return;
+            }
+            abortAllRequests(RemoteFileError::Other, tr("Serial runner exited unexpectedly."));
         }
         return;
     }
@@ -1963,6 +2143,9 @@ void SerialFileAccess::handleProtocolMessage(const QByteArray &message) {
         sawStart_ = true;
         return;
     }
+
+    // Any valid protocol frame for the active marker proves the command started even if START was corrupted on RX.
+    sawStart_ = true;
 
     if (message.startsWith("END:")) {
         bool ok = false;
@@ -2291,7 +2474,7 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
             QList<RemoteFileEntry> entries;
             if (exitCode != 0 || payloadOverflow_ || payloadCorrupt_ || decompressFailed ||
                 !parseNulDirectoryRecords(rawListing, entries)) {
-                if (!payloadOverflow_ && stepRetries_ < 1) {
+                if (!payloadOverflow_ && stepRetries_ < 3) {
                     ++stepRetries_;
                     beginListDirectory();
                     return;
@@ -2360,7 +2543,7 @@ void SerialFileAccess::handleStepFinished(const int exitCode) {
                     (!readUsesGzip_ && expectedRawBytes_ >= 0 &&
                      static_cast<qint64>(payloadBuffer_.size()) != expectedRawBytes_);
             if (payloadCorrupt_ || exitCode != 0 || sizeMismatch) {
-                if (step_ != Step::ReadCat && stepRetries_ < 1) {
+                if (step_ != Step::ReadCat && stepRetries_ < 3) {
                     ++stepRetries_;
                     beginReadTransfer(currentReadMethod_);
                     return;
@@ -2760,11 +2943,21 @@ void SerialFileAccess::onStepTimeout() {
         runnerState_ = RunnerState::Inactive;
         return;
     }
-    if (runnerState_ == RunnerState::WaitStage2) {
-        restartRunnerOrAbort(tr("Serial file operation timed out."));
+    if (runnerState_ == RunnerState::WaitStage2Check || runnerState_ == RunnerState::WaitStage2 ||
+        runnerState_ == RunnerState::WaitCheck) {
+        restartRunnerOrAbort(tr("Serial file operation timed out."), true);
         return;
     }
-    if (step_ == Step::ProbeLiveness || runnerState_ == RunnerState::WaitStage1) {
+    if (runnerState_ == RunnerState::WaitStage1) {
+        if (caps_.listingProbed) {
+            restartRunnerOrAbort(tr("Serial file operation timed out."), true);
+        } else {
+            abortAllRequests(RemoteFileError::Other,
+                             tr("Device shell did not respond. Please log in and return to an idle shell prompt, then retry."));
+        }
+        return;
+    }
+    if (step_ == Step::ProbeLiveness) {
         abortAllRequests(RemoteFileError::Other,
                          tr("Device shell did not respond. Please log in and return to an idle shell prompt, then retry."));
         return;
@@ -2775,6 +2968,10 @@ void SerialFileAccess::onStepTimeout() {
         emit fileTransferred(commitId, {}, RemoteFileError::UnconfirmedSave,
                              tr("Save result unconfirmed; please reopen the file to verify."), true);
         abortAllRequests(RemoteFileError::Other, tr("Serial operation timed out."));
+        return;
+    }
+    if (runnerState_ == RunnerState::Executing && !sawStart_) {
+        restartRunnerOrAbort(tr("Serial file operation timed out."), true);
         return;
     }
     if (step_ == Step::WriteCleanup) {
@@ -2966,6 +3163,9 @@ void SerialFileAccess::clearActiveState() {
     step_ = Step::Idle;
     stepAfterTransparency_ = Step::Idle;
     runnerState_ = RunnerState::Inactive;
+    if (!runnerMarker_.isEmpty()) {
+        prevRunnerMarker_ = runnerMarker_;
+    }
     runnerMarkerA_.clear();
     runnerMarkerB_.clear();
     runnerMarker_.clear();
@@ -3012,6 +3212,8 @@ void SerialFileAccess::abortAllRequests(const RemoteFileError errorCode, const Q
             transport_.writeRaw("Q\n\n");
         } else if (runnerState_ == RunnerState::WaitCheck) {
             transport_.writeRaw("\nx\n");
+        } else if (runnerState_ != RunnerState::Inactive && runnerState_ != RunnerState::Closing) {
+            transport_.writeRaw("\x03\n");
         }
     }
     QList<Request> aborted;
