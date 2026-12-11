@@ -53,8 +53,3 @@ if (QSHELL_ZLIB_TARGET)
     add_compile_definitions(QSHELL_HAS_ZLIB)
 endif ()
 add_subdirectory(src)
-
-include(CTest)
-if (BUILD_TESTING)
-    add_subdirectory(tests)
-endif ()

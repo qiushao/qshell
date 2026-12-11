@@ -221,10 +221,6 @@ bool SerialFileAccess::isInZmodemPhase() const {
     return hasActive_ && (step_ == Step::ReadZmodem || step_ == Step::WriteZmodem);
 }
 
-void SerialFileAccess::setTimeoutScaleForTesting(const double scale) {
-    timeoutScale_ = std::max(0.01, scale);
-}
-
 void SerialFileAccess::listDirectory(const quint64 requestId, const QByteArray &path) {
     if (!isAvailable()) {
         emit directoryListed(requestId, {}, tr("Serial port is disconnected."));
@@ -409,8 +405,7 @@ int SerialFileAccess::computeTimeoutMs(const qint64 expectedBytes, const int min
     const double bytesPerSec = std::max(30.0, static_cast<double>(baud) / 10.0);
     const double transferMs = (static_cast<double>(std::max<qint64>(0, expectedBytes)) * 1000.0) / bytesPerSec;
     const auto rawMs = static_cast<qint64>(std::ceil(static_cast<double>(minMs) + transferMs * 4.0));
-    const int bounded = static_cast<int>(std::clamp<qint64>(rawMs, minMs, maxMs));
-    return std::max(100, static_cast<int>(std::lround(static_cast<double>(bounded) * timeoutScale_)));
+    return static_cast<int>(std::clamp<qint64>(rawMs, minMs, maxMs));
 }
 
 void SerialFileAccess::generateMarker() {

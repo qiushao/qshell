@@ -89,7 +89,6 @@ public:
     [[nodiscard]] RawChannelState rawChannelState() const { return rawChannelState_; }
     [[nodiscard]] QString lastReadMethod() const { return lastReadMethod_; }
     [[nodiscard]] QString lastWriteMethod() const { return lastWriteMethod_; }
-    void setTimeoutScaleForTesting(double scale);
 
 private:
     enum class Operation {
@@ -216,7 +215,6 @@ private:
 
     QTimer timeoutTimer_;
     int currentWatchdogMs_ = 5000;
-    double timeoutScale_ = 1.0;
 
     // Framing & stream parser state for the current command
     QByteArray markerA_;

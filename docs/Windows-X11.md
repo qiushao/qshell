@@ -67,20 +67,6 @@ scrolling, menu opening, window resizing and terminal input during drawing.
 remote CPU load, Java rendering and VcXsrv rendering can still affect responsiveness;
 a Windows bridge fix does not make its rendering backend identical to Linux.
 
-The cross-platform `ssh_x11_pump_test` regression test uses deterministic transport
-backpressure to exercise writable-only recovery, inbound waits without spinning,
-stable write/resize retries, buffered cross-channel reads, bounded drawing batches,
-local backpressure and EOF draining:
-
-```powershell
-cmake --build build --config Release --target ssh_x11_pump_test
-ctest --test-dir build -C Release -R ssh_x11_pump_test --output-on-failure
-```
-
-When running from a build tree, Qt's `bin` directory must be on `PATH`, and
-`QT_PLUGIN_PATH` must point to its `plugins` directory so the offscreen test
-platform is available.
-
 ## Known Windows limitation
 
 The upstream VcXsrv TCP transport binds its display port on all local interfaces. A clean Windows profile can therefore show the standard Windows Defender Firewall consent dialog on the first VcXsrv launch. This one-time system prompt is accepted product behavior. Xauthority authentication prevents clients without the generated cookie from opening the display.

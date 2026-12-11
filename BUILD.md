@@ -61,7 +61,6 @@ cpack -G DragNDrop
 ```shell
 lupdate src/ui src/core src/scriptengine src/main.cpp third_party/qtermwidget -no-obsolete -locations none -ts src/resources/i18n/qshell_en.ts src/resources/i18n/qshell_zh_CN.ts src/resources/i18n/qshell_zh_TW.ts
 cmake --build build
-ctest --test-dir build -R i18n --output-on-failure
 ```
 
 保留占位符（如 `%1`）、文件扩展名及协议标识。用户自定义的会话名、分组名、命令、路径和终端输出不参与翻译。
@@ -84,9 +83,3 @@ D-Bus 会话。在工作副本中直接运行 `qsvn`，它启动的 meld 会使�
 
 转发与 Windows 一样向远端提供本地 X server 的 cookie，仅对可信 SSH 主机使用。
 它不再采用系统 `ssh -X` 的不可信 X11 授权策略。
-
-回归测试：
-
-```shell
-ctest --test-dir build -R 'ssh_x11_pump_test|unix_x11_display_test' --output-on-failure
-```
