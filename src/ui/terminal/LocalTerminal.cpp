@@ -2,6 +2,8 @@
 
 #include "core/RemoteFileAccess.h"
 #include "iptyprocess.h"
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,13 +13,20 @@
 #include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QSharedPointer>
+#include <QTemporaryDir>
 #include <QtConcurrentRun>
+#include <cctype>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #elif defined(Q_OS_WIN)
 #include <windows.h>
+#else
+#include <sys/stat.h>
 #endif
 
 namespace {
@@ -37,6 +46,84 @@ QString fromFilesystemPath(const std::filesystem::path &path) {
 #else
     return QFile::decodeName(QByteArray::fromStdString(path.native()));
 #endif
+}
+
+QString fsErrorString(const std::error_code &ec) {
+    return QString::fromLocal8Bit(ec.message());
+}
+
+bool isRootLocalPath(const QByteArray &path) {
+    if (path == "/") {
+        return true;
+    }
+    return path.size() == 3 && std::isalpha(static_cast<unsigned char>(path.at(0))) != 0 &&
+           path.at(1) == ':' && path.at(2) == '/';
+}
+
+QString copyLocalEntry(const QString &srcPath, const QString &destPath) {
+    namespace fs = std::filesystem;
+    const auto source = toFilesystemPath(srcPath);
+    const auto destination = toFilesystemPath(destPath);
+    const auto existsError = [&destPath]() {
+        return QCoreApplication::translate("SftpFileJob", "Already exists: %1").arg(destPath);
+    };
+    const auto unsupported = [](const QString &path) {
+        return QCoreApplication::translate("SftpFileJob", "Cannot copy this file type: %1").arg(path);
+    };
+    std::error_code ec;
+    const auto failure = [&ec](const QString &path) {
+        return QStringLiteral("%1: %2").arg(path, fsErrorString(ec));
+    };
+    if (fs::exists(fs::symlink_status(destination, ec))) return existsError();
+    if (ec && ec != std::errc::no_such_file_or_directory) return failure(destPath);
+
+    const auto status = fs::symlink_status(source, ec);
+    if (ec) return failure(srcPath);
+    if (fs::is_regular_file(status)) {
+        QFile file(srcPath);
+        if (!file.copy(destPath)) return QStringLiteral("%1: %2").arg(destPath, file.errorString());
+        return {};
+    }
+    if (!fs::is_directory(status) || QFileInfo(srcPath).isJunction()) return unsupported(srcPath);
+
+    // Check directory identity so aliases and case-insensitive paths cannot recurse into the copy.
+    auto parent = fs::canonical(destination.parent_path(), ec);
+    if (ec) return failure(destPath);
+    while (true) {
+        if (fs::equivalent(source, parent, ec)) {
+            return QCoreApplication::translate("RemoteFileAccess", "Cannot copy directory into itself: %1").arg(srcPath);
+        }
+        if (ec) return failure(destPath);
+        if (parent == parent.root_path()) break;
+        parent = parent.parent_path();
+    }
+
+    // Publish the completed directory only after all entries have been copied.
+    QTemporaryDir staging(QFileInfo(destPath).dir().filePath(QStringLiteral(".qshell-XXXXXX")));
+    if (!staging.isValid()) return staging.errorString();
+    const auto temp = toFilesystemPath(staging.filePath(QStringLiteral("contents")));
+    if (!fs::create_directory(temp, ec)) return failure(destPath);
+    fs::recursive_directory_iterator it(source, ec), end;
+    while (!ec && it != end) {
+        const auto &child = it->path();
+        const auto target = temp / child.lexically_relative(source);
+        const auto childStatus = it->symlink_status(ec);
+        if (ec) return failure(fromFilesystemPath(child));
+        if (fs::is_regular_file(childStatus)) {
+            fs::copy_file(child, target, ec);
+        } else if (fs::is_directory(childStatus) && !QFileInfo(fromFilesystemPath(child)).isJunction()) {
+            fs::create_directory(target, ec);
+        } else {
+            return unsupported(fromFilesystemPath(child));
+        }
+        if (ec) return failure(fromFilesystemPath(child));
+        it.increment(ec);
+    }
+    if (ec) return failure(srcPath);
+    if (fs::exists(fs::symlink_status(destination, ec))) return existsError();
+    if (ec && ec != std::errc::no_such_file_or_directory) return failure(destPath);
+    fs::rename(temp, destination, ec);
+    return ec ? failure(destPath) : QString();
 }
 
 struct TransferResult {
@@ -64,6 +151,8 @@ public:
     [[nodiscard]] QByteArray initialRootPath() const override { return QDir::homePath().toUtf8(); }
     [[nodiscard]] qint64 maxEditorBytes() const override { return editorLimit; }
     [[nodiscard]] QObject *sessionIdentity() const override { return terminal_; }
+    [[nodiscard]] bool supportsFullFileManagement() const override { return true; }
+    [[nodiscard]] bool isLocalFileSystem() const override { return true; }
     [[nodiscard]] bool supportsVersionControl() const override { return true; }
 
     void executeVcsCommand(Vcs vcs,
@@ -187,6 +276,247 @@ public:
                 return {RemoteFileError::Other, file.errorString()};
             return {};
         }));
+    }
+
+    void inspectPath(const QByteArray &path, QObject *context, const InspectCallback &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."), {});
+            return;
+        }
+        struct InspectResult {
+            QString error;
+            RemoteFileInfo info;
+        };
+        auto future = QtConcurrent::run([path]() -> InspectResult {
+            InspectResult result;
+            const QString pathText = QString::fromUtf8(path);
+#if defined(Q_OS_WIN)
+            std::error_code ec;
+            const auto fsPath = toFilesystemPath(pathText);
+            const auto status = std::filesystem::symlink_status(fsPath, ec);
+            if (ec) {
+                result.error = QStringLiteral("%1: %2").arg(pathText, fsErrorString(ec));
+                return result;
+            }
+            result.info.hasType = true;
+            if (std::filesystem::is_symlink(status)) {
+                result.info.type = RemoteFileType::Symlink;
+            } else if (std::filesystem::is_directory(status)) {
+                result.info.type = RemoteFileType::Directory;
+            } else if (std::filesystem::is_regular_file(status)) {
+                result.info.type = RemoteFileType::File;
+            } else {
+                result.info.type = RemoteFileType::Other;
+            }
+            const QFileInfo fileInfo(pathText);
+            if (result.info.type == RemoteFileType::File) {
+                result.info.hasSize = true;
+                result.info.size = static_cast<quint64>(std::max<qint64>(0, fileInfo.size()));
+            }
+            const QDateTime modified = fileInfo.lastModified();
+            if (modified.isValid()) {
+                result.info.hasModifiedTime = true;
+                result.info.modifiedTimeSecs = modified.toSecsSinceEpoch();
+            }
+#else
+            struct stat st {};
+            const QByteArray nativePath = QFile::encodeName(pathText);
+            if (::lstat(nativePath.constData(), &st) != 0) {
+                const int err = errno;
+                result.error = QStringLiteral("%1: %2").arg(pathText, QString::fromLocal8Bit(std::strerror(err)));
+                return result;
+            }
+            result.info.hasType = true;
+            if (S_ISDIR(st.st_mode)) {
+                result.info.type = RemoteFileType::Directory;
+            } else if (S_ISREG(st.st_mode)) {
+                result.info.type = RemoteFileType::File;
+            } else if (S_ISLNK(st.st_mode)) {
+                result.info.type = RemoteFileType::Symlink;
+            } else {
+                result.info.type = RemoteFileType::Other;
+            }
+            result.info.hasPermissions = true;
+            result.info.permissions = static_cast<quint32>(st.st_mode & 07777U);
+            result.info.hasSize = true;
+            result.info.size = static_cast<quint64>(std::max<off_t>(0, st.st_size));
+            result.info.hasOwnerGroup = true;
+            result.info.owner = QString::number(st.st_uid);
+            result.info.group = QString::number(st.st_gid);
+            result.info.hasModifiedTime = true;
+            result.info.modifiedTimeSecs = static_cast<qint64>(st.st_mtime);
+#endif
+            return result;
+        });
+        onFinished(context != nullptr ? context : this, future, [callback](const InspectResult &result) {
+            callback(result.error, result.info);
+        });
+    }
+
+    void createDirectory(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([path]() -> QString {
+            const QString pathText = QString::fromUtf8(path);
+            const auto fsPath = toFilesystemPath(pathText);
+            std::error_code ec;
+            const auto existing = std::filesystem::symlink_status(fsPath, ec);
+            if (!ec && std::filesystem::exists(existing)) {
+                return QCoreApplication::translate("SftpFileJob", "Already exists: %1").arg(pathText);
+            }
+            ec.clear();
+            if (!std::filesystem::create_directory(fsPath, ec) || ec) {
+                return QStringLiteral("%1: %2").arg(pathText, fsErrorString(ec));
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
+    }
+
+    void createFile(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([path]() -> QString {
+            const QString pathText = QString::fromUtf8(path);
+            const auto fsPath = toFilesystemPath(pathText);
+            std::error_code ec;
+            const auto existing = std::filesystem::symlink_status(fsPath, ec);
+            if (!ec && std::filesystem::exists(existing)) {
+                return QCoreApplication::translate("SftpFileJob", "Already exists: %1").arg(pathText);
+            }
+            QFile file(pathText);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+                return QStringLiteral("%1: %2").arg(pathText, file.errorString());
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
+    }
+
+    void renamePath(const QByteArray &path,
+                    const QByteArray &destination,
+                    QObject *context,
+                    const FileOperationCallback &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([path, destination]() -> QString {
+            const QString srcText = QString::fromUtf8(path);
+            const QString dstText = QString::fromUtf8(destination);
+            const auto srcFs = toFilesystemPath(srcText);
+            const auto dstFs = toFilesystemPath(dstText);
+            std::error_code ec;
+            const auto dstStatus = std::filesystem::symlink_status(dstFs, ec);
+            if (!ec && std::filesystem::exists(dstStatus)) {
+                return QCoreApplication::translate("SftpFileJob", "Already exists: %1").arg(dstText);
+            }
+            ec.clear();
+            std::filesystem::rename(srcFs, dstFs, ec);
+            if (ec) {
+                return QStringLiteral("%1: %2").arg(dstText, fsErrorString(ec));
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
+    }
+
+    void deletePaths(const QList<QByteArray> &paths,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([paths]() -> QString {
+            for (const QByteArray &path : paths) {
+                const QString pathText = QString::fromUtf8(path);
+                if (isRootLocalPath(path)) {
+                    return QCoreApplication::translate("RemoteFileAccess", "Cannot delete root directory: %1").arg(pathText);
+                }
+                const auto fsPath = toFilesystemPath(pathText);
+                std::error_code ec;
+                const auto status = std::filesystem::symlink_status(fsPath, ec);
+                if (ec) {
+                    return QStringLiteral("%1: %2").arg(pathText, fsErrorString(ec));
+                }
+                if (std::filesystem::is_directory(status) && !std::filesystem::is_symlink(status)) {
+                    std::filesystem::remove_all(fsPath, ec);
+                } else {
+                    std::filesystem::remove(fsPath, ec);
+                }
+                if (ec) {
+                    return QStringLiteral("%1: %2").arg(pathText, fsErrorString(ec));
+                }
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
+    }
+
+    void downloadPaths(const QList<RemoteFileTransferItem> &items,
+                       QObject *context,
+                       const TransferProgressCallback &onProgress,
+                       const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([items]() -> QString {
+            for (const auto &item : items) {
+                const auto error = copyLocalEntry(QString::fromUtf8(item.remotePath), item.localPath);
+                if (!error.isEmpty()) return error;
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
+    }
+
+    void uploadPaths(const QList<RemoteFileTransferItem> &items,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("Session is disconnected."));
+            return;
+        }
+        auto future = QtConcurrent::run([items]() -> QString {
+            for (const auto &item : items) {
+                const auto error = copyLocalEntry(item.localPath, QString::fromUtf8(item.remotePath));
+                if (!error.isEmpty()) return error;
+            }
+            return {};
+        });
+        onFinished(context != nullptr ? context : this, future, callback);
     }
 
 private:

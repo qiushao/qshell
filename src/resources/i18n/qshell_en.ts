@@ -1785,6 +1785,10 @@ Remove the old entry from:
             <source>Annotate with SVN Blame</source>
             <translation>Annotate with SVN Blame</translation>
         </message>
+        <message>
+            <source>Path does not exist: %1</source>
+            <translation>Path does not exist: %1</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -2341,6 +2345,50 @@ Click to view commit</translation>
             <source>Could not determine the working directory of this serial terminal.</source>
             <translation>Could not determine the working directory of this serial terminal.</translation>
         </message>
+        <message>
+            <source>File exceeds serial transfer limit (%1 MB): %2</source>
+            <translation>File exceeds serial transfer limit (%1 MB): %2</translation>
+        </message>
+        <message>
+            <source>Serial file transfer failed: %1</source>
+            <translation>Serial file transfer failed: %1</translation>
+        </message>
+        <message>
+            <source>Path does not exist: %1</source>
+            <translation>Path does not exist: %1</translation>
+        </message>
+        <message>
+            <source>Cannot delete root directory: %1</source>
+            <translation>Cannot delete root directory: %1</translation>
+        </message>
+        <message>
+            <source>Target directory does not exist.</source>
+            <translation>Target directory does not exist.</translation>
+        </message>
+        <message>
+            <source>Target directory is not writable.</source>
+            <translation>Target directory is not writable.</translation>
+        </message>
+        <message>
+            <source>Failed to inspect path on device.</source>
+            <translation>Failed to inspect path on device.</translation>
+        </message>
+        <message>
+            <source>Cannot create file: %1</source>
+            <translation>Cannot create file: %1</translation>
+        </message>
+        <message>
+            <source>Cannot rename to %1</source>
+            <translation>Cannot rename to %1</translation>
+        </message>
+        <message>
+            <source>Cannot delete %1</source>
+            <translation>Cannot delete %1</translation>
+        </message>
+        <message>
+            <source>Serial file operation failed.</source>
+            <translation>Serial file operation failed.</translation>
+        </message>
     </context>
     <context>
         <name>RemoteFileAccess</name>
@@ -2363,6 +2411,18 @@ Click to view commit</translation>
         <message>
             <source>SSH session is disconnected.</source>
             <translation>SSH session is disconnected.</translation>
+        </message>
+        <message>
+            <source>File management is not supported in this session.</source>
+            <translation>File management is not supported in this session.</translation>
+        </message>
+        <message>
+            <source>Cannot copy directory into itself: %1</source>
+            <translation>Cannot copy directory into itself: %1</translation>
+        </message>
+        <message>
+            <source>Cannot delete root directory: %1</source>
+            <translation>Cannot delete root directory: %1</translation>
         </message>
     </context>
     <context>

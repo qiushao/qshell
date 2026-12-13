@@ -1785,6 +1785,10 @@ Remove the old entry from:
             <source>Annotate with SVN Blame</source>
             <translation>使用 SVN Blame 標註</translation>
         </message>
+        <message>
+            <source>Path does not exist: %1</source>
+            <translation>路徑不存在：%1</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -2341,6 +2345,50 @@ Click to view commit</source>
             <source>Could not determine the working directory of this serial terminal.</source>
             <translation>無法取得此序列埠終端機的目前工作目錄。</translation>
         </message>
+        <message>
+            <source>File exceeds serial transfer limit (%1 MB): %2</source>
+            <translation>檔案超過序列埠傳輸大小限制（%1 MB）：%2</translation>
+        </message>
+        <message>
+            <source>Serial file transfer failed: %1</source>
+            <translation>序列埠檔案傳輸失敗：%1</translation>
+        </message>
+        <message>
+            <source>Path does not exist: %1</source>
+            <translation>路徑不存在：%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete root directory: %1</source>
+            <translation>無法刪除根目錄：%1</translation>
+        </message>
+        <message>
+            <source>Target directory does not exist.</source>
+            <translation>目標目錄不存在。</translation>
+        </message>
+        <message>
+            <source>Target directory is not writable.</source>
+            <translation>目標目錄無法寫入。</translation>
+        </message>
+        <message>
+            <source>Failed to inspect path on device.</source>
+            <translation>無法取得裝置上路徑的屬性。</translation>
+        </message>
+        <message>
+            <source>Cannot create file: %1</source>
+            <translation>無法建立檔案：%1</translation>
+        </message>
+        <message>
+            <source>Cannot rename to %1</source>
+            <translation>無法重新命名為 %1</translation>
+        </message>
+        <message>
+            <source>Cannot delete %1</source>
+            <translation>無法刪除 %1</translation>
+        </message>
+        <message>
+            <source>Serial file operation failed.</source>
+            <translation>序列埠檔案操作失敗。</translation>
+        </message>
     </context>
     <context>
         <name>RemoteFileAccess</name>
@@ -2363,6 +2411,18 @@ Click to view commit</source>
         <message>
             <source>SSH session is disconnected.</source>
             <translation>SSH 工作階段已中斷連線。</translation>
+        </message>
+        <message>
+            <source>File management is not supported in this session.</source>
+            <translation>目前工作階段不支援檔案管理操作。</translation>
+        </message>
+        <message>
+            <source>Cannot copy directory into itself: %1</source>
+            <translation>無法將目錄複製到其自身內部：%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete root directory: %1</source>
+            <translation>無法刪除根目錄：%1</translation>
         </message>
     </context>
     <context>

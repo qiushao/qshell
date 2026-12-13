@@ -11,8 +11,6 @@
 class BaseTerminal;
 class QAction;
 class QLabel;
-class SSHTerminal;
-class SftpFileJob;
 class QTreeWidget;
 class QTreeWidgetItem;
 using SftpEntry = RemoteFileEntry;
@@ -39,13 +37,16 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    SftpFileJob *beginJob(const QString &title, const QString &status, std::function<void(bool)> complete);
+    [[nodiscard]] bool canManageFiles() const;
+    QObject *beginJob(const QString &status);
+    void updateJobStatus(const QString &fallbackStatus, const QString &stage, qint64 transferred, qint64 total);
+    void finishJob(const QString &title, const QString &error, const std::function<void(bool)> &complete);
     void confirmDelete(const QList<QPersistentModelIndex> &indexes);
     void openInTerminal(const QByteArray &directory);
     void copy(const QList<QByteArray> &paths);
     void paste(const QByteArray &directory);
-    QTreeWidgetItem *selectedItem() const;
-    QList<QPersistentModelIndex> selectedEntries() const;
+    [[nodiscard]] QTreeWidgetItem *selectedItem() const;
+    [[nodiscard]] QList<QPersistentModelIndex> selectedEntries() const;
     void copySelected();
     void pasteSelected();
     void deleteSelected();
@@ -62,8 +63,9 @@ private:
 
     QPointer<RemoteFileAccess> access_;
     QPointer<BaseTerminal> sessionTerminal_;
-    QPointer<SSHTerminal> terminal_;
-    SftpFileJob *job_ = nullptr;
+    bool isSsh_ = false;
+    QPointer<QObject> jobGuard_;
+    QPointer<QObject> rootGuard_;
     QLabel *status_;
     quint64 clipboardRevision_ = 0;
     QAction *showHiddenAction_;

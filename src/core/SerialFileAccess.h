@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QPointer>
 #include <QQueue>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -17,6 +18,7 @@ class SerialFileAccess : public RemoteFileAccess {
     Q_OBJECT
 public:
     static constexpr qint64 maxSerialEditorBytes = 200 * 1024;
+    static constexpr qint64 maxSerialTransferBytes = 8 * 1024 * 1024;
     static constexpr qint64 compressionThresholdBytes = 16 * 1024;
     static constexpr qint64 writeCompressionThresholdBytes = 2 * 1024;
     static constexpr qsizetype base64ChunkRawBytes = 576;
@@ -79,12 +81,31 @@ public:
     [[nodiscard]] QByteArray initialRootPath() const override;
     [[nodiscard]] qint64 maxEditorBytes() const override;
     [[nodiscard]] QObject *sessionIdentity() const override;
-    [[nodiscard]] bool supportsFullFileManagement() const override { return false; }
+    [[nodiscard]] bool supportsFullFileManagement() const override { return true; }
 
     void listDirectory(quint64 requestId, const QByteArray &path) override;
     quint64 readFile(const QByteArray &path) override;
     quint64 writeFile(const QByteArray &path, const QByteArray &contents) override;
     void cancelRequest(quint64 requestId) override;
+    void inspectPath(const QByteArray &path, QObject *context, const InspectCallback &callback) override;
+    void createDirectory(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override;
+    void createFile(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override;
+    void renamePath(const QByteArray &path,
+                    const QByteArray &destination,
+                    QObject *context,
+                    const FileOperationCallback &callback) override;
+    void deletePaths(const QList<QByteArray> &paths,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override;
+    void downloadPaths(const QList<RemoteFileTransferItem> &items,
+                       QObject *context,
+                       const TransferProgressCallback &onProgress,
+                       const FileOperationCallback &callback) override;
+    void uploadPaths(const QList<RemoteFileTransferItem> &items,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override;
     void queryWorkingDirectory();
 
 signals:
@@ -103,11 +124,24 @@ public:
     [[nodiscard]] QString lastWriteMethod() const { return lastWriteMethod_; }
 
 private:
+    class SerialTransferJob;
+    using InternalInspectCallback =
+            std::function<void(bool exists, const QString &error, const RemoteFileInfo &info)>;
+    void inspectPathInternal(const QByteArray &path, QObject *context, const InternalInspectCallback &callback);
+    void removeSinglePath(const QByteArray &path, QObject *context, const FileOperationCallback &callback);
+    quint64 readFileWithLimit(const QByteArray &path, qint64 maxBytes);
+    quint64 enqueueWrite(const QByteArray &path, const QByteArray &contents, bool createNew);
+
     enum class Operation {
         List,
         QueryWorkingDirectory,
         Read,
-        Write
+        Write,
+        Inspect,
+        Mkdir,
+        CreateFile,
+        Rename,
+        Remove
     };
 
     enum class Step {
@@ -117,6 +151,8 @@ private:
         TestTransparency,
         ListDirectory,
         QueryWorkingDirectory,
+        InspectPath,
+        ManageSimple,
         ReadStat,
         ReadZmodem,
         ReadBase64,
@@ -161,7 +197,7 @@ private:
         Inactive,
         WaitStage1,
         WaitStage2Check,
-        WaitStage2,
+        WaitSend,
         Ready,
         WaitCheck,
         Executing,
@@ -172,18 +208,31 @@ private:
         None,
         List,
         WorkingDirectory,
-        File
+        File,
+        Manage
     };
 
     struct Request {
         Operation operation = Operation::List;
         quint64 id = 0;
         QByteArray path;
+        QByteArray destination;
         QByteArray contents;
+        qint64 maxBytes = maxSerialEditorBytes;
+        bool createNew = false;
         bool cancelled = false;
+        QPointer<QObject> context;
+        bool hasContext = false;
+        InternalInspectCallback inspectCallback;
+        FileOperationCallback manageCallback;
     };
 
     void enqueueRequest(const Request &request);
+    void enqueueSimpleManagement(Operation operation,
+                                 const QByteArray &path,
+                                 const QByteArray &destination,
+                                 QObject *context,
+                                 const FileOperationCallback &callback);
     void startNextRequest();
     void runAfterProbe();
     void beginProbeLiveness();
@@ -191,6 +240,8 @@ private:
     void beginTransparencyTest();
     void beginListDirectory();
     void beginQueryWorkingDirectory();
+    void beginInspectPath();
+    void beginManageSimple();
     void beginReadStat();
     void beginReadTransfer(ReadMethod method);
     void beginWritePrepare();
@@ -244,6 +295,8 @@ private:
     void finishActiveList(const QList<RemoteFileEntry> &entries, const QString &error);
     void finishActiveWorkingDirectory(const QByteArray &path, const QString &error);
     void finishActiveFile(const QByteArray &data, RemoteFileError errorCode, const QString &errorMessage, bool writable);
+    void finishActiveManage(const QString &error);
+    void completeManagement(const QString &error);
     void clearActiveState();
     void abortAllRequests(RemoteFileError errorCode, const QString &errorMessage);
 
@@ -303,6 +356,10 @@ private:
     QString pendingFinishErrorMessage_;
     bool pendingFinishWritable_ = false;
     bool pendingFinishCancelled_ = false;
+
+    // Inspect / simple management step state
+    RemoteFileInfo inspectInfo_;
+    QByteArray simpleManageResult_;
 
     // Framing & stream parser state for the current command
     QByteArray markerA_;

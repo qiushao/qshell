@@ -3,6 +3,7 @@
 #include "WindowsX11Server.h"
 #endif
 #include "qtermwidget.h"
+#include "ui/session/SftpFileJob.h"
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDebug>
@@ -138,7 +139,156 @@ public:
         return id;
     }
 
+    void inspectPath(const QByteArray &path, QObject *context, const InspectCallback &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("SSH session is disconnected."), {});
+            return;
+        }
+        terminal_->manageFile(SSHTerminal::Operation::Inspect, path, context != nullptr ? context : this,
+                              [path, callback](int error, const auto &, const LIBSSH2_SFTP_ATTRIBUTES &attrs) {
+                                  if (error != 0) {
+                                      callback(QCoreApplication::translate("SftpFileTree", "%1 (SFTP error %2)")
+                                                       .arg(QString::fromUtf8(path))
+                                                       .arg(error),
+                                               {});
+                                      return;
+                                  }
+                                  RemoteFileInfo info;
+                                  if ((attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0U) {
+                                      info.hasType = true;
+                                      if (LIBSSH2_SFTP_S_ISDIR(attrs.permissions)) {
+                                          info.type = RemoteFileType::Directory;
+                                      } else if (LIBSSH2_SFTP_S_ISREG(attrs.permissions)) {
+                                          info.type = RemoteFileType::File;
+                                      } else if (LIBSSH2_SFTP_S_ISLNK(attrs.permissions)) {
+                                          info.type = RemoteFileType::Symlink;
+                                      } else {
+                                          info.type = RemoteFileType::Other;
+                                      }
+                                      info.hasPermissions = true;
+                                      info.permissions = static_cast<quint32>(attrs.permissions & 07777U);
+                                  }
+                                  if ((attrs.flags & LIBSSH2_SFTP_ATTR_SIZE) != 0U) {
+                                      info.hasSize = true;
+                                      info.size = attrs.filesize;
+                                  }
+                                  if ((attrs.flags & LIBSSH2_SFTP_ATTR_UIDGID) != 0U) {
+                                      info.hasOwnerGroup = true;
+                                      info.owner = QString::number(attrs.uid);
+                                      info.group = QString::number(attrs.gid);
+                                  }
+                                  if ((attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) != 0U) {
+                                      info.hasModifiedTime = true;
+                                      info.modifiedTimeSecs = static_cast<qint64>(attrs.mtime);
+                                  }
+                                  callback({}, info);
+                              });
+    }
+
+    void createDirectory(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override {
+        runSimpleManagement(SSHTerminal::Operation::Mkdir, path, {}, context, callback);
+    }
+
+    void createFile(const QByteArray &path, QObject *context, const FileOperationCallback &callback) override {
+        runSimpleManagement(SSHTerminal::Operation::Create, path, {}, context, callback);
+    }
+
+    void renamePath(const QByteArray &path,
+                    const QByteArray &destination,
+                    QObject *context,
+                    const FileOperationCallback &callback) override {
+        runSimpleManagement(SSHTerminal::Operation::Rename, path, destination, context, callback);
+    }
+
+    void deletePaths(const QList<QByteArray> &paths,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        QList<SftpFileJob::Item> items;
+        items.reserve(paths.size());
+        for (const QByteArray &path : paths) {
+            items.append({path, {}});
+        }
+        startJob(SftpFileJob::Delete, items, context, callback);
+    }
+
+    void downloadPaths(const QList<RemoteFileTransferItem> &items,
+                       QObject *context,
+                       const TransferProgressCallback &onProgress,
+                       const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        QList<SftpFileJob::Item> jobItems;
+        jobItems.reserve(items.size());
+        for (const auto &item : items) {
+            jobItems.append({item.remotePath, item.localPath});
+        }
+        startJob(SftpFileJob::Download, jobItems, context, callback);
+    }
+
+    void uploadPaths(const QList<RemoteFileTransferItem> &items,
+                     QObject *context,
+                     const TransferProgressCallback &onProgress,
+                     const FileOperationCallback &callback) override {
+        Q_UNUSED(onProgress);
+        QList<SftpFileJob::Item> jobItems;
+        jobItems.reserve(items.size());
+        for (const auto &item : items) {
+            jobItems.append({item.remotePath, item.localPath});
+        }
+        startJob(SftpFileJob::Upload, jobItems, context, callback);
+    }
+
 private:
+    void runSimpleManagement(SSHTerminal::Operation operation,
+                             const QByteArray &path,
+                             const QByteArray &destination,
+                             QObject *context,
+                             const FileOperationCallback &callback) {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("SSH session is disconnected."));
+            return;
+        }
+        const QByteArray errorPath = destination.isEmpty() ? path : destination;
+        terminal_->manageFile(operation, path, context != nullptr ? context : this,
+                              [errorPath, callback](int error, const auto &, const auto &) {
+                                  if (error != 0) {
+                                      callback(QCoreApplication::translate("SftpFileTree", "%1 (SFTP error %2)")
+                                                       .arg(QString::fromUtf8(errorPath))
+                                                       .arg(error));
+                                      return;
+                                  }
+                                  callback({});
+                              },
+                              destination);
+    }
+
+    void startJob(SftpFileJob::Action action,
+                  const QList<SftpFileJob::Item> &items,
+                  QObject *context,
+                  const FileOperationCallback &callback) {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            callback(tr("SSH session is disconnected."));
+            return;
+        }
+        auto *owner = context != nullptr ? context : this;
+        auto *job = new SftpFileJob(owner);
+        QObject::connect(job, &SftpFileJob::finished, owner, [job, callback](const QString &error) {
+            job->deleteLater();
+            callback(error);
+        });
+        job->start(terminal_, action, items);
+    }
+
     SSHTerminal *terminal_;
     QSet<quint64> writeRequests_;
 };
