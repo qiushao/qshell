@@ -14,6 +14,7 @@
 #include <QStringConverter>
 #include <QXmlStreamReader>
 #include <optional>
+#include <utility>
 
 namespace SvnActions {
 namespace {
@@ -94,8 +95,8 @@ GitDiffDocument parseDiff(const QByteArray &data, const QString &revision) {
 class ChangeDialog : public QDialog {
 public:
     ChangeDialog(QWidget *parent, RemoteFileAccess *access, ChangeAction action,
-                 const std::function<void()> &onSuccess)
-        : QDialog(parent), access_(access), action_(action), onSuccess_(onSuccess) {
+                 std::function<void()> onSuccess)
+        : QDialog(parent), access_(access), action_(action), onSuccess_(std::move(onSuccess)) {
         setAttribute(Qt::WA_DeleteOnClose);
         resize(1080, 680);
         auto *body = DialogLayout::body(this);

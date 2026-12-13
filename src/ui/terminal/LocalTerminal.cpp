@@ -489,7 +489,7 @@ public:
         }
         auto future = QtConcurrent::run([items]() -> QString {
             for (const auto &item : items) {
-                const auto error = copyLocalEntry(QString::fromUtf8(item.remotePath), item.localPath);
+                auto error = copyLocalEntry(QString::fromUtf8(item.remotePath), item.localPath);
                 if (!error.isEmpty()) return error;
             }
             return {};
@@ -511,7 +511,7 @@ public:
         }
         auto future = QtConcurrent::run([items]() -> QString {
             for (const auto &item : items) {
-                const auto error = copyLocalEntry(item.localPath, QString::fromUtf8(item.remotePath));
+                auto error = copyLocalEntry(item.localPath, QString::fromUtf8(item.remotePath));
                 if (!error.isEmpty()) return error;
             }
             return {};
