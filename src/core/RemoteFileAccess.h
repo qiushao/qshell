@@ -18,6 +18,7 @@ struct RemoteCommandResult {
     QByteArray standardOutput;
     QByteArray standardError;
     QString transportError;
+    bool standardOutputTruncated = false;
 };
 
 enum class RemoteFileError {

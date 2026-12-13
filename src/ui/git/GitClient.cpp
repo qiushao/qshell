@@ -255,8 +255,8 @@ QList<GitCommitFile> parseCommitFilesZ(const QByteArray &output) {
     return files;
 }
 
-QList<GitSelectionHistoryEntry> parseSelectionLog(const QByteArray &output) {
-    QList<GitSelectionHistoryEntry> entries;
+QList<GitHistoryEntry> parseSelectionLog(const QByteArray &output) {
+    QList<GitHistoryEntry> entries;
     const QString text = decodeOutput(output);
     const QString marker = QString::fromLatin1(commitMarker) + QLatin1Char('\x1f');
     const QStringList parts = text.split(marker, Qt::SkipEmptyParts);
@@ -268,7 +268,7 @@ QList<GitSelectionHistoryEntry> parseSelectionLog(const QByteArray &output) {
         if (fields.size() < 5) {
             continue;
         }
-        GitSelectionHistoryEntry entry;
+        GitHistoryEntry entry;
         entry.commit.hash = fields.at(0).trimmed();
         entry.commit.shortHash = fields.at(1).trimmed();
         entry.commit.author = fields.at(2).trimmed();
@@ -662,68 +662,69 @@ void fetchHeadFileContent(RemoteFileAccess *access,
     });
 }
 
-void fetchHistory(RemoteFileAccess *access,
-                  const QByteArray &repoRoot,
-                  const QString &relativePath,
-                  int maxCount,
-                  QObject *context,
-                  const std::function<void(const QList<GitCommitInfo> &commits, const QString &error)> &callback) {
-    if (access == nullptr) {
-        return;
-    }
-    QStringList args{QStringLiteral("log"),
-                     QStringLiteral("--max-count=%1").arg(qMax(1, maxCount)),
-                     QStringLiteral("--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x1e")};
-    if (!relativePath.isEmpty()) {
-        args << QStringLiteral("--") << relativePath;
-    }
-    access->executeGitCommand(repoRoot, args, context, [callback](const RemoteCommandResult &result) {
-        if (!callback) {
-            return;
-        }
-        if (!result.transportError.isEmpty()) {
-            callback({}, result.transportError);
-            return;
-        }
-        if (result.exitCode != 0) {
-            if (isUnbornHeadError(result)) {
-                callback({}, {});
-                return;
-            }
+void fetchHistoryHead(RemoteFileAccess *access,
+                      const QByteArray &repoRoot,
+                      QObject *context,
+                      const std::function<void(const QString &revision, const QString &error)> &callback) {
+    access->executeGitCommand(repoRoot, {QStringLiteral("rev-parse"), QStringLiteral("--verify"), QStringLiteral("HEAD")},
+                              context, [callback](const RemoteCommandResult &result) {
+        if (result.transportError.isEmpty() && result.exitCode == 0) {
+            callback(QString::fromLatin1(result.standardOutput.trimmed()), {});
+        } else if (result.transportError.isEmpty() && isUnbornHeadError(result)) {
+            callback({}, {});
+        } else {
             callback({}, formatCommandError(result));
-            return;
         }
-        callback(parseLogOutput(result.standardOutput), {});
     });
 }
 
-void fetchSelectionHistory(RemoteFileAccess *access,
-                           const QByteArray &repoRoot,
-                           const QString &relativePath,
-                           int startLine,
-                           int endLine,
-                           int maxCount,
-                           QObject *context,
-                           const std::function<void(const QList<GitSelectionHistoryEntry> &entries, const QString &error)> &callback) {
-    if (access == nullptr) {
+void fetchHistoryPage(RemoteFileAccess *access,
+                      const QByteArray &repoRoot,
+                      const QString &revision,
+                      const QString &relativePath,
+                      int startLine,
+                      int endLine,
+                      int skip,
+                      QObject *context,
+                      const std::function<void(const QList<GitHistoryEntry> &entries, bool more, const QString &error)> &callback) {
+    if (access == nullptr || !callback) {
         return;
     }
-    const QStringList args{QStringLiteral("log"),
-                           QStringLiteral("--no-color"),
-                           QStringLiteral("--max-count=%1").arg(qMax(1, maxCount)),
-                           QStringLiteral("--pretty=format:%1%x1f%H%x1f%h%x1f%an%x1f%ai%x1f%s")
-                                   .arg(QString::fromLatin1(commitMarker)),
-                           QStringLiteral("-L"),
-                           QStringLiteral("%1,%2:%3").arg(startLine).arg(endLine).arg(relativePath)};
-    access->executeGitCommand(repoRoot, args, context, [callback](const RemoteCommandResult &result) {
-        if (!callback) {
-            return;
+    const bool selection = startLine > 0;
+    const int pageSize = selection ? 100 : 1000;
+    QStringList args{QStringLiteral("log"), QStringLiteral("--no-color"),
+                     QStringLiteral("--skip=%1").arg(skip), QStringLiteral("--max-count=%1").arg(pageSize)};
+    if (selection) {
+        args << QStringLiteral("--pretty=format:%1%x1f%H%x1f%h%x1f%an%x1f%ai%x1f%s")
+                        .arg(QString::fromLatin1(commitMarker))
+             << QStringLiteral("-L") << QStringLiteral("%1,%2:%3").arg(startLine).arg(endLine).arg(relativePath)
+             << revision;
+    } else {
+        args << QStringLiteral("--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x1e") << revision;
+        if (!relativePath.isEmpty()) {
+            args << QStringLiteral("--") << relativePath;
         }
+    }
+    access->executeGitCommand(repoRoot, args, context, [callback, selection, pageSize](const RemoteCommandResult &result) {
         if (!result.transportError.isEmpty() || result.exitCode != 0) {
-            callback({}, formatCommandError(result));
+            callback({}, false, formatCommandError(result));
             return;
         }
-        callback(parseSelectionLog(result.standardOutput), {});
+        QList<GitHistoryEntry> entries;
+        if (selection) {
+            entries = parseSelectionLog(result.standardOutput);
+        } else {
+            const auto commits = parseLogOutput(result.standardOutput);
+            entries.reserve(commits.size());
+            for (const auto &commit : commits) {
+                entries.append({commit, {}});
+            }
+        }
+        // SSH can cut off a page mid-record. Fetch the last entry again on the next page.
+        if (result.standardOutputTruncated && entries.size() > 1) {
+            entries.removeLast();
+        }
+        callback(entries, entries.size() == pageSize || result.standardOutputTruncated, {});
     });
 }
 

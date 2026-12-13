@@ -267,7 +267,7 @@ void GitHistoryDialog::openPathHistory(RemoteFileAccess *access,
                                        QWidget *parent) {
     auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, isDirectory, false, parent);
     dialog->show();
-    dialog->loadPathCommits();
+    dialog->loadCommits();
 }
 
 void GitHistoryDialog::openSelectionHistory(RemoteFileAccess *access,
@@ -284,7 +284,7 @@ void GitHistoryDialog::openSelectionHistory(RemoteFileAccess *access,
                                    .arg(startLine)
                                    .arg(endLine));
     dialog->show();
-    dialog->loadSelectionCommits(startLine, endLine);
+    dialog->loadCommits();
 }
 
 GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
@@ -370,85 +370,78 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
     footer->addWidget(closeButton);
 
-    connect(filterEdit_, &QLineEdit::textChanged, this, &GitHistoryDialog::applyFilter);
+    connect(filterEdit_, &QLineEdit::textChanged, this, [this]() { applyFilter(); });
     connect(commitTree_, &QTreeWidget::currentItemChanged, this, [this]() { onCommitSelected(); });
-    connect(refreshButton, &QPushButton::clicked, this, [this]() {
-        if (selectionMode_) {
-            loadSelectionCommits(selectionStart_, selectionEnd_);
-        } else {
-            loadPathCommits();
-        }
-    });
+    connect(refreshButton, &QPushButton::clicked, this, &GitHistoryDialog::loadCommits);
 }
 
-void GitHistoryDialog::loadPathCommits() {
+void GitHistoryDialog::loadCommits() {
     if (access_.isNull()) {
         return;
     }
+    const quint64 token = ++historyRequestToken_;
+    ++commitRequestToken_;
+    ++diffRequestToken_;
+    entries_.clear();
     commitTree_->clear();
     commitDetails_->clear();
     if (fileList_ != nullptr) {
         fileList_->clear();
     }
-    diffView_->setLoading(tr("Loading history…"));
-    GitClient::fetchHistory(
-            access_, repoRoot_, relativePath_, 200, this,
-            [this](const QList<GitCommitInfo> &commits, const QString &error) {
+    diffView_->setLoading(selectionMode_ ? tr("Loading selection history…") : tr("Loading history…"));
+    // Keep --skip offsets stable even if HEAD moves while loading.
+    GitClient::fetchHistoryHead(access_, repoRoot_, this, [this, token](const QString &revision, const QString &error) {
+        if (token != historyRequestToken_) {
+            return;
+        }
+        if (!error.isEmpty()) {
+            diffView_->setMessage(error);
+        } else if (revision.isEmpty()) {
+            diffView_->setMessage(tr("No commit history found."));
+        } else {
+            loadNextPage(revision);
+        }
+    });
+}
+
+void GitHistoryDialog::loadNextPage(const QString &revision) {
+    const int firstRow = commitTree_->topLevelItemCount();
+    GitClient::fetchHistoryPage(
+            access_, repoRoot_, revision, relativePath_, selectionStart_, selectionEnd_, firstRow, this,
+            [this, revision, firstRow, token = historyRequestToken_](const QList<GitHistoryEntry> &page,
+                                                                   bool more, const QString &error) {
+                if (token != historyRequestToken_) {
+                    return;
+                }
                 if (!error.isEmpty()) {
                     diffView_->setMessage(error);
                     return;
                 }
-                commits_ = commits;
-                commitTree_->clear();
-                for (int i = 0; i < commits_.size(); ++i) {
-                    const GitCommitInfo &commit = commits_.at(i);
-                    auto *item = new QTreeWidgetItem(
-                            commitTree_, {commit.shortHash, commit.subject, commit.author, commit.date});
-                    item->setData(0, Qt::UserRole, i);
-                }
-                applyFilter();
-                if (commits_.isEmpty()) {
-                    diffView_->setMessage(tr("No commit history found."));
-                } else if (commitTree_->topLevelItemCount() > 0) {
-                    commitTree_->setCurrentItem(commitTree_->topLevelItem(0));
-                }
-            });
-}
-
-void GitHistoryDialog::loadSelectionCommits(int startLine, int endLine) {
-    if (access_.isNull()) {
-        return;
-    }
-    commitTree_->clear();
-    commitDetails_->clear();
-    diffView_->setLoading(tr("Loading selection history…"));
-    GitClient::fetchSelectionHistory(
-            access_, repoRoot_, relativePath_, startLine, endLine, 100, this,
-            [this](const QList<GitSelectionHistoryEntry> &entries, const QString &error) {
-                if (!error.isEmpty()) {
-                    diffView_->setMessage(error);
+                if (page.isEmpty()) {
+                    if (firstRow == 0) {
+                        diffView_->setMessage(selectionMode_ ? tr("No history found for the selected lines.")
+                                                            : tr("No commit history found."));
+                    }
                     return;
                 }
-                selectionEntries_ = entries;
-                commitTree_->clear();
-                for (int i = 0; i < selectionEntries_.size(); ++i) {
-                    const GitCommitInfo &commit = selectionEntries_.at(i).commit;
+                entries_.append(page);
+                for (int i = firstRow; i < entries_.size(); ++i) {
+                    const auto &commit = entries_.at(i).commit;
                     auto *item = new QTreeWidgetItem(
                             commitTree_, {commit.shortHash, commit.subject, commit.author, commit.date});
                     item->setData(0, Qt::UserRole, i);
                 }
-                applyFilter();
-                if (selectionEntries_.isEmpty()) {
-                    diffView_->setMessage(tr("No history found for the selected lines."));
-                } else if (commitTree_->topLevelItemCount() > 0) {
-                    commitTree_->setCurrentItem(commitTree_->topLevelItem(0));
+                applyFilter(firstRow);
+                if (more) {
+                    loadNextPage(revision);
                 }
             });
 }
 
-void GitHistoryDialog::applyFilter() {
+void GitHistoryDialog::applyFilter(int firstRow) {
     const QString query = filterEdit_->text().trimmed();
-    for (int i = 0; i < commitTree_->topLevelItemCount(); ++i) {
+    QTreeWidgetItem *firstMatch = nullptr;
+    for (int i = firstRow; i < commitTree_->topLevelItemCount(); ++i) {
         QTreeWidgetItem *item = commitTree_->topLevelItem(i);
         const bool match = query.isEmpty() ||
                            item->text(0).contains(query, Qt::CaseInsensitive) ||
@@ -456,6 +449,12 @@ void GitHistoryDialog::applyFilter() {
                            item->text(2).contains(query, Qt::CaseInsensitive) ||
                            item->text(3).contains(query, Qt::CaseInsensitive);
         item->setHidden(!match);
+        if (match && firstMatch == nullptr) {
+            firstMatch = item;
+        }
+    }
+    if (firstMatch && (!commitTree_->currentItem() || commitTree_->currentItem()->isHidden())) {
+        commitTree_->setCurrentItem(firstMatch);
     }
 }
 
@@ -469,22 +468,21 @@ void GitHistoryDialog::onCommitSelected() {
         return;
     }
     const int idx = item->data(0, Qt::UserRole).toInt();
+    if (idx < 0 || idx >= entries_.size()) {
+        return;
+    }
+    const auto &entry = entries_.at(idx);
+    const auto &commit = entry.commit;
+    updateCommitHeader(commit);
     if (selectionMode_) {
-        if (idx < 0 || idx >= selectionEntries_.size()) {
-            return;
-        }
-        const GitSelectionHistoryEntry &entry = selectionEntries_.at(idx);
-        updateCommitHeader(entry.commit);
-        const QString leftTitle = QStringLiteral("%1~1: %2").arg(entry.commit.shortHash, relativePath_);
-        const QString rightTitle = QStringLiteral("%1: %2").arg(entry.commit.shortHash, relativePath_);
+        const QString leftTitle = QStringLiteral("%1~1: %2").arg(commit.shortHash, relativePath_);
+        const QString rightTitle = QStringLiteral("%1: %2").arg(commit.shortHash, relativePath_);
         diffView_->setDocument(GitClient::parseUnifiedDiff(entry.unifiedDiff.toUtf8(), leftTitle, rightTitle));
         return;
     }
-    if (access_.isNull() || idx < 0 || idx >= commits_.size()) {
+    if (access_.isNull()) {
         return;
     }
-    const GitCommitInfo &commit = commits_.at(idx);
-    updateCommitHeader(commit);
     if (!isDirectory_) {
         const quint64 token = ++diffRequestToken_;
         diffView_->setLoading();
@@ -550,10 +548,10 @@ void GitHistoryDialog::onCommitFileSelected(int row) {
         return;
     }
     const int commitIdx = commitItem->data(0, Qt::UserRole).toInt();
-    if (commitIdx < 0 || commitIdx >= commits_.size()) {
+    if (commitIdx < 0 || commitIdx >= entries_.size()) {
         return;
     }
-    const GitCommitInfo &commit = commits_.at(commitIdx);
+    const GitCommitInfo &commit = entries_.at(commitIdx).commit;
     const GitCommitFile &file = currentCommitFiles_.at(row);
     const quint64 token = ++diffRequestToken_;
     diffView_->setLoading();

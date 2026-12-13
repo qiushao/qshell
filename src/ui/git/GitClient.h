@@ -38,7 +38,7 @@ struct GitCommitFile {
     QString originalPath;
 };
 
-struct GitSelectionHistoryEntry {
+struct GitHistoryEntry {
     GitCommitInfo commit;
     QString unifiedDiff;
 };
@@ -83,7 +83,7 @@ QString formatCommandError(const RemoteCommandResult &result);
 QList<GitStatusEntry> parseStatusPorcelainZ(const QByteArray &output);
 QList<GitCommitInfo> parseLogOutput(const QByteArray &output);
 QList<GitCommitFile> parseCommitFilesZ(const QByteArray &output);
-QList<GitSelectionHistoryEntry> parseSelectionLog(const QByteArray &output);
+QList<GitHistoryEntry> parseSelectionLog(const QByteArray &output);
 QList<GitBlameLine> parseBlamePorcelain(const QByteArray &output);
 GitDiffDocument parseUnifiedDiff(const QByteArray &output,
                                  const QString &leftTitle,
@@ -117,21 +117,20 @@ void fetchHeadFileContent(RemoteFileAccess *access,
                           QObject *context,
                           const std::function<void(bool existsInHead, const QString &content, const QString &error)> &callback);
 
-void fetchHistory(RemoteFileAccess *access,
-                  const QByteArray &repoRoot,
-                  const QString &relativePath,
-                  int maxCount,
-                  QObject *context,
-                  const std::function<void(const QList<GitCommitInfo> &commits, const QString &error)> &callback);
+void fetchHistoryHead(RemoteFileAccess *access,
+                      const QByteArray &repoRoot,
+                      QObject *context,
+                      const std::function<void(const QString &revision, const QString &error)> &callback);
 
-void fetchSelectionHistory(RemoteFileAccess *access,
-                           const QByteArray &repoRoot,
-                           const QString &relativePath,
-                           int startLine,
-                           int endLine,
-                           int maxCount,
-                           QObject *context,
-                           const std::function<void(const QList<GitSelectionHistoryEntry> &entries, const QString &error)> &callback);
+void fetchHistoryPage(RemoteFileAccess *access,
+                      const QByteArray &repoRoot,
+                      const QString &revision,
+                      const QString &relativePath,
+                      int startLine,
+                      int endLine,
+                      int skip,
+                      QObject *context,
+                      const std::function<void(const QList<GitHistoryEntry> &entries, bool more, const QString &error)> &callback);
 
 void fetchCommitDetails(RemoteFileAccess *access,
                         const QByteArray &repoRoot,

@@ -98,6 +98,7 @@ private:
         QPointer<QObject> context;
         bool hasContext = false;
         CommandResult result;
+        bool stdoutTruncated = false;
     };
     enum class ExecState { Idle, Open, Exec, Read, Close, WaitClosed, Free };
     ExecState execState_ = ExecState::Idle;

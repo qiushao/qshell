@@ -440,6 +440,7 @@ void SSHTerminal::finishExec(const QString &transportError) {
         RemoteCommandResult result;
         result.exitCode = exitCode;
         result.standardOutput = stdoutData;
+        result.standardOutputTruncated = request.stdoutTruncated;
         result.standardError = stderrData;
         result.transportError = transportError;
         request.result(result);
@@ -522,6 +523,9 @@ void SSHTerminal::pumpExec() {
                 if (count > 0) {
                     totalRead += count;
                     const qsizetype remaining = maxExecOutputBytes - execStdout_.size();
+                    if (count > remaining) {
+                        execRequests_.head().stdoutTruncated = true;
+                    }
                     if (remaining > 0) {
                         execStdout_.append(buffer, static_cast<qsizetype>(qMin<ssize_t>(count, remaining)));
                     }

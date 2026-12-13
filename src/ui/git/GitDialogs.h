@@ -79,9 +79,9 @@ private:
                      bool isDirectory,
                      bool selectionMode,
                      QWidget *parent = nullptr);
-    void loadPathCommits();
-    void loadSelectionCommits(int startLine, int endLine);
-    void applyFilter();
+    void loadCommits();
+    void loadNextPage(const QString &revision);
+    void applyFilter(int firstRow = 0);
     void onCommitSelected();
     void onCommitFileSelected(int row);
     void updateCommitHeader(const GitCommitInfo &commit);
@@ -93,11 +93,11 @@ private:
     bool selectionMode_ = false;
     int selectionStart_ = 0;
     int selectionEnd_ = 0;
+    quint64 historyRequestToken_ = 0;
     quint64 commitRequestToken_ = 0;
     quint64 diffRequestToken_ = 0;
 
-    QList<GitCommitInfo> commits_;
-    QList<GitSelectionHistoryEntry> selectionEntries_;
+    QList<GitHistoryEntry> entries_;
     QList<GitCommitFile> currentCommitFiles_;
 
     QLineEdit *filterEdit_ = nullptr;
