@@ -6,7 +6,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QPointer>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSaveFile>
+#include <QSharedPointer>
 #include <QtConcurrentRun>
 #include <filesystem>
 #if defined(Q_OS_MACOS)
@@ -60,6 +64,76 @@ public:
     [[nodiscard]] QByteArray initialRootPath() const override { return QDir::homePath().toUtf8(); }
     [[nodiscard]] qint64 maxEditorBytes() const override { return editorLimit; }
     [[nodiscard]] QObject *sessionIdentity() const override { return terminal_; }
+    [[nodiscard]] bool supportsGit() const override { return true; }
+
+    void executeGitCommand(const QByteArray &workingDirectory,
+                           const QStringList &arguments,
+                           QObject *context,
+                           const std::function<void(const RemoteCommandResult &)> &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (!isAvailable()) {
+            RemoteCommandResult result;
+            result.transportError = tr("Session is disconnected.");
+            callback(result);
+            return;
+        }
+        auto *process = new QProcess(this);
+        if (!workingDirectory.isEmpty()) {
+            process->setWorkingDirectory(QString::fromUtf8(workingDirectory));
+        }
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        process->setProcessEnvironment(env);
+
+        const QPointer<QObject> guard(context);
+        const bool hasContext = context != nullptr;
+        auto completed = QSharedPointer<bool>::create(false);
+        auto finish = [process, guard, hasContext, completed, callback](const RemoteCommandResult &result) {
+            if (*completed) {
+                return;
+            }
+            *completed = true;
+            process->deleteLater();
+            if (!hasContext || !guard.isNull()) {
+                callback(result);
+            }
+        };
+
+        if (hasContext) {
+            QObject::connect(context, &QObject::destroyed, process, [process, completed]() {
+                if (!*completed && process->state() != QProcess::NotRunning) {
+                    process->kill();
+                }
+            });
+        }
+        QObject::connect(process, &QProcess::finished, this,
+                         [process, finish](int exitCode, QProcess::ExitStatus exitStatus) {
+                             RemoteCommandResult result;
+                             result.standardOutput = process->readAllStandardOutput();
+                             result.standardError = process->readAllStandardError();
+                             if (exitStatus == QProcess::NormalExit) {
+                                 result.exitCode = exitCode;
+                             } else {
+                                 result.exitCode = -1;
+                                 result.transportError = tr("Git process terminated abnormally.");
+                             }
+                             finish(result);
+                         });
+        QObject::connect(process, &QProcess::errorOccurred, this,
+                         [process, finish](QProcess::ProcessError error) {
+                             if (error == QProcess::FailedToStart) {
+                                 RemoteCommandResult result;
+                                 result.transportError = tr("Failed to start git: %1").arg(process->errorString());
+                                 finish(result);
+                             }
+                         });
+
+        QStringList fullArgs{QStringLiteral("-c"), QStringLiteral("core.quotepath=false")};
+        fullArgs.append(arguments);
+        process->start(QStringLiteral("git"), fullArgs);
+    }
 
     void listDirectory(quint64 requestId, const QByteArray &path) override {
         struct Listing {

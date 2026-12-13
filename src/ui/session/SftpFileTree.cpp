@@ -1,5 +1,7 @@
 #include "SftpFileTree.h"
 #include "SftpFileJob.h"
+#include "SftpTextEditor.h"
+#include "ui/git/GitDialogs.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
@@ -648,6 +650,62 @@ void SftpFileTree::showMenu(const QPoint &position) {
         menu->addSeparator();
     } else if (sessionTerminal_ != nullptr) {
         action(tr("Open in terminal"), valid && !directory.isEmpty(), [this, directory] { openInTerminal(directory); });
+        menu->addSeparator();
+    }
+    if (valid && access_ != nullptr && access_->supportsGit() && access_->isAvailable()) {
+        const bool isDirectory = item != nullptr && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
+        const auto gitSelected = selectedEntries();
+        QList<QByteArray> gitPaths;
+        bool firstGitIsDirectory = isDirectory;
+        if (!gitSelected.isEmpty()) {
+            for (const auto &itemIndex : gitSelected) {
+                if (itemIndex.isValid()) {
+                    if (gitPaths.isEmpty()) {
+                        auto *firstItem = tree_->itemFromIndex(itemIndex);
+                        firstGitIsDirectory = firstItem != nullptr &&
+                                              firstItem->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
+                    }
+                    gitPaths.append(itemIndex.data(PathRole).toByteArray());
+                }
+            }
+        } else if (!path.isEmpty()) {
+            gitPaths.append(path);
+        }
+        const bool hasGitPaths = !gitPaths.isEmpty();
+        const bool singleGitTarget = gitPaths.size() == 1;
+        const bool singleGitFile = singleGitTarget && !isDirectory && entry;
+        auto *gitMenu = menu->addMenu(tr("Git"));
+        auto gitAction = [&](const QString &text, bool enabled, auto callback) {
+            auto *act = gitMenu->addAction(text, this, [this, callback] {
+                if (access_ != nullptr && access_->supportsGit() && access_->isAvailable() && !job_) {
+                    callback();
+                }
+            });
+            act->setEnabled(enabled && !job_);
+        };
+        gitAction(tr("Commit…"), hasGitPaths, [this, gitPaths, firstGitIsDirectory, directory]() {
+            GitActions::openCommitDialog(this, access_, gitPaths, firstGitIsDirectory, [this, directory]() {
+                refresh(directory);
+            });
+        });
+        gitAction(tr("Add"), hasGitPaths, [this, gitPaths, firstGitIsDirectory]() {
+            GitActions::addPaths(this, access_, gitPaths, firstGitIsDirectory);
+        });
+        gitAction(tr("Rollback…"), hasGitPaths, [this, gitPaths, firstGitIsDirectory, directory]() {
+            GitActions::rollbackPaths(this, access_, gitPaths, firstGitIsDirectory, [this, directory]() {
+                refresh(directory);
+            });
+        });
+        gitMenu->addSeparator();
+        gitAction(tr("Show Diff"), singleGitTarget, [this, path, isDirectory]() {
+            GitActions::showPathDiff(this, access_, path, isDirectory);
+        });
+        gitAction(tr("Show History"), singleGitTarget, [this, path, isDirectory]() {
+            GitActions::showPathHistory(this, access_, path, isDirectory);
+        });
+        gitAction(tr("Annotate with Git Blame"), singleGitFile, [this, path]() {
+            SftpTextEditor::openFile(access_, path, true);
+        });
         menu->addSeparator();
     }
     action(tr("Refresh"), hasBackend && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });

@@ -65,6 +65,12 @@ set(SRC_FILES main.cpp
         ui/session/EditorFunctionDialog.cpp
         ui/session/EditorFunctionOutline.cpp
         ui/session/SftpTextEditor.cpp
+        ui/git/GitClient.h
+        ui/git/GitClient.cpp
+        ui/git/GitDiffView.h
+        ui/git/GitDiffView.cpp
+        ui/git/GitDialogs.h
+        ui/git/GitDialogs.cpp
         ui/session/SessionTabWidget.cpp
         ui/session/SessionTreeWidget.cpp
         ui/session/SessionEditDialog.cpp

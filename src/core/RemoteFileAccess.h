@@ -5,10 +5,19 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <functional>
 
 struct RemoteFileEntry {
     QByteArray name;
     bool directory = false;
+};
+
+struct RemoteCommandResult {
+    int exitCode = -1;
+    QByteArray standardOutput;
+    QByteArray standardError;
+    QString transportError;
 };
 
 enum class RemoteFileError {
@@ -33,11 +42,16 @@ public:
     [[nodiscard]] virtual qint64 maxEditorBytes() const = 0;
     [[nodiscard]] virtual QObject *sessionIdentity() const = 0;
     [[nodiscard]] virtual bool supportsFullFileManagement() const { return false; }
+    [[nodiscard]] virtual bool supportsGit() const { return false; }
 
     virtual void listDirectory(quint64 requestId, const QByteArray &path) = 0;
     virtual quint64 readFile(const QByteArray &path) = 0;
     virtual quint64 writeFile(const QByteArray &path, const QByteArray &contents) = 0;
     virtual void cancelRequest(quint64 requestId);
+    virtual void executeGitCommand(const QByteArray &workingDirectory,
+                                   const QStringList &arguments,
+                                   QObject *context,
+                                   const std::function<void(const RemoteCommandResult &)> &callback);
 
 signals:
     void availabilityChanged();

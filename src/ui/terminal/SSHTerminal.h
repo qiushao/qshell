@@ -38,6 +38,8 @@ public:
     using FileResult = std::function<void(int, const QList<SftpEntry> &, const LIBSSH2_SFTP_ATTRIBUTES &)>;
     void manageFile(Operation operation, const QByteArray &path, QObject *context, FileResult result,
                     const QByteArray &destination = {}, const QSharedPointer<QFile> &localFile = {});
+    using CommandResult = std::function<void(const RemoteCommandResult &)>;
+    void executeCommand(const QByteArray &command, QObject *context, const CommandResult &result);
     static constexpr int localIoError = -1002;
 
     quint64 readFile(const QByteArray &path);
@@ -87,6 +89,24 @@ private:
     DirectoryQuery directoryQuery_ = DirectoryQuery::Idle;
     LIBSSH2_CHANNEL *directoryChannel_ = nullptr;
     QByteArray directoryOutput_;
+
+    void pumpExec();
+    void finishExec(const QString &transportError = {});
+    void clearExec(const QString &transportError);
+    struct ExecRequest {
+        QByteArray command;
+        QPointer<QObject> context;
+        bool hasContext = false;
+        CommandResult result;
+    };
+    enum class ExecState { Idle, Open, Exec, Read, Close, WaitClosed, Free };
+    ExecState execState_ = ExecState::Idle;
+    LIBSSH2_CHANNEL *execChannel_ = nullptr;
+    QQueue<ExecRequest> execRequests_;
+    QByteArray execStdout_;
+    QByteArray execStderr_;
+    QString execTransportError_;
+    int execExitCode_ = -1;
 
     void pumpSftp();
     struct SftpRequest {

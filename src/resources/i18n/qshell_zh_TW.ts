@@ -929,6 +929,22 @@ Remove the old entry from:
             <source>Failed to start shell</source>
             <translation>無法啓動 Shell</translation>
         </message>
+        <message>
+            <source>SSH session is disconnected.</source>
+            <translation>SSH 工作階段已中斷連線。</translation>
+        </message>
+        <message>
+            <source>Failed to open SSH exec channel.</source>
+            <translation>無法開啟 SSH 指令執行通道。</translation>
+        </message>
+        <message>
+            <source>Failed to execute remote command.</source>
+            <translation>無法執行遠端指令。</translation>
+        </message>
+        <message>
+            <source>Failed to read remote command output.</source>
+            <translation>無法讀取遠端指令輸出。</translation>
+        </message>
     </context>
     <context>
         <name>SearchBar</name>
@@ -1737,6 +1753,34 @@ Remove the old entry from:
             <source>… and %1 more</source>
             <translation>… 還有 %1 個項目</translation>
         </message>
+        <message>
+            <source>Git</source>
+            <translation>Git</translation>
+        </message>
+        <message>
+            <source>Commit…</source>
+            <translation>提交…</translation>
+        </message>
+        <message>
+            <source>Add</source>
+            <translation>加入暫存區</translation>
+        </message>
+        <message>
+            <source>Rollback…</source>
+            <translation>回復變更…</translation>
+        </message>
+        <message>
+            <source>Show Diff</source>
+            <translation>顯示差異</translation>
+        </message>
+        <message>
+            <source>Show History</source>
+            <translation>顯示歷史紀錄</translation>
+        </message>
+        <message>
+            <source>Annotate with Git Blame</source>
+            <translation>使用 Git Blame 標註</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -1843,12 +1887,106 @@ Remove the old entry from:
             <source>Save result unconfirmed; please reopen the file to verify.</source>
             <translation>儲存結果未確認，請重新開啟檔案核對</translation>
         </message>
+        <message>
+            <source>Git</source>
+            <translation>Git</translation>
+        </message>
+        <message>
+            <source>Commit…</source>
+            <translation>提交…</translation>
+        </message>
+        <message>
+            <source>Add</source>
+            <translation>加入暫存區</translation>
+        </message>
+        <message>
+            <source>Rollback…</source>
+            <translation>回復變更…</translation>
+        </message>
+        <message>
+            <source>Show Diff</source>
+            <translation>顯示差異</translation>
+        </message>
+        <message>
+            <source>Show History</source>
+            <translation>顯示歷史紀錄</translation>
+        </message>
+        <message>
+            <source>Show History for Selection</source>
+            <translation>顯示選取範圍歷史紀錄</translation>
+        </message>
+        <message>
+            <source>Annotate with Git Blame</source>
+            <translation>使用 Git Blame 標註</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git 提交</translation>
+        </message>
+        <message>
+            <source>Git Add</source>
+            <translation>Git 加入</translation>
+        </message>
+        <message>
+            <source>Git Blame</source>
+            <translation>Git Blame</translation>
+        </message>
+        <message>
+            <source>Committed.</source>
+            <translation>已提交。</translation>
+        </message>
+        <message>
+            <source>Loading Git Blame…</source>
+            <translation>正在載入 Git Blame…</translation>
+        </message>
+        <message>
+            <source>Git Blame · %1</source>
+            <translation>Git Blame · %1</translation>
+        </message>
+        <message>
+            <source>File is outside the Git repository.</source>
+            <translation>此檔案不在 Git 儲存庫中。</translation>
+        </message>
+        <message>
+            <source>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+
+Continue using the saved file on disk?</source>
+            <translation>目前編輯器中有尚未儲存的修改。Git 操作將作用於磁碟上已儲存的檔案。
+
+是否繼續使用磁碟上的檔案？</translation>
+        </message>
     </context>
     <context>
         <name>PlainTextEditor</name>
         <message>
             <source>Show line numbers</source>
             <translation>顯示行號</translation>
+        </message>
+        <message>
+            <source>Commit: %1
+Author: %2
+Date: %3
+%4
+
+Click to view commit</source>
+            <translation>提交：%1
+作者：%2
+日期：%3
+%4
+
+點擊檢視此次提交</translation>
+        </message>
+        <message>
+            <source>Show Commit</source>
+            <translation>檢視提交</translation>
+        </message>
+        <message>
+            <source>Copy Revision Number</source>
+            <translation>複製提交雜湊</translation>
+        </message>
+        <message>
+            <source>Close Annotations</source>
+            <translation>關閉標註</translation>
         </message>
     </context>
     <context>
@@ -2166,6 +2304,303 @@ Remove the old entry from:
         <message>
             <source>Could not determine the working directory of this serial terminal.</source>
             <translation>無法取得此序列埠終端機的目前工作目錄。</translation>
+        </message>
+    </context>
+    <context>
+        <name>RemoteFileAccess</name>
+        <message>
+            <source>Git commands are not supported in this session.</source>
+            <translation>目前工作階段不支援 Git 指令。</translation>
+        </message>
+        <message>
+            <source>Session is disconnected.</source>
+            <translation>工作階段已中斷連線。</translation>
+        </message>
+        <message>
+            <source>Git process terminated abnormally.</source>
+            <translation>Git 程序異常終止。</translation>
+        </message>
+        <message>
+            <source>Failed to start git: %1</source>
+            <translation>無法啟動 git：%1</translation>
+        </message>
+        <message>
+            <source>SSH session is disconnected.</source>
+            <translation>SSH 工作階段已中斷連線。</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitClient</name>
+        <message>
+            <source>Not a Git repository.</source>
+            <translation>不是 Git 儲存庫。</translation>
+        </message>
+        <message>
+            <source>Git command failed (exit code %1).</source>
+            <translation>Git 指令執行失敗（結束代碼 %1）。</translation>
+        </message>
+        <message>
+            <source>Not Committed Yet</source>
+            <translation>尚未提交</translation>
+        </message>
+        <message>
+            <source>Binary file differs.</source>
+            <translation>二進位檔案存在差異。</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>無差異。</translation>
+        </message>
+        <message>
+            <source>Git commands are not supported in this session.</source>
+            <translation>目前工作階段不支援 Git 指令。</translation>
+        </message>
+        <message>
+            <source>(New file)</source>
+            <translation>（新檔案）</translation>
+        </message>
+        <message>
+            <source>Working Tree: %1</source>
+            <translation>工作區：%1</translation>
+        </message>
+        <message>
+            <source>(Empty)</source>
+            <translation>（空）</translation>
+        </message>
+        <message>
+            <source>Unable to load commit details.</source>
+            <translation>無法載入提交詳細資料。</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffView</name>
+        <message>
+            <source>Previous Change</source>
+            <translation>上一處變更</translation>
+        </message>
+        <message>
+            <source>Next Change</source>
+            <translation>下一處變更</translation>
+        </message>
+        <message>
+            <source>Loading diff…</source>
+            <translation>正在載入差異…</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>無差異。</translation>
+        </message>
+        <message>
+            <source>+%1 / -%2 · Change %3 of %4</source>
+            <translation>+%1 / -%2 · 第 %3 / %4 處變更</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffDialog</name>
+        <message>
+            <source>Close</source>
+            <translation>關閉</translation>
+        </message>
+        <message>
+            <source>Git Diff - %1</source>
+            <translation>Git 差異 - %1</translation>
+        </message>
+        <message>
+            <source>Git Commit - %1</source>
+            <translation>Git 提交 - %1</translation>
+        </message>
+        <message>
+            <source>Loading commit %1…</source>
+            <translation>正在載入提交 %1…</translation>
+        </message>
+        <message>
+            <source>No file changes in this commit.</source>
+            <translation>此次提交沒有檔案變更。</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitHistoryDialog</name>
+        <message>
+            <source>Git History for Selection - %1 (%2-%3)</source>
+            <translation>Git 選取範圍歷史 - %1（第 %2-%3 行）</translation>
+        </message>
+        <message>
+            <source>Git History - %1</source>
+            <translation>Git 歷史紀錄 - %1</translation>
+        </message>
+        <message>
+            <source>Filter commits by hash, author, or message…</source>
+            <translation>依雜湊、作者或提交說明篩選…</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>重新整理</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>提交</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>提交說明</translation>
+        </message>
+        <message>
+            <source>Author</source>
+            <translation>作者</translation>
+        </message>
+        <message>
+            <source>Date</source>
+            <translation>日期</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>關閉</translation>
+        </message>
+        <message>
+            <source>Loading history…</source>
+            <translation>正在載入歷史紀錄…</translation>
+        </message>
+        <message>
+            <source>No commit history found.</source>
+            <translation>找不到提交歷史。</translation>
+        </message>
+        <message>
+            <source>Loading selection history…</source>
+            <translation>正在載入選取範圍歷史紀錄…</translation>
+        </message>
+        <message>
+            <source>No history found for the selected lines.</source>
+            <translation>找不到所選行的歷史紀錄。</translation>
+        </message>
+        <message>
+            <source>No file changes in this commit.</source>
+            <translation>此次提交沒有檔案變更。</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitCommitDialog</name>
+        <message>
+            <source>Git Commit - %1</source>
+            <translation>Git 提交 - %1</translation>
+        </message>
+        <message>
+            <source>Select All</source>
+            <translation>全選</translation>
+        </message>
+        <message>
+            <source>Select None</source>
+            <translation>全不選</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>重新整理</translation>
+        </message>
+        <message>
+            <source>Commit message:</source>
+            <translation>提交說明：</translation>
+        </message>
+        <message>
+            <source>Enter commit message…</source>
+            <translation>請輸入提交說明…</translation>
+        </message>
+        <message>
+            <source>Loading changes…</source>
+            <translation>正在載入變更…</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>取消</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>提交</translation>
+        </message>
+        <message>
+            <source>Nothing to commit, working tree clean.</source>
+            <translation>沒有可提交的變更，工作區乾淨。</translation>
+        </message>
+        <message>
+            <source>No local changes.</source>
+            <translation>沒有本機變更。</translation>
+        </message>
+        <message>
+            <source>%1 of %2 file(s) selected for commit</source>
+            <translation>已選取 %1 / %2 個檔案用於提交</translation>
+        </message>
+        <message>
+            <source>Committing…</source>
+            <translation>正在提交…</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git 提交</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitActions</name>
+        <message>
+            <source>Git Diff</source>
+            <translation>Git 差異</translation>
+        </message>
+        <message>
+            <source>No local changes found.</source>
+            <translation>未發現本機變更。</translation>
+        </message>
+        <message>
+            <source>Git Diff - %1</source>
+            <translation>Git 差異 - %1</translation>
+        </message>
+        <message>
+            <source>File is outside the Git repository.</source>
+            <translation>此檔案不在 Git 儲存庫中。</translation>
+        </message>
+        <message>
+            <source>(New file)</source>
+            <translation>（新檔案）</translation>
+        </message>
+        <message>
+            <source>Editor (Unsaved): %1</source>
+            <translation>編輯器（未儲存）：%1</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>無差異。</translation>
+        </message>
+        <message>
+            <source>Git History</source>
+            <translation>Git 歷史紀錄</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git 提交</translation>
+        </message>
+        <message>
+            <source>Git Add</source>
+            <translation>Git 加入</translation>
+        </message>
+        <message>
+            <source>Added to Git index.</source>
+            <translation>已加入 Git 暫存區。</translation>
+        </message>
+        <message>
+            <source>Git Rollback</source>
+            <translation>Git 回復</translation>
+        </message>
+        <message>
+            <source>No tracked local changes to rollback.</source>
+            <translation>沒有可回復的已追蹤本機變更。</translation>
+        </message>
+        <message>
+            <source>Discard local Git changes to %1?</source>
+            <translation>捨棄 %1 的本機 Git 變更？</translation>
+        </message>
+        <message>
+            <source>Discard local Git changes to %1 files?</source>
+            <translation>捨棄這 %1 個檔案的本機 Git 變更？</translation>
+        </message>
+        <message>
+            <source>… and %1 more</source>
+            <translation>… 還有 %1 個項目</translation>
         </message>
     </context>
 </TS>

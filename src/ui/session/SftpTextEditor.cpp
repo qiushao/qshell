@@ -1,6 +1,8 @@
 #include "SftpTextEditor.h"
 #include "ui/DialogLayout.h"
 #include "ui/InterfaceTheme.h"
+#include "ui/git/GitClient.h"
+#include "ui/git/GitDialogs.h"
 #include "EditorFindDialog.h"
 #include "PlainTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -8,6 +10,7 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeDatabase>
 #include <QPushButton>
@@ -216,14 +219,14 @@ struct LineEnding : QTextBlockUserData {
 };
 }// namespace
 
-void SftpTextEditor::openFile(SSHTerminal *terminal, const QByteArray &path) {
+void SftpTextEditor::openFile(SSHTerminal *terminal, const QByteArray &path, bool showBlame) {
     if (terminal == nullptr) {
         return;
     }
-    openFile(terminal->remoteFileAccess(), path);
+    openFile(terminal->remoteFileAccess(), path, showBlame);
 }
 
-void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path) {
+void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path, bool showBlame) {
     if (access == nullptr || !access->isAvailable()) {
         return;
     }
@@ -235,19 +238,23 @@ void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path) 
             existing->setWindowState(existing->windowState() & ~Qt::WindowMinimized);
             existing->raise();
             existing->activateWindow();
+            if (showBlame) {
+                existing->ensureBlameShown();
+            }
             return;
         }
     }
-    (new SftpTextEditor(access, path))->show();
+    (new SftpTextEditor(access, path, showBlame))->show();
 }
 
-SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path)
+SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, bool showBlame)
     : QDialog(nullptr, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                        Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
       access_(access),
       sessionIdentity_(access != nullptr ? access->sessionIdentity() : nullptr),
       path_(path),
-      maxEditorBytes_(access != nullptr ? access->maxEditorBytes() : SSHTerminal::maxEditorBytes) {
+      maxEditorBytes_(access != nullptr ? access->maxEditorBytes() : SSHTerminal::maxEditorBytes),
+      pendingBlame_(showBlame) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QString::fromUtf8(path) + QStringLiteral("[*]"));
     resize(800, 560);
@@ -256,6 +263,15 @@ SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path)
     editor_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
     editor_->setReadOnly(true);
+    editor_->setContextMenuExtender([this](QMenu *menu) { populateGitMenu(menu); });
+    connect(editor_, &PlainTextEditor::blameCommitActivated, this, [this](const QString &commitHash) {
+        if (access_ != nullptr && access_->supportsGit()) {
+            GitActions::showCommitDetails(this, access_, path_, commitHash);
+        }
+    });
+    connect(editor_, &PlainTextEditor::closeBlameRequested, this, [this]() {
+        editor_->clearBlameAnnotations();
+    });
     layout->addWidget(editor_);
     auto *bar = DialogLayout::footer(this);
     status_ = new QLabel(tr("Loading…"), this);
@@ -408,18 +424,169 @@ void SftpTextEditor::transferFinished(quint64 id,
         status_->setText(tr("Saved · %1").arg(QString::fromLatin1(encoding_)));
         if (closeAfterSave_) {
             accept();
+        } else if (editor_->isBlameActive()) {
+            loadBlame();
         }
     } else if (loadText(data)) {
         editor_->setReadOnly(!writable);
-        if (!writable) {
-            setWindowTitle(tr("%1 (Read-only)").arg(QString::fromUtf8(path_)));
-        }
+        setWindowTitle(writable ? QString::fromUtf8(path_) + QStringLiteral("[*]")
+                                : tr("%1 (Read-only)").arg(QString::fromUtf8(path_)));
+        editor_->document()->setModified(false);
+        setWindowModified(false);
         status_->setText(QString::fromLatin1(encoding_));
+        if (pendingBlame_ || editor_->isBlameActive()) {
+            pendingBlame_ = false;
+            loadBlame();
+        }
     } else {
         status_->setText(tr("Binary file or unsupported text encoding."));
     }
     closeAfterSave_ = false;
     updateSaveButton();
+}
+
+void SftpTextEditor::reload() {
+    if (access_ == nullptr || !access_->isAvailable() || loading_ || saving_) {
+        return;
+    }
+    loading_ = true;
+    editor_->setReadOnly(true);
+    updateSaveButton();
+    status_->setText(tr("Loading…"));
+    request_ = access_->readFile(path_);
+}
+
+bool SftpTextEditor::confirmUnsavedBeforeGitAction(const QString &actionTitle) {
+    if (!editor_->document()->isModified()) {
+        return true;
+    }
+    const auto choice = QMessageBox::question(
+            this, actionTitle,
+            tr("This file has unsaved changes in the editor. Git operates on the saved file on disk.\n\n"
+               "Continue using the saved file on disk?"),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    return choice == QMessageBox::Yes;
+}
+
+void SftpTextEditor::populateGitMenu(QMenu *menu) {
+    if (menu == nullptr || access_ == nullptr || !access_->supportsGit() || !access_->isAvailable() || loading_) {
+        return;
+    }
+    menu->addSeparator();
+    auto *gitMenu = menu->addMenu(tr("Git"));
+
+    gitMenu->addAction(tr("Commit…"), this, [this]() {
+        if (!confirmUnsavedBeforeGitAction(tr("Git Commit"))) {
+            return;
+        }
+        GitActions::openCommitDialog(this, access_, {path_}, false, [this]() {
+            status_->setText(tr("Committed."));
+            if (editor_->isBlameActive()) {
+                loadBlame();
+            }
+        });
+    });
+
+    gitMenu->addAction(tr("Add"), this, [this]() {
+        if (!confirmUnsavedBeforeGitAction(tr("Git Add"))) {
+            return;
+        }
+        GitActions::addPaths(this, access_, {path_}, false, [this](const QString &msg) {
+            status_->setText(msg);
+        });
+    });
+
+    gitMenu->addAction(tr("Rollback…"), this, [this]() {
+        GitActions::rollbackPaths(this, access_, {path_}, false, [this]() {
+            reload();
+        });
+    });
+
+    gitMenu->addSeparator();
+
+    gitMenu->addAction(tr("Show Diff"), this, [this]() {
+        GitActions::showEditorDiff(this, access_, path_, editor_->toPlainText(), editor_->document()->isModified());
+    });
+
+    gitMenu->addAction(tr("Show History"), this, [this]() {
+        GitActions::showPathHistory(this, access_, path_, false);
+    });
+
+    auto *selectionHistory = gitMenu->addAction(tr("Show History for Selection"), this, [this]() {
+        const auto [startLine, endLine] = editor_->selectedLineRange();
+        GitActions::showSelectionHistory(this, access_, path_, startLine, endLine);
+    });
+    selectionHistory->setEnabled(editor_->textCursor().hasSelection());
+
+    auto *blameAction = gitMenu->addAction(tr("Annotate with Git Blame"), this, &SftpTextEditor::toggleBlame);
+    blameAction->setCheckable(true);
+    blameAction->setChecked(editor_->isBlameActive());
+}
+
+void SftpTextEditor::toggleBlame() {
+    if (editor_->isBlameActive()) {
+        ++blameRequestToken_;
+        editor_->clearBlameAnnotations();
+        return;
+    }
+    loadBlame();
+}
+
+void SftpTextEditor::ensureBlameShown() {
+    if (loading_) {
+        pendingBlame_ = true;
+        return;
+    }
+    if (!editor_->isBlameActive()) {
+        loadBlame();
+    }
+}
+
+void SftpTextEditor::loadBlame() {
+    if (access_ == nullptr || !access_->supportsGit() || !access_->isAvailable()) {
+        return;
+    }
+    const quint64 token = ++blameRequestToken_;
+    status_->setText(tr("Loading Git Blame…"));
+    const QByteArray workDir = GitClient::workingDirectoryForPath(path_, false);
+    GitClient::resolveRepoRoot(
+            access_, workDir, this,
+            [this, token](const QByteArray &repoRoot, const QString &error) {
+                if (token != blameRequestToken_) {
+                    return;
+                }
+                if (!error.isEmpty()) {
+                    status_->setText(QString::fromLatin1(encoding_));
+                    QMessageBox::warning(this, tr("Git Blame"), error);
+                    return;
+                }
+                const QString relPath = GitClient::relativePathInRepo(repoRoot, path_);
+                if (relPath.isEmpty()) {
+                    status_->setText(QString::fromLatin1(encoding_));
+                    QMessageBox::warning(this, tr("Git Blame"), tr("File is outside the Git repository."));
+                    return;
+                }
+                GitClient::fetchBlame(
+                        access_, repoRoot, relPath, this,
+                        [this, token](const QList<GitBlameLine> &lines, const QString &blameError) {
+                            if (token != blameRequestToken_) {
+                                return;
+                            }
+                            if (!blameError.isEmpty()) {
+                                status_->setText(QString::fromLatin1(encoding_));
+                                QMessageBox::warning(this, tr("Git Blame"), blameError);
+                                return;
+                            }
+                            QList<PlainTextEditor::BlameAnnotation> annotations;
+                            annotations.reserve(lines.size());
+                            for (const GitBlameLine &line : lines) {
+                                annotations.append({line.hash, line.shortHash, line.author, line.date,
+                                                    line.dateTime, line.summary, line.uncommitted});
+                            }
+                            editor_->setBlameAnnotations(annotations);
+                            status_->setText(tr("Git Blame · %1").arg(QString::fromLatin1(encoding_)));
+                        });
+            });
 }
 
 void SftpTextEditor::updateSaveButton() {

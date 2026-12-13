@@ -18,6 +18,14 @@
 namespace {
 constexpr qsizetype ioBatchBytes = 256 * 1024;
 constexpr qsizetype sshPacketBytes = 32700;
+constexpr qsizetype maxExecOutputBytes = 16 * 1024 * 1024;
+
+QByteArray shellSingleQuote(const QByteArray &raw) {
+    QByteArray escaped = raw;
+    escaped.replace('\0', "");
+    escaped.replace("'", "'\\''");
+    return '\'' + escaped + '\'';
+}
 
 QByteArray temporarySibling(const QByteArray &path) {
     return path.first(path.lastIndexOf('/') + 1) + ".qshell-" + QUuid::createUuid().toByteArray(QUuid::Id128);
@@ -77,6 +85,35 @@ public:
 
     [[nodiscard]] bool supportsFullFileManagement() const override {
         return true;
+    }
+
+    [[nodiscard]] bool supportsGit() const override {
+        return true;
+    }
+
+    void executeGitCommand(const QByteArray &workingDirectory,
+                           const QStringList &arguments,
+                           QObject *context,
+                           const std::function<void(const RemoteCommandResult &)> &callback) override {
+        if (!callback) {
+            return;
+        }
+        if (terminal_ == nullptr || !terminal_->isConnect()) {
+            RemoteCommandResult result;
+            result.transportError = tr("SSH session is disconnected.");
+            callback(result);
+            return;
+        }
+        QByteArray command;
+        if (!workingDirectory.isEmpty()) {
+            command += "cd -- " + shellSingleQuote(workingDirectory) + " && ";
+        }
+        command += "GIT_TERMINAL_PROMPT=0 git -c core.quotepath=false";
+        for (const QString &arg : arguments) {
+            command += ' ';
+            command += shellSingleQuote(arg.toUtf8());
+        }
+        terminal_->executeCommand(command, context, callback);
     }
 
     void listDirectory(quint64 requestId, const QByteArray &path) override {
@@ -225,6 +262,7 @@ void SSHTerminal::onSocketReadyRead() {
     purgeClosedX11Forwards();
     pumpSftp();
     pumpWorkingDirectory();
+    pumpExec();
     scheduleBufferedReads(true);
 
     // 重新启用通知
@@ -255,6 +293,14 @@ void SSHTerminal::scheduleBufferedReads(bool sftpPumped) {
     if (directoryQuery_ != DirectoryQuery::Idle &&
         (!sftpPumped || (directoryQuery_ == DirectoryQuery::Read &&
                         (libssh2_poll_channel_read(directoryChannel_, 0) || libssh2_channel_eof(directoryChannel_))))) {
+        scheduleIoPump();
+        return;
+    }
+    if (execState_ != ExecState::Idle &&
+        (!sftpPumped || (execState_ == ExecState::Read && execChannel_ != nullptr &&
+                         (libssh2_poll_channel_read(execChannel_, 0) ||
+                          libssh2_poll_channel_read(execChannel_, 1) ||
+                          libssh2_channel_eof(execChannel_))))) {
         scheduleIoPump();
         return;
     }
@@ -358,6 +404,215 @@ fi' sh '$1 == parent && $2 > 0 { pid=$2; n++ } END { if (n == 1) print pid }')";
             return;
         }
         directoryQuery_ = DirectoryQuery::Close;
+    }
+}
+
+void SSHTerminal::executeCommand(const QByteArray &command, QObject *context, const CommandResult &result) {
+    if (!result) {
+        return;
+    }
+    if (!running_ || session_ == nullptr) {
+        RemoteCommandResult errorResult;
+        errorResult.transportError = tr("SSH session is disconnected.");
+        result(errorResult);
+        return;
+    }
+    ExecRequest request;
+    request.command = command;
+    request.context = context;
+    request.hasContext = context != nullptr;
+    request.result = result;
+    execRequests_.enqueue(request);
+    scheduleIoPump();
+}
+
+void SSHTerminal::finishExec(const QString &transportError) {
+    execState_ = ExecState::Idle;
+    const QByteArray stdoutData = std::exchange(execStdout_, {});
+    const QByteArray stderrData = std::exchange(execStderr_, {});
+    const int exitCode = std::exchange(execExitCode_, -1);
+    execTransportError_.clear();
+    if (execRequests_.isEmpty()) {
+        return;
+    }
+    const ExecRequest request = execRequests_.dequeue();
+    if (request.result && (!request.hasContext || !request.context.isNull())) {
+        RemoteCommandResult result;
+        result.exitCode = exitCode;
+        result.standardOutput = stdoutData;
+        result.standardError = stderrData;
+        result.transportError = transportError;
+        request.result(result);
+    }
+}
+
+void SSHTerminal::clearExec(const QString &transportError) {
+    execState_ = ExecState::Idle;
+    execStdout_.clear();
+    execStderr_.clear();
+    execTransportError_.clear();
+    execExitCode_ = -1;
+    if (execChannel_ != nullptr) {
+        libssh2_channel_free(execChannel_);
+        execChannel_ = nullptr;
+    }
+    auto pending = std::exchange(execRequests_, {});
+    while (!pending.isEmpty()) {
+        const ExecRequest request = pending.dequeue();
+        if (request.result && (!request.hasContext || !request.context.isNull())) {
+            RemoteCommandResult result;
+            result.transportError = transportError;
+            request.result(result);
+        }
+    }
+}
+
+void SSHTerminal::pumpExec() {
+    while (running_ && session_ != nullptr && (!execRequests_.isEmpty() || execState_ != ExecState::Idle)) {
+        switch (execState_) {
+        case ExecState::Idle: {
+            while (!execRequests_.isEmpty() && execRequests_.head().hasContext &&
+                   execRequests_.head().context.isNull()) {
+                execRequests_.dequeue();
+            }
+            if (execRequests_.isEmpty()) {
+                return;
+            }
+            execStdout_.clear();
+            execStderr_.clear();
+            execTransportError_.clear();
+            execExitCode_ = -1;
+            execState_ = ExecState::Open;
+            continue;
+        }
+        case ExecState::Open: {
+            execChannel_ = libssh2_channel_open_session(session_);
+            if (execChannel_ == nullptr) {
+                const int rc = libssh2_session_last_errno(session_);
+                if (rc == LIBSSH2_ERROR_EAGAIN) {
+                    watchSessionWrite();
+                    return;
+                }
+                finishExec(tr("Failed to open SSH exec channel."));
+                continue;
+            }
+            execState_ = ExecState::Exec;
+            continue;
+        }
+        case ExecState::Exec: {
+            const int rc = libssh2_channel_exec(execChannel_, execRequests_.head().command.constData());
+            if (rc == LIBSSH2_ERROR_EAGAIN) {
+                watchSessionWrite();
+                return;
+            }
+            if (rc != 0) {
+                execTransportError_ = tr("Failed to execute remote command.");
+                execState_ = ExecState::Free;
+                continue;
+            }
+            execState_ = ExecState::Read;
+            continue;
+        }
+        case ExecState::Read: {
+            char buffer[16384];
+            qsizetype totalRead = 0;
+            bool hitLimit = false;
+            while (totalRead < ioBatchBytes) {
+                const ssize_t count = libssh2_channel_read(execChannel_, buffer, sizeof(buffer));
+                if (count > 0) {
+                    totalRead += count;
+                    const qsizetype remaining = maxExecOutputBytes - execStdout_.size();
+                    if (remaining > 0) {
+                        execStdout_.append(buffer, static_cast<qsizetype>(qMin<ssize_t>(count, remaining)));
+                    }
+                    continue;
+                }
+                if (count == LIBSSH2_ERROR_EAGAIN) {
+                    watchSessionWrite();
+                    break;
+                }
+                if (count < 0) {
+                    execTransportError_ = tr("Failed to read remote command output.");
+                    execState_ = ExecState::Free;
+                    break;
+                }
+                break;
+            }
+            if (execState_ != ExecState::Read) {
+                continue;
+            }
+            if (totalRead >= ioBatchBytes) {
+                hitLimit = true;
+            }
+            totalRead = 0;
+            while (totalRead < ioBatchBytes) {
+                const ssize_t count = libssh2_channel_read_stderr(execChannel_, buffer, sizeof(buffer));
+                if (count > 0) {
+                    totalRead += count;
+                    const qsizetype remaining = maxExecOutputBytes - execStderr_.size();
+                    if (remaining > 0) {
+                        execStderr_.append(buffer, static_cast<qsizetype>(qMin<ssize_t>(count, remaining)));
+                    }
+                    continue;
+                }
+                if (count == LIBSSH2_ERROR_EAGAIN) {
+                    watchSessionWrite();
+                    break;
+                }
+                if (count < 0) {
+                    execTransportError_ = tr("Failed to read remote command output.");
+                    execState_ = ExecState::Free;
+                    break;
+                }
+                break;
+            }
+            if (execState_ != ExecState::Read) {
+                continue;
+            }
+            if (totalRead >= ioBatchBytes) {
+                hitLimit = true;
+            }
+            if (libssh2_channel_eof(execChannel_) != 0 &&
+                !libssh2_poll_channel_read(execChannel_, 0) &&
+                !libssh2_poll_channel_read(execChannel_, 1)) {
+                execState_ = ExecState::Close;
+                continue;
+            }
+            if (hitLimit) {
+                scheduleIoPump();
+            }
+            return;
+        }
+        case ExecState::Close: {
+            const int rc = libssh2_channel_close(execChannel_);
+            if (rc == LIBSSH2_ERROR_EAGAIN) {
+                watchSessionWrite();
+                return;
+            }
+            execState_ = ExecState::WaitClosed;
+            continue;
+        }
+        case ExecState::WaitClosed: {
+            const int rc = libssh2_channel_wait_closed(execChannel_);
+            if (rc == LIBSSH2_ERROR_EAGAIN) {
+                watchSessionWrite();
+                return;
+            }
+            execExitCode_ = libssh2_channel_get_exit_status(execChannel_);
+            execState_ = ExecState::Free;
+            continue;
+        }
+        case ExecState::Free: {
+            const int rc = libssh2_channel_free(execChannel_);
+            if (rc == LIBSSH2_ERROR_EAGAIN) {
+                watchSessionWrite();
+                return;
+            }
+            execChannel_ = nullptr;
+            finishExec(execTransportError_);
+            continue;
+        }
+        }
     }
 }
 
@@ -1558,6 +1813,7 @@ void SSHTerminal::purgeClosedX11Forwards()
 
 void SSHTerminal::cleanup() {
     running_ = false;
+    clearExec(tr("SSH session is disconnected."));
     directoryQuery_ = DirectoryQuery::Idle;
     directoryOutput_.clear();
     if (directoryChannel_) {

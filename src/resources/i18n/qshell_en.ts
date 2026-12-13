@@ -929,6 +929,22 @@ Remove the old entry from:
             <source>Failed to start shell</source>
             <translation>Failed to start shell</translation>
         </message>
+        <message>
+            <source>SSH session is disconnected.</source>
+            <translation>SSH session is disconnected.</translation>
+        </message>
+        <message>
+            <source>Failed to open SSH exec channel.</source>
+            <translation>Failed to open SSH exec channel.</translation>
+        </message>
+        <message>
+            <source>Failed to execute remote command.</source>
+            <translation>Failed to execute remote command.</translation>
+        </message>
+        <message>
+            <source>Failed to read remote command output.</source>
+            <translation>Failed to read remote command output.</translation>
+        </message>
     </context>
     <context>
         <name>SearchBar</name>
@@ -1737,6 +1753,34 @@ Remove the old entry from:
             <source>… and %1 more</source>
             <translation>… and %1 more</translation>
         </message>
+        <message>
+            <source>Git</source>
+            <translation>Git</translation>
+        </message>
+        <message>
+            <source>Commit…</source>
+            <translation>Commit…</translation>
+        </message>
+        <message>
+            <source>Add</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>Rollback…</source>
+            <translation>Rollback…</translation>
+        </message>
+        <message>
+            <source>Show Diff</source>
+            <translation>Show Diff</translation>
+        </message>
+        <message>
+            <source>Show History</source>
+            <translation>Show History</translation>
+        </message>
+        <message>
+            <source>Annotate with Git Blame</source>
+            <translation>Annotate with Git Blame</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -1843,12 +1887,106 @@ Remove the old entry from:
             <source>Save result unconfirmed; please reopen the file to verify.</source>
             <translation>Save result unconfirmed; please reopen the file to verify.</translation>
         </message>
+        <message>
+            <source>Git</source>
+            <translation>Git</translation>
+        </message>
+        <message>
+            <source>Commit…</source>
+            <translation>Commit…</translation>
+        </message>
+        <message>
+            <source>Add</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>Rollback…</source>
+            <translation>Rollback…</translation>
+        </message>
+        <message>
+            <source>Show Diff</source>
+            <translation>Show Diff</translation>
+        </message>
+        <message>
+            <source>Show History</source>
+            <translation>Show History</translation>
+        </message>
+        <message>
+            <source>Show History for Selection</source>
+            <translation>Show History for Selection</translation>
+        </message>
+        <message>
+            <source>Annotate with Git Blame</source>
+            <translation>Annotate with Git Blame</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git Commit</translation>
+        </message>
+        <message>
+            <source>Git Add</source>
+            <translation>Git Add</translation>
+        </message>
+        <message>
+            <source>Git Blame</source>
+            <translation>Git Blame</translation>
+        </message>
+        <message>
+            <source>Committed.</source>
+            <translation>Committed.</translation>
+        </message>
+        <message>
+            <source>Loading Git Blame…</source>
+            <translation>Loading Git Blame…</translation>
+        </message>
+        <message>
+            <source>Git Blame · %1</source>
+            <translation>Git Blame · %1</translation>
+        </message>
+        <message>
+            <source>File is outside the Git repository.</source>
+            <translation>File is outside the Git repository.</translation>
+        </message>
+        <message>
+            <source>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+
+Continue using the saved file on disk?</source>
+            <translation>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+
+Continue using the saved file on disk?</translation>
+        </message>
     </context>
     <context>
         <name>PlainTextEditor</name>
         <message>
             <source>Show line numbers</source>
             <translation>Show line numbers</translation>
+        </message>
+        <message>
+            <source>Commit: %1
+Author: %2
+Date: %3
+%4
+
+Click to view commit</source>
+            <translation>Commit: %1
+Author: %2
+Date: %3
+%4
+
+Click to view commit</translation>
+        </message>
+        <message>
+            <source>Show Commit</source>
+            <translation>Show Commit</translation>
+        </message>
+        <message>
+            <source>Copy Revision Number</source>
+            <translation>Copy Revision Number</translation>
+        </message>
+        <message>
+            <source>Close Annotations</source>
+            <translation>Close Annotations</translation>
         </message>
     </context>
     <context>
@@ -2166,6 +2304,303 @@ Remove the old entry from:
         <message>
             <source>Could not determine the working directory of this serial terminal.</source>
             <translation>Could not determine the working directory of this serial terminal.</translation>
+        </message>
+    </context>
+    <context>
+        <name>RemoteFileAccess</name>
+        <message>
+            <source>Git commands are not supported in this session.</source>
+            <translation>Git commands are not supported in this session.</translation>
+        </message>
+        <message>
+            <source>Session is disconnected.</source>
+            <translation>Session is disconnected.</translation>
+        </message>
+        <message>
+            <source>Git process terminated abnormally.</source>
+            <translation>Git process terminated abnormally.</translation>
+        </message>
+        <message>
+            <source>Failed to start git: %1</source>
+            <translation>Failed to start git: %1</translation>
+        </message>
+        <message>
+            <source>SSH session is disconnected.</source>
+            <translation>SSH session is disconnected.</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitClient</name>
+        <message>
+            <source>Not a Git repository.</source>
+            <translation>Not a Git repository.</translation>
+        </message>
+        <message>
+            <source>Git command failed (exit code %1).</source>
+            <translation>Git command failed (exit code %1).</translation>
+        </message>
+        <message>
+            <source>Not Committed Yet</source>
+            <translation>Not Committed Yet</translation>
+        </message>
+        <message>
+            <source>Binary file differs.</source>
+            <translation>Binary file differs.</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>Git commands are not supported in this session.</source>
+            <translation>Git commands are not supported in this session.</translation>
+        </message>
+        <message>
+            <source>(New file)</source>
+            <translation>(New file)</translation>
+        </message>
+        <message>
+            <source>Working Tree: %1</source>
+            <translation>Working Tree: %1</translation>
+        </message>
+        <message>
+            <source>(Empty)</source>
+            <translation>(Empty)</translation>
+        </message>
+        <message>
+            <source>Unable to load commit details.</source>
+            <translation>Unable to load commit details.</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffView</name>
+        <message>
+            <source>Previous Change</source>
+            <translation>Previous Change</translation>
+        </message>
+        <message>
+            <source>Next Change</source>
+            <translation>Next Change</translation>
+        </message>
+        <message>
+            <source>Loading diff…</source>
+            <translation>Loading diff…</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>+%1 / -%2 · Change %3 of %4</source>
+            <translation>+%1 / -%2 · Change %3 of %4</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitDiffDialog</name>
+        <message>
+            <source>Close</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>Git Diff - %1</source>
+            <translation>Git Diff - %1</translation>
+        </message>
+        <message>
+            <source>Git Commit - %1</source>
+            <translation>Git Commit - %1</translation>
+        </message>
+        <message>
+            <source>Loading commit %1…</source>
+            <translation>Loading commit %1…</translation>
+        </message>
+        <message>
+            <source>No file changes in this commit.</source>
+            <translation>No file changes in this commit.</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitHistoryDialog</name>
+        <message>
+            <source>Git History for Selection - %1 (%2-%3)</source>
+            <translation>Git History for Selection - %1 (%2-%3)</translation>
+        </message>
+        <message>
+            <source>Git History - %1</source>
+            <translation>Git History - %1</translation>
+        </message>
+        <message>
+            <source>Filter commits by hash, author, or message…</source>
+            <translation>Filter commits by hash, author, or message…</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>Commit</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>Message</translation>
+        </message>
+        <message>
+            <source>Author</source>
+            <translation>Author</translation>
+        </message>
+        <message>
+            <source>Date</source>
+            <translation>Date</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>Loading history…</source>
+            <translation>Loading history…</translation>
+        </message>
+        <message>
+            <source>No commit history found.</source>
+            <translation>No commit history found.</translation>
+        </message>
+        <message>
+            <source>Loading selection history…</source>
+            <translation>Loading selection history…</translation>
+        </message>
+        <message>
+            <source>No history found for the selected lines.</source>
+            <translation>No history found for the selected lines.</translation>
+        </message>
+        <message>
+            <source>No file changes in this commit.</source>
+            <translation>No file changes in this commit.</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitCommitDialog</name>
+        <message>
+            <source>Git Commit - %1</source>
+            <translation>Git Commit - %1</translation>
+        </message>
+        <message>
+            <source>Select All</source>
+            <translation>Select All</translation>
+        </message>
+        <message>
+            <source>Select None</source>
+            <translation>Select None</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>Commit message:</source>
+            <translation>Commit message:</translation>
+        </message>
+        <message>
+            <source>Enter commit message…</source>
+            <translation>Enter commit message…</translation>
+        </message>
+        <message>
+            <source>Loading changes…</source>
+            <translation>Loading changes…</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>Commit</translation>
+        </message>
+        <message>
+            <source>Nothing to commit, working tree clean.</source>
+            <translation>Nothing to commit, working tree clean.</translation>
+        </message>
+        <message>
+            <source>No local changes.</source>
+            <translation>No local changes.</translation>
+        </message>
+        <message>
+            <source>%1 of %2 file(s) selected for commit</source>
+            <translation>%1 of %2 file(s) selected for commit</translation>
+        </message>
+        <message>
+            <source>Committing…</source>
+            <translation>Committing…</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git Commit</translation>
+        </message>
+    </context>
+    <context>
+        <name>GitActions</name>
+        <message>
+            <source>Git Diff</source>
+            <translation>Git Diff</translation>
+        </message>
+        <message>
+            <source>No local changes found.</source>
+            <translation>No local changes found.</translation>
+        </message>
+        <message>
+            <source>Git Diff - %1</source>
+            <translation>Git Diff - %1</translation>
+        </message>
+        <message>
+            <source>File is outside the Git repository.</source>
+            <translation>File is outside the Git repository.</translation>
+        </message>
+        <message>
+            <source>(New file)</source>
+            <translation>(New file)</translation>
+        </message>
+        <message>
+            <source>Editor (Unsaved): %1</source>
+            <translation>Editor (Unsaved): %1</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>Git History</source>
+            <translation>Git History</translation>
+        </message>
+        <message>
+            <source>Git Commit</source>
+            <translation>Git Commit</translation>
+        </message>
+        <message>
+            <source>Git Add</source>
+            <translation>Git Add</translation>
+        </message>
+        <message>
+            <source>Added to Git index.</source>
+            <translation>Added to Git index.</translation>
+        </message>
+        <message>
+            <source>Git Rollback</source>
+            <translation>Git Rollback</translation>
+        </message>
+        <message>
+            <source>No tracked local changes to rollback.</source>
+            <translation>No tracked local changes to rollback.</translation>
+        </message>
+        <message>
+            <source>Discard local Git changes to %1?</source>
+            <translation>Discard local Git changes to %1?</translation>
+        </message>
+        <message>
+            <source>Discard local Git changes to %1 files?</source>
+            <translation>Discard local Git changes to %1 files?</translation>
+        </message>
+        <message>
+            <source>… and %1 more</source>
+            <translation>… and %1 more</translation>
         </message>
     </context>
 </TS>

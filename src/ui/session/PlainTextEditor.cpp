@@ -1,17 +1,24 @@
 #include "PlainTextEditor.h"
 #include "EditorFunctionDialog.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QContextMenuEvent>
 #include <QFileInfo>
 #include <QFontInfo>
+#include <QHelpEvent>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScopedPointer>
 #include <QShortcut>
 #include <QTextBlock>
+#include <QToolTip>
 #include <QWheelEvent>
+#include <utility>
 
-PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), lineNumberArea_(new QWidget(this)) {
+PlainTextEditor::PlainTextEditor(QWidget *parent)
+    : QPlainTextEdit(parent), lineNumberArea_(new QWidget(this)), blameArea_(new QWidget(this)) {
     new QShortcut(Qt::ALT | Qt::Key_Up, this, [this] { moveLines(true); }, Qt::WidgetShortcut);
     new QShortcut(Qt::ALT | Qt::Key_Down, this, [this] { moveLines(false); }, Qt::WidgetShortcut);
     new QShortcut(Qt::CTRL | Qt::Key_D, this, [this] { deleteLines(); }, Qt::WidgetShortcut);
@@ -23,16 +30,56 @@ PlainTextEditor::PlainTextEditor(QWidget *parent) : QPlainTextEdit(parent), line
     }, Qt::WidgetShortcut);
     lineNumberArea_->setObjectName("lineNumberArea");
     lineNumberArea_->installEventFilter(this);
+    blameArea_->setObjectName("blameArea");
+    blameArea_->setMouseTracking(true);
+    blameArea_->hide();
+    blameArea_->installEventFilter(this);
     connect(this, &QPlainTextEdit::blockCountChanged, this, [this] { updateLineNumberArea(); });
     connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect &rect, int dy) {
-        if (dy != 0) lineNumberArea_->scroll(0, dy);
-        else
+        if (dy != 0) {
+            lineNumberArea_->scroll(0, dy);
+            if (blameVisible_) {
+                blameArea_->scroll(0, dy);
+            }
+        } else {
             lineNumberArea_->update(0, rect.y(), lineNumberArea_->width(), rect.height());
-        if (rect.contains(viewport()->rect())) updateLineNumberArea();
+            if (blameVisible_) {
+                blameArea_->update(0, rect.y(), blameArea_->width(), rect.height());
+            }
+        }
+        if (rect.contains(viewport()->rect())) {
+            updateLineNumberArea();
+        }
     });
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &PlainTextEditor::highlightCurrentLine);
     updateFontMetrics();
     highlightCurrentLine();
+}
+
+void PlainTextEditor::setContextMenuExtender(std::function<void(QMenu *)> extender) {
+    contextMenuExtender_ = std::move(extender);
+}
+
+void PlainTextEditor::setBlameAnnotations(const QList<BlameAnnotation> &annotations) {
+    blameAnnotations_ = annotations;
+    blameVisible_ = true;
+    hoveredBlameHash_.clear();
+    updateLineNumberArea();
+}
+
+void PlainTextEditor::clearBlameAnnotations() {
+    blameAnnotations_.clear();
+    blameVisible_ = false;
+    hoveredBlameHash_.clear();
+    updateLineNumberArea();
+}
+
+std::pair<int, int> PlainTextEditor::selectedLineRange() const {
+    const QTextCursor cursor = textCursor();
+    const int startLine = document()->findBlock(cursor.selectionStart()).blockNumber() + 1;
+    const int endPos = cursor.hasSelection() ? cursor.selectionEnd() - 1 : cursor.position();
+    const int endLine = document()->findBlock(qMax(cursor.selectionStart(), endPos)).blockNumber() + 1;
+    return {startLine, qMax(startLine, endLine)};
 }
 
 EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
@@ -191,6 +238,9 @@ void PlainTextEditor::wheelEvent(QWheelEvent *event) {
 
 void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
     const QScopedPointer<QMenu> menu(createStandardContextMenu());
+    if (contextMenuExtender_) {
+        contextMenuExtender_(menu.data());
+    }
     menu->addSeparator();
     auto *showLineNumbers = menu->addAction(tr("Show line numbers"));
     showLineNumbers->setCheckable(true);
@@ -202,8 +252,29 @@ void PlainTextEditor::contextMenuEvent(QContextMenuEvent *event) {
     menu->exec(event->globalPos());
 }
 
-bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
-    if (watched != lineNumberArea_ || event->type() != QEvent::Paint) return QPlainTextEdit::eventFilter(watched, event);
+int PlainTextEditor::blameLineAtY(int y) const {
+    auto block = firstVisibleBlock();
+    qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
+    while (block.isValid() && top <= y) {
+        const qreal height = blockBoundingRect(block).height();
+        if (block.isVisible() && y >= top && y < top + height) {
+            return block.blockNumber();
+        }
+        top += height;
+        block = block.next();
+    }
+    return -1;
+}
+
+int PlainTextEditor::blameAreaWidth() const {
+    if (!blameVisible_) {
+        return 0;
+    }
+    const int charWidth = fontMetrics().horizontalAdvance(QLatin1Char('0'));
+    return qBound(160, charWidth * 24 + 16, 260);
+}
+
+void PlainTextEditor::paintLineNumberArea() {
     QPainter painter(lineNumberArea_);
     painter.fillRect(lineNumberArea_->rect(), palette().color(QPalette::AlternateBase));
     painter.setPen(palette().color(QPalette::PlaceholderText));
@@ -213,12 +284,172 @@ bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
     while (block.isValid() && top < lineNumberArea_->height()) {
         const qreal height = blockBoundingRect(block).height();
         if (block.isVisible() && top + height >= 0) {
-            painter.drawText(0, qRound(top), lineNumberArea_->width() - 6, fontMetrics().height(), Qt::AlignRight, QString::number(block.blockNumber() + 1));
+            painter.drawText(0, qRound(top), lineNumberArea_->width() - 6, fontMetrics().height(), Qt::AlignRight,
+                             QString::number(block.blockNumber() + 1));
         }
         top += height;
         block = block.next();
     }
-    return true;
+}
+
+void PlainTextEditor::paintBlameArea() {
+    QPainter painter(blameArea_);
+    const QColor baseBg = palette().color(QPalette::AlternateBase);
+    const QColor altBg = palette().color(QPalette::Base);
+    const QColor hoverBg = palette().color(QPalette::Highlight);
+    const QColor textMuted = palette().color(QPalette::PlaceholderText);
+    const QColor textNormal = palette().color(QPalette::Text);
+    const QColor borderColor = palette().color(QPalette::Midlight);
+    painter.fillRect(blameArea_->rect(), baseBg);
+    painter.setFont(font());
+
+    auto block = firstVisibleBlock();
+    const int firstVisibleNum = block.blockNumber();
+    qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
+    while (block.isValid() && top < blameArea_->height()) {
+        const qreal height = blockBoundingRect(block).height();
+        const int lineIdx = block.blockNumber();
+        if (block.isVisible() && top + height >= 0) {
+            const QRect rowRect(0, qRound(top), blameArea_->width() - 1, qRound(height));
+            if (lineIdx >= 0 && lineIdx < blameAnnotations_.size()) {
+                const BlameAnnotation &info = blameAnnotations_.at(lineIdx);
+                const bool isHovered = !hoveredBlameHash_.isEmpty() && !info.uncommitted && info.hash == hoveredBlameHash_;
+                if (isHovered) {
+                    QColor tinted = hoverBg;
+                    tinted.setAlpha(42);
+                    painter.fillRect(rowRect, tinted);
+                } else if (!info.uncommitted) {
+                    const uint bucket = qHash(info.hash) % 2U;
+                    if (bucket == 1U) {
+                        QColor subtle = altBg;
+                        subtle.setAlpha(95);
+                        painter.fillRect(rowRect, subtle);
+                    }
+                }
+                const bool sameAsPrevious = lineIdx > 0 && lineIdx < blameAnnotations_.size() &&
+                                            blameAnnotations_.at(lineIdx - 1).hash == info.hash;
+                if (!sameAsPrevious || lineIdx == firstVisibleNum) {
+                    QString label;
+                    if (info.uncommitted) {
+                        label = info.author;
+                    } else if (!info.date.isEmpty()) {
+                        label = QStringLiteral("%1  %2").arg(info.date, info.author);
+                    } else {
+                        label = info.shortHash;
+                    }
+                    const QString elided = fontMetrics().elidedText(label, Qt::ElideRight, blameArea_->width() - 14);
+                    painter.setPen(isHovered ? textNormal : textMuted);
+                    painter.drawText(6, qRound(top), blameArea_->width() - 14, fontMetrics().height(),
+                                     Qt::AlignLeft | Qt::AlignVCenter, elided);
+                }
+            }
+        }
+        top += height;
+        block = block.next();
+    }
+    painter.setPen(borderColor);
+    painter.drawLine(blameArea_->width() - 1, 0, blameArea_->width() - 1, blameArea_->height());
+}
+
+bool PlainTextEditor::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == lineNumberArea_ && event->type() == QEvent::Paint) {
+        paintLineNumberArea();
+        return true;
+    }
+    if (watched == blameArea_) {
+        if (event->type() == QEvent::Paint) {
+            paintBlameArea();
+            return true;
+        }
+        if (event->type() == QEvent::MouseMove) {
+            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            if (mouseEvent == nullptr) {
+                return true;
+            }
+            const int lineIdx = blameLineAtY(static_cast<int>(mouseEvent->position().y()));
+            QString newHash;
+            bool clickable = false;
+            if (lineIdx >= 0 && lineIdx < blameAnnotations_.size()) {
+                const BlameAnnotation &info = blameAnnotations_.at(lineIdx);
+                if (!info.uncommitted && !info.hash.isEmpty()) {
+                    newHash = info.hash;
+                    clickable = true;
+                }
+            }
+            blameArea_->setCursor(clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            if (newHash != hoveredBlameHash_) {
+                hoveredBlameHash_ = newHash;
+                blameArea_->update();
+            }
+            return true;
+        }
+        if (event->type() == QEvent::Leave) {
+            if (!hoveredBlameHash_.isEmpty()) {
+                hoveredBlameHash_.clear();
+                blameArea_->update();
+            }
+            blameArea_->unsetCursor();
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            if (mouseEvent != nullptr && mouseEvent->button() == Qt::LeftButton) {
+                const int lineIdx = blameLineAtY(static_cast<int>(mouseEvent->position().y()));
+                if (lineIdx >= 0 && lineIdx < blameAnnotations_.size()) {
+                    const BlameAnnotation &info = blameAnnotations_.at(lineIdx);
+                    if (!info.uncommitted && !info.hash.isEmpty()) {
+                        emit blameCommitActivated(info.hash);
+                    }
+                }
+                return true;
+            }
+        }
+        if (event->type() == QEvent::ToolTip) {
+            const auto *helpEvent = dynamic_cast<QHelpEvent *>(event);
+            if (helpEvent == nullptr) {
+                return true;
+            }
+            const int lineIdx = blameLineAtY(helpEvent->pos().y());
+            if (lineIdx >= 0 && lineIdx < blameAnnotations_.size()) {
+                const BlameAnnotation &info = blameAnnotations_.at(lineIdx);
+                QString tip;
+                if (info.uncommitted) {
+                    tip = info.author;
+                } else {
+                    tip = tr("Commit: %1\nAuthor: %2\nDate: %3\n%4\n\nClick to view commit")
+                                  .arg(info.shortHash, info.author, info.dateTime, info.summary);
+                }
+                QToolTip::showText(helpEvent->globalPos(), tip, blameArea_);
+            } else {
+                QToolTip::hideText();
+            }
+            return true;
+        }
+        if (event->type() == QEvent::ContextMenu) {
+            const auto *menuEvent = dynamic_cast<QContextMenuEvent *>(event);
+            if (menuEvent == nullptr) {
+                return true;
+            }
+            const int lineIdx = blameLineAtY(menuEvent->pos().y());
+            QMenu menu(blameArea_);
+            if (lineIdx >= 0 && lineIdx < blameAnnotations_.size()) {
+                const BlameAnnotation info = blameAnnotations_.at(lineIdx);
+                if (!info.uncommitted && !info.hash.isEmpty()) {
+                    menu.addAction(tr("Show Commit"), this, [this, hash = info.hash]() {
+                        emit blameCommitActivated(hash);
+                    });
+                    menu.addAction(tr("Copy Revision Number"), this, [hash = info.hash]() {
+                        QApplication::clipboard()->setText(hash);
+                    });
+                    menu.addSeparator();
+                }
+            }
+            menu.addAction(tr("Close Annotations"), this, [this]() { emit closeBlameRequested(); });
+            menu.exec(menuEvent->globalPos());
+            return true;
+        }
+    }
+    return QPlainTextEdit::eventFilter(watched, event);
 }
 
 void PlainTextEditor::highlightCurrentLine() {
@@ -236,9 +467,22 @@ void PlainTextEditor::updateFontMetrics() {
 }
 
 void PlainTextEditor::updateLineNumberArea() {
-    const int width = lineNumbersVisible_ ? 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * static_cast<int>(QString::number(blockCount()).size()) : 0;
-    if (viewportMargins().left() != width) setViewportMargins(width, 0, 0, 0);
-    lineNumberArea_->setGeometry(contentsRect().left(), viewport()->geometry().top(), width, viewport()->height());
+    const int blameWidth = blameAreaWidth();
+    const int numberWidth = lineNumbersVisible_
+                                    ? 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) *
+                                                   static_cast<int>(QString::number(blockCount()).size())
+                                    : 0;
+    const int totalWidth = blameWidth + numberWidth;
+    if (viewportMargins().left() != totalWidth) {
+        setViewportMargins(totalWidth, 0, 0, 0);
+    }
+    blameArea_->setGeometry(contentsRect().left(), viewport()->geometry().top(), blameWidth, viewport()->height());
+    blameArea_->setVisible(blameVisible_);
+    if (blameVisible_) {
+        blameArea_->update();
+    }
+    lineNumberArea_->setGeometry(contentsRect().left() + blameWidth, viewport()->geometry().top(), numberWidth,
+                                 viewport()->height());
     lineNumberArea_->setVisible(lineNumbersVisible_);
     lineNumberArea_->update();
 }

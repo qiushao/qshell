@@ -6,6 +6,7 @@
 #include <QPointer>
 
 class QLabel;
+class QMenu;
 class PlainTextEditor;
 class QPushButton;
 class SSHTerminal;
@@ -13,14 +14,14 @@ class SSHTerminal;
 class SftpTextEditor : public QDialog {
     Q_OBJECT
 public:
-    static void openFile(SSHTerminal *terminal, const QByteArray &path);
-    static void openFile(RemoteFileAccess *access, const QByteArray &path);
+    static void openFile(SSHTerminal *terminal, const QByteArray &path, bool showBlame = false);
+    static void openFile(RemoteFileAccess *access, const QByteArray &path, bool showBlame = false);
 
 protected:
     void reject() override;
 
 private:
-    SftpTextEditor(RemoteFileAccess *access, const QByteArray &path);
+    SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, bool showBlame);
     ~SftpTextEditor() override;
     void transferFinished(quint64 id,
                           const QByteArray &data,
@@ -29,8 +30,14 @@ private:
                           bool writable);
     void onRequestProgress(quint64 id, const QString &stage, qint64 transferred, qint64 total);
     bool loadText(const QByteArray &data);
+    void reload();
     void save();
     void updateSaveButton();
+    void populateGitMenu(QMenu *menu);
+    void toggleBlame();
+    void loadBlame();
+    void ensureBlameShown();
+    [[nodiscard]] bool confirmUnsavedBeforeGitAction(const QString &actionTitle);
     [[nodiscard]] QString limitExceededText() const;
 
     QPointer<RemoteFileAccess> access_;
@@ -48,6 +55,8 @@ private:
     bool saving_ = false;
     bool closeAfterSave_ = false;
     bool unconfirmedSave_ = false;
+    bool pendingBlame_ = false;
+    quint64 blameRequestToken_ = 0;
 };
 
 #endif
