@@ -83,14 +83,22 @@ std::pair<int, int> PlainTextEditor::selectedLineRange() const {
 }
 
 EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
-    const auto extension = QFileInfo(path).suffix();
+    const QFileInfo file(path);
+    const auto name = file.fileName().toLower();
+    const auto extension = file.suffix();
     const auto suffix = extension.toLower();
     static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
     static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
     static const QRegularExpression cppSuffix(R"(^(?:h|cc|hh|cpp|hpp|cxx|hxx)$)");
     static const QRegularExpression xmlSuffix(R"(^(?:xml|xsd|xsl|xslt|svg|plist)$)");
     static const QRegularExpression xmlHeader(R"(^\s*<\?xml\b)");
-    if (suffix == u"ini")
+    if (name == u"cmakelists.txt")
+        language_ = EditorLanguage::CMake;
+    else if (name == u"makefile" || name == u"android.mk")
+        language_ = EditorLanguage::Makefile;
+    else if (name == u"android.bp")
+        language_ = EditorLanguage::Blueprint;
+    else if (suffix == u"ini")
         language_ = EditorLanguage::Ini;
     else if (suffix == u"json")
         language_ = EditorLanguage::Json;
@@ -177,7 +185,9 @@ void PlainTextEditor::toggleLineComment() {
     if (isReadOnly() || language_ == EditorLanguage::PlainText ||
         language_ == EditorLanguage::Ini || language_ == EditorLanguage::Json ||
         language_ == EditorLanguage::Xml) return;
-    const auto marker = language_ == EditorLanguage::Shell ? QStringLiteral("#") : QStringLiteral("//");
+    const bool hashComment = language_ == EditorLanguage::Shell || language_ == EditorLanguage::CMake ||
+                             language_ == EditorLanguage::Makefile;
+    const auto marker = hashComment ? QStringLiteral("#") : QStringLiteral("//");
     auto selection = textCursor();
     const auto first = document()->findBlock(selection.selectionStart());
     const auto last = lastSelectedBlock(selection);

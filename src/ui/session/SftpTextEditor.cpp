@@ -42,6 +42,30 @@ public:
                                    .arg(stringBody));
             return;
         }
+        if (language == EditorLanguage::CMake) {
+            // Comments, strings, commands and keywords, variable references and numbers.
+            tokens_.setPattern(QStringLiteral(
+                R"re(((?<!\\)#.*)|("(?:\\.|[^"\\]++)*"?)|)re"
+                R"re((\b[a-zA-Z_]\w*(?=\h*\()|\b(?:PUBLIC|PRIVATE|INTERFACE|REQUIRED|OPTIONAL|ON|OFF|TRUE|FALSE|NOT|AND|OR|DEFINED)\b)|)re"
+                R"re((\$(?:ENV|CACHE)?\{[^}]*\}|\b\d+(?:\.\d+)*\b))re"));
+            return;
+        }
+        if (language == EditorLanguage::Makefile) {
+            // Makefile and Android.mk share directives, targets, assignments and variable expansions.
+            tokens_.setPattern(QStringLiteral(
+                R"re(((?<!\\)#.*)|("(?:\\.|[^"\\]++)*"?|'(?:\\.|[^'\\]++)*'?)|)re"
+                R"re((^\h*(?:-?include|sinclude|ifeq|ifneq|ifdef|ifndef|else|endif|define|endef|export|unexport|override|undefine)\b|)re"
+                R"re((?<!\S)[\w./%+-]+(?=\h*(?::|[+?!]?=)))|)re"
+                R"re((\$(?:\((?:[^()]++|\([^()]*\))*\)|\{[^}]*\}|[@%<?^+*|$]|\w)))re"));
+            return;
+        }
+        if (language == EditorLanguage::Blueprint) {
+            // Android.bp module types, properties and variable assignments precede {, :, = or +=.
+            tokens_.setPattern(QStringLiteral(
+                R"re((//.*|/\*.*?(?:\*/|$))|("(?:\\.|[^"\\]++)*"?)|)re"
+                R"re((\b[a-zA-Z_]\w*(?=\h*(?:[{:]|\+?=)))|(\b(?:true|false|\d+)\b))re"));
+            return;
+        }
         const bool shell = language == EditorLanguage::Shell;
         const QString words = shell
                                       ? QStringLiteral("if|then|else|elif|fi|for|while|until|do|done|case|in|esac|function|return|"

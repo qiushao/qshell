@@ -47,6 +47,9 @@ FunctionQuery functionQuery(EditorLanguage language) {
         case EditorLanguage::Ini:
         case EditorLanguage::Json:
         case EditorLanguage::Xml:
+        case EditorLanguage::CMake:
+        case EditorLanguage::Makefile:
+        case EditorLanguage::Blueprint:
         case EditorLanguage::PlainText: return {};
     }
     return {};
