@@ -4,6 +4,7 @@
 #include "core/RemoteFileAccess.h"
 #include <QDialog>
 #include <QPointer>
+#include <optional>
 
 class QLabel;
 class QMenu;
@@ -14,14 +15,14 @@ class SSHTerminal;
 class SftpTextEditor : public QDialog {
     Q_OBJECT
 public:
-    static void openFile(SSHTerminal *terminal, const QByteArray &path, bool showBlame = false);
-    static void openFile(RemoteFileAccess *access, const QByteArray &path, bool showBlame = false);
+    static void openFile(SSHTerminal *terminal, const QByteArray &path, std::optional<Vcs> blame = {});
+    static void openFile(RemoteFileAccess *access, const QByteArray &path, std::optional<Vcs> blame = {});
 
 protected:
     void reject() override;
 
 private:
-    SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, bool showBlame);
+    SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, std::optional<Vcs> blame);
     ~SftpTextEditor() override;
     void transferFinished(quint64 id,
                           const QByteArray &data,
@@ -33,11 +34,12 @@ private:
     void reload();
     void save();
     void updateSaveButton();
-    void populateGitMenu(QMenu *menu);
-    void toggleBlame();
+    void populateVcsMenus(QMenu *menu);
+    void closeBlame();
+    void toggleBlame(Vcs vcs);
     void loadBlame();
-    void ensureBlameShown();
-    [[nodiscard]] bool confirmUnsavedBeforeGitAction(const QString &actionTitle);
+    void ensureBlameShown(Vcs vcs);
+    [[nodiscard]] bool confirmUnsaved(const QString &actionTitle, const QString &vcs);
     [[nodiscard]] QString limitExceededText() const;
 
     QPointer<RemoteFileAccess> access_;
@@ -55,7 +57,7 @@ private:
     bool saving_ = false;
     bool closeAfterSave_ = false;
     bool unconfirmedSave_ = false;
-    bool pendingBlame_ = false;
+    std::optional<Vcs> blame_;
     quint64 blameRequestToken_ = 0;
 };
 

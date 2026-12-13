@@ -4,7 +4,8 @@ void RemoteFileAccess::cancelRequest(quint64 requestId) {
     Q_UNUSED(requestId);
 }
 
-void RemoteFileAccess::executeGitCommand(const QByteArray &workingDirectory,
+void RemoteFileAccess::executeVcsCommand(Vcs vcs,
+                                         const QByteArray &workingDirectory,
                                          const QStringList &arguments,
                                          QObject *context,
                                          const std::function<void(const RemoteCommandResult &)> &callback) {
@@ -13,7 +14,7 @@ void RemoteFileAccess::executeGitCommand(const QByteArray &workingDirectory,
     Q_UNUSED(context);
     if (callback) {
         RemoteCommandResult result;
-        result.transportError = tr("Git commands are not supported in this session.");
+        result.transportError = tr("%1 commands are not supported in this session.").arg(vcs == Vcs::Git ? "Git" : "SVN");
         callback(result);
     }
 }

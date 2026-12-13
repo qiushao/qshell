@@ -1781,6 +1781,10 @@ Remove the old entry from:
             <source>Annotate with Git Blame</source>
             <translation>使用 Git Blame 标注</translation>
         </message>
+        <message>
+            <source>Annotate with SVN Blame</source>
+            <translation>使用 SVN Blame 标注</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -1948,12 +1952,44 @@ Remove the old entry from:
             <translation>该文件不在 Git 仓库中。</translation>
         </message>
         <message>
-            <source>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+            <source>This file has unsaved changes in the editor. %1 operates on the saved file on disk.
 
 Continue using the saved file on disk?</source>
-            <translation>当前编辑器中有未保存的修改。Git 操作将作用于磁盘上已保存的文件。
+            <translation>当前编辑器中有未保存的修改。%1 操作将作用于磁盘上已保存的文件。
 
 是否继续使用磁盘上的文件？</translation>
+        </message>
+        <message>
+            <source>Annotate with SVN Blame</source>
+            <translation>使用 SVN Blame 标注</translation>
+        </message>
+        <message>
+            <source>SVN Commit</source>
+            <translation>SVN 提交</translation>
+        </message>
+        <message>
+            <source>SVN Add</source>
+            <translation>SVN 添加</translation>
+        </message>
+        <message>
+            <source>Added to SVN.</source>
+            <translation>已添加到 SVN。</translation>
+        </message>
+        <message>
+            <source>Rolled back on disk. Unsaved editor changes were kept.</source>
+            <translation>已回滚磁盘文件，编辑器中未保存的修改已保留。</translation>
+        </message>
+        <message>
+            <source>Loading SVN Blame…</source>
+            <translation>正在加载 SVN Blame…</translation>
+        </message>
+        <message>
+            <source>SVN Blame</source>
+            <translation>SVN Blame</translation>
+        </message>
+        <message>
+            <source>SVN Blame · %1</source>
+            <translation>SVN Blame · %1</translation>
         </message>
     </context>
     <context>
@@ -2309,24 +2345,111 @@ Click to view commit</source>
     <context>
         <name>RemoteFileAccess</name>
         <message>
-            <source>Git commands are not supported in this session.</source>
-            <translation>当前会话不支持 Git 命令。</translation>
+            <source>%1 commands are not supported in this session.</source>
+            <translation>当前会话不支持 %1 命令。</translation>
         </message>
         <message>
             <source>Session is disconnected.</source>
             <translation>会话已断开连接。</translation>
         </message>
         <message>
-            <source>Git process terminated abnormally.</source>
-            <translation>Git 进程异常终止。</translation>
+            <source>%1 process terminated abnormally.</source>
+            <translation>%1 进程异常终止。</translation>
         </message>
         <message>
-            <source>Failed to start git: %1</source>
-            <translation>无法启动 git：%1</translation>
+            <source>Failed to start %1: %2</source>
+            <translation>无法启动 %1：%2</translation>
         </message>
         <message>
             <source>SSH session is disconnected.</source>
             <translation>SSH 会话已断开连接。</translation>
+        </message>
+    </context>
+    <context>
+        <name>SvnActions</name>
+        <message>
+            <source>Added to SVN.</source>
+            <translation>已添加到 SVN。</translation>
+        </message>
+        <message>
+            <source>SVN command failed (exit code %1).</source>
+            <translation>SVN 命令失败（退出码 %1）。</translation>
+        </message>
+        <message>
+            <source>SVN output is too large. Select a smaller scope.</source>
+            <translation>SVN 输出过大，请缩小选择范围。</translation>
+        </message>
+        <message>
+            <source>Working copy</source>
+            <translation>工作副本</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>没有差异。</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>关闭</translation>
+        </message>
+        <message>
+            <source>SVN Diff</source>
+            <translation>SVN 差异</translation>
+        </message>
+        <message>
+            <source>SVN Commit</source>
+            <translation>SVN 提交</translation>
+        </message>
+        <message>
+            <source>Commit message</source>
+            <translation>提交说明</translation>
+        </message>
+        <message>
+            <source>SVN Rollback</source>
+            <translation>SVN 回滚</translation>
+        </message>
+        <message>
+            <source>Rollback will discard local changes to the checked paths.</source>
+            <translation>回滚会丢弃勾选路径的本地修改。</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>提交</translation>
+        </message>
+        <message>
+            <source>Rollback</source>
+            <translation>回滚</translation>
+        </message>
+        <message>
+            <source>No versioned changes. Use Add for new files.</source>
+            <translation>没有已纳入版本控制的修改。新文件请先使用“添加”。</translation>
+        </message>
+        <message>
+            <source>Discard changes to %1 checked paths?</source>
+            <translation>确定丢弃勾选的 %1 个路径的修改吗？</translation>
+        </message>
+        <message>
+            <source>SVN History - %1</source>
+            <translation>SVN 历史记录 - %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>加载更多</translation>
+        </message>
+        <message>
+            <source>SVN History - %1 (lines %2–%3)</source>
+            <translation>SVN 历史记录 - %1（第 %2–%3 行）</translation>
+        </message>
+        <message>
+            <source>No matching revisions on this page.</source>
+            <translation>本页没有匹配的修订版本。</translation>
+        </message>
+        <message>
+            <source>Editor (Unsaved)</source>
+            <translation>编辑器（未保存）</translation>
+        </message>
+        <message>
+            <source>Uncommitted</source>
+            <translation>未提交</translation>
         </message>
     </context>
     <context>

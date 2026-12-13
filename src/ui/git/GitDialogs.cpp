@@ -821,7 +821,7 @@ void showPathDiff(QWidget *parent,
                   RemoteFileAccess *access,
                   const QByteArray &path,
                   bool isDirectory) {
-    if (access == nullptr || !access->supportsGit()) {
+    if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, isDirectory);
@@ -868,7 +868,7 @@ void showEditorDiff(QWidget *parent,
         showPathDiff(parent, access, path, false);
         return;
     }
-    if (access == nullptr || !access->supportsGit()) {
+    if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, false);
@@ -913,7 +913,7 @@ void showPathHistory(QWidget *parent,
                      RemoteFileAccess *access,
                      const QByteArray &path,
                      bool isDirectory) {
-    if (access == nullptr || !access->supportsGit()) {
+    if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, isDirectory);
@@ -934,7 +934,7 @@ void showSelectionHistory(QWidget *parent,
                           const QByteArray &path,
                           int startLine,
                           int endLine) {
-    if (access == nullptr || !access->supportsGit()) {
+    if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, false);
@@ -959,7 +959,7 @@ void showCommitDetails(QWidget *parent,
                        RemoteFileAccess *access,
                        const QByteArray &filePath,
                        const QString &commitHash) {
-    if (access == nullptr || !access->supportsGit() || commitHash.isEmpty()) {
+    if (access == nullptr || !access->supportsVersionControl() || commitHash.isEmpty()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(filePath, false);
@@ -980,7 +980,7 @@ void addPaths(QWidget *parent,
               const QList<QByteArray> &paths,
               bool firstIsDirectory,
               const std::function<void(const QString &statusText)> &onSuccess) {
-    if (access == nullptr || !access->supportsGit() || paths.isEmpty()) {
+    if (access == nullptr || !access->supportsVersionControl() || paths.isEmpty()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(paths.first(), firstIsDirectory);
@@ -1013,7 +1013,7 @@ void openCommitDialog(QWidget *parent,
                       const QList<QByteArray> &paths,
                       bool firstIsDirectory,
                       const std::function<void()> &onCommitted) {
-    if (access == nullptr || !access->supportsGit() || paths.isEmpty()) {
+    if (access == nullptr || !access->supportsVersionControl() || paths.isEmpty()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(paths.first(), firstIsDirectory);
@@ -1038,7 +1038,7 @@ void rollbackPaths(QWidget *parent,
                    const QList<QByteArray> &paths,
                    bool firstIsDirectory,
                    const std::function<void()> &onRolledBack) {
-    if (access == nullptr || !access->supportsGit() || paths.isEmpty()) {
+    if (access == nullptr || !access->supportsVersionControl() || paths.isEmpty()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(paths.first(), firstIsDirectory);

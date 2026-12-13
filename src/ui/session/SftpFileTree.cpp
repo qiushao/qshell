@@ -2,6 +2,7 @@
 #include "SftpFileJob.h"
 #include "SftpTextEditor.h"
 #include "ui/git/GitDialogs.h"
+#include "ui/svn/SvnActions.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
@@ -652,59 +653,81 @@ void SftpFileTree::showMenu(const QPoint &position) {
         action(tr("Open in terminal"), valid && !directory.isEmpty(), [this, directory] { openInTerminal(directory); });
         menu->addSeparator();
     }
-    if (valid && access_ != nullptr && access_->supportsGit() && access_->isAvailable()) {
+    if (valid && access_ != nullptr && access_->supportsVersionControl() && access_->isAvailable()) {
         const bool isDirectory = item != nullptr && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
-        const auto gitSelected = selectedEntries();
-        QList<QByteArray> gitPaths;
+        const auto selected = selectedEntries();
+        QList<QByteArray> paths;
         bool firstGitIsDirectory = isDirectory;
-        if (!gitSelected.isEmpty()) {
-            for (const auto &itemIndex : gitSelected) {
+        if (!selected.isEmpty()) {
+            for (const auto &itemIndex : selected) {
                 if (itemIndex.isValid()) {
-                    if (gitPaths.isEmpty()) {
+                    if (paths.isEmpty()) {
                         auto *firstItem = tree_->itemFromIndex(itemIndex);
                         firstGitIsDirectory = firstItem != nullptr &&
                                               firstItem->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
                     }
-                    gitPaths.append(itemIndex.data(PathRole).toByteArray());
+                    paths.append(itemIndex.data(PathRole).toByteArray());
                 }
             }
         } else if (!path.isEmpty()) {
-            gitPaths.append(path);
+            paths.append(path);
         }
-        const bool hasGitPaths = !gitPaths.isEmpty();
-        const bool singleGitTarget = gitPaths.size() == 1;
-        const bool singleGitFile = singleGitTarget && !isDirectory && entry;
+        const bool hasPaths = !paths.isEmpty();
+        const bool singleTarget = paths.size() == 1;
+        const bool singleFile = singleTarget && !isDirectory && entry;
         auto *gitMenu = menu->addMenu(tr("Git"));
-        auto gitAction = [&](const QString &text, bool enabled, auto callback) {
-            auto *act = gitMenu->addAction(text, this, [this, callback] {
-                if (access_ != nullptr && access_->supportsGit() && access_->isAvailable() && !job_) {
+        auto vcsAction = [&](QMenu *submenu, const QString &text, bool enabled, auto callback) {
+            auto *act = submenu->addAction(text, this, [this, callback] {
+                if (access_ != nullptr && access_->supportsVersionControl() && access_->isAvailable() && !job_) {
                     callback();
                 }
             });
             act->setEnabled(enabled && !job_);
         };
-        gitAction(tr("Commit…"), hasGitPaths, [this, gitPaths, firstGitIsDirectory, directory]() {
-            GitActions::openCommitDialog(this, access_, gitPaths, firstGitIsDirectory, [this, directory]() {
+        vcsAction(gitMenu, tr("Commit…"), hasPaths, [this, paths, firstGitIsDirectory, directory]() {
+            GitActions::openCommitDialog(this, access_, paths, firstGitIsDirectory, [this, directory]() {
                 refresh(directory);
             });
         });
-        gitAction(tr("Add"), hasGitPaths, [this, gitPaths, firstGitIsDirectory]() {
-            GitActions::addPaths(this, access_, gitPaths, firstGitIsDirectory);
+        vcsAction(gitMenu, tr("Add"), hasPaths, [this, paths, firstGitIsDirectory]() {
+            GitActions::addPaths(this, access_, paths, firstGitIsDirectory);
         });
-        gitAction(tr("Rollback…"), hasGitPaths, [this, gitPaths, firstGitIsDirectory, directory]() {
-            GitActions::rollbackPaths(this, access_, gitPaths, firstGitIsDirectory, [this, directory]() {
+        vcsAction(gitMenu, tr("Rollback…"), hasPaths, [this, paths, firstGitIsDirectory, directory]() {
+            GitActions::rollbackPaths(this, access_, paths, firstGitIsDirectory, [this, directory]() {
                 refresh(directory);
             });
         });
         gitMenu->addSeparator();
-        gitAction(tr("Show Diff"), singleGitTarget, [this, path, isDirectory]() {
+        vcsAction(gitMenu, tr("Show Diff"), singleTarget, [this, path, isDirectory]() {
             GitActions::showPathDiff(this, access_, path, isDirectory);
         });
-        gitAction(tr("Show History"), singleGitTarget, [this, path, isDirectory]() {
+        vcsAction(gitMenu, tr("Show History"), singleTarget, [this, path, isDirectory]() {
             GitActions::showPathHistory(this, access_, path, isDirectory);
         });
-        gitAction(tr("Annotate with Git Blame"), singleGitFile, [this, path]() {
-            SftpTextEditor::openFile(access_, path, true);
+        vcsAction(gitMenu, tr("Annotate with Git Blame"), singleFile, [this, path]() {
+            SftpTextEditor::openFile(access_, path, Vcs::Git);
+        });
+
+        auto *svnMenu = menu->addMenu(QStringLiteral("SVN"));
+        auto refreshDirectory = [this, directory] { refresh(directory); };
+        vcsAction(svnMenu, tr("Commit…"), hasPaths, [this, paths, refreshDirectory] {
+            SvnActions::showChanges(this, access_, paths, SvnActions::ChangeAction::Commit, refreshDirectory);
+        });
+        vcsAction(svnMenu, tr("Add"), hasPaths, [this, paths] {
+            SvnActions::addPaths(this, access_, paths);
+        });
+        vcsAction(svnMenu, tr("Rollback…"), hasPaths, [this, paths, refreshDirectory] {
+            SvnActions::showChanges(this, access_, paths, SvnActions::ChangeAction::Revert, refreshDirectory);
+        });
+        svnMenu->addSeparator();
+        vcsAction(svnMenu, tr("Show Diff"), singleTarget, [this, path] {
+            SvnActions::showChanges(this, access_, {path}, SvnActions::ChangeAction::Diff);
+        });
+        vcsAction(svnMenu, tr("Show History"), singleTarget, [this, path] {
+            SvnActions::showHistory(this, access_, path);
+        });
+        vcsAction(svnMenu, tr("Annotate with SVN Blame"), singleFile, [this, path] {
+            SftpTextEditor::openFile(access_, path, Vcs::Svn);
         });
         menu->addSeparator();
     }

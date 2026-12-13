@@ -87,11 +87,12 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool supportsGit() const override {
+    [[nodiscard]] bool supportsVersionControl() const override {
         return true;
     }
 
-    void executeGitCommand(const QByteArray &workingDirectory,
+    void executeVcsCommand(Vcs vcs,
+                           const QByteArray &workingDirectory,
                            const QStringList &arguments,
                            QObject *context,
                            const std::function<void(const RemoteCommandResult &)> &callback) override {
@@ -108,7 +109,7 @@ public:
         if (!workingDirectory.isEmpty()) {
             command += "cd -- " + shellSingleQuote(workingDirectory) + " && ";
         }
-        command += "GIT_TERMINAL_PROMPT=0 git -c core.quotepath=false";
+        command += vcs == Vcs::Git ? "GIT_TERMINAL_PROMPT=0 git -c core.quotepath=false" : "svn --non-interactive";
         for (const QString &arg : arguments) {
             command += ' ';
             command += shellSingleQuote(arg.toUtf8());

@@ -3,6 +3,7 @@
 #include "ui/InterfaceTheme.h"
 #include "ui/git/GitClient.h"
 #include "ui/git/GitDialogs.h"
+#include "ui/svn/SvnActions.h"
 #include "EditorFindDialog.h"
 #include "PlainTextEditor.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -243,14 +244,14 @@ struct LineEnding : QTextBlockUserData {
 };
 }// namespace
 
-void SftpTextEditor::openFile(SSHTerminal *terminal, const QByteArray &path, bool showBlame) {
+void SftpTextEditor::openFile(SSHTerminal *terminal, const QByteArray &path, std::optional<Vcs> blame) {
     if (terminal == nullptr) {
         return;
     }
-    openFile(terminal->remoteFileAccess(), path, showBlame);
+    openFile(terminal->remoteFileAccess(), path, blame);
 }
 
-void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path, bool showBlame) {
+void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path, std::optional<Vcs> blame) {
     if (access == nullptr || !access->isAvailable()) {
         return;
     }
@@ -262,23 +263,23 @@ void SftpTextEditor::openFile(RemoteFileAccess *access, const QByteArray &path, 
             existing->setWindowState(existing->windowState() & ~Qt::WindowMinimized);
             existing->raise();
             existing->activateWindow();
-            if (showBlame) {
-                existing->ensureBlameShown();
+            if (blame) {
+                existing->ensureBlameShown(*blame);
             }
             return;
         }
     }
-    (new SftpTextEditor(access, path, showBlame))->show();
+    (new SftpTextEditor(access, path, blame))->show();
 }
 
-SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, bool showBlame)
+SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path, std::optional<Vcs> blame)
     : QDialog(nullptr, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                        Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
       access_(access),
       sessionIdentity_(access != nullptr ? access->sessionIdentity() : nullptr),
       path_(path),
       maxEditorBytes_(access != nullptr ? access->maxEditorBytes() : SSHTerminal::maxEditorBytes),
-      pendingBlame_(showBlame) {
+      blame_(blame) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QString::fromUtf8(path) + QStringLiteral("[*]"));
     resize(800, 560);
@@ -287,15 +288,17 @@ SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path,
     editor_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
     editor_->setReadOnly(true);
-    editor_->setContextMenuExtender([this](QMenu *menu) { populateGitMenu(menu); });
+    editor_->setContextMenuExtender([this](QMenu *menu) { populateVcsMenus(menu); });
     connect(editor_, &PlainTextEditor::blameCommitActivated, this, [this](const QString &commitHash) {
-        if (access_ != nullptr && access_->supportsGit()) {
-            GitActions::showCommitDetails(this, access_, path_, commitHash);
+        if (access_ != nullptr && access_->supportsVersionControl()) {
+            if (blame_ == Vcs::Svn) {
+                SvnActions::showHistory(this, access_, path_, commitHash);
+            } else {
+                GitActions::showCommitDetails(this, access_, path_, commitHash);
+            }
         }
     });
-    connect(editor_, &PlainTextEditor::closeBlameRequested, this, [this]() {
-        editor_->clearBlameAnnotations();
-    });
+    connect(editor_, &PlainTextEditor::closeBlameRequested, this, &SftpTextEditor::closeBlame);
     layout->addWidget(editor_);
     auto *bar = DialogLayout::footer(this);
     status_ = new QLabel(tr("Loading…"), this);
@@ -458,8 +461,7 @@ void SftpTextEditor::transferFinished(quint64 id,
         editor_->document()->setModified(false);
         setWindowModified(false);
         status_->setText(QString::fromLatin1(encoding_));
-        if (pendingBlame_ || editor_->isBlameActive()) {
-            pendingBlame_ = false;
+        if (blame_) {
             loadBlame();
         }
     } else {
@@ -480,27 +482,27 @@ void SftpTextEditor::reload() {
     request_ = access_->readFile(path_);
 }
 
-bool SftpTextEditor::confirmUnsavedBeforeGitAction(const QString &actionTitle) {
+bool SftpTextEditor::confirmUnsaved(const QString &actionTitle, const QString &vcs) {
     if (!editor_->document()->isModified()) {
         return true;
     }
     const auto choice = QMessageBox::question(
             this, actionTitle,
-            tr("This file has unsaved changes in the editor. Git operates on the saved file on disk.\n\n"
-               "Continue using the saved file on disk?"),
+            tr("This file has unsaved changes in the editor. %1 operates on the saved file on disk.\n\n"
+               "Continue using the saved file on disk?").arg(vcs),
             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     return choice == QMessageBox::Yes;
 }
 
-void SftpTextEditor::populateGitMenu(QMenu *menu) {
-    if (menu == nullptr || access_ == nullptr || !access_->supportsGit() || !access_->isAvailable() || loading_) {
+void SftpTextEditor::populateVcsMenus(QMenu *menu) {
+    if (menu == nullptr || access_ == nullptr || !access_->supportsVersionControl() || !access_->isAvailable() || loading_) {
         return;
     }
     menu->addSeparator();
     auto *gitMenu = menu->addMenu(tr("Git"));
 
     gitMenu->addAction(tr("Commit…"), this, [this]() {
-        if (!confirmUnsavedBeforeGitAction(tr("Git Commit"))) {
+        if (!confirmUnsaved(tr("Git Commit"), "Git")) {
             return;
         }
         GitActions::openCommitDialog(this, access_, {path_}, false, [this]() {
@@ -512,7 +514,7 @@ void SftpTextEditor::populateGitMenu(QMenu *menu) {
     });
 
     gitMenu->addAction(tr("Add"), this, [this]() {
-        if (!confirmUnsavedBeforeGitAction(tr("Git Add"))) {
+        if (!confirmUnsaved(tr("Git Add"), "Git")) {
             return;
         }
         GitActions::addPaths(this, access_, {path_}, false, [this](const QString &msg) {
@@ -542,35 +544,89 @@ void SftpTextEditor::populateGitMenu(QMenu *menu) {
     });
     selectionHistory->setEnabled(editor_->textCursor().hasSelection());
 
-    auto *blameAction = gitMenu->addAction(tr("Annotate with Git Blame"), this, &SftpTextEditor::toggleBlame);
+    auto *blameAction = gitMenu->addAction(tr("Annotate with Git Blame"), this, [this] { toggleBlame(Vcs::Git); });
     blameAction->setCheckable(true);
-    blameAction->setChecked(editor_->isBlameActive());
+    blameAction->setChecked(blame_ == Vcs::Git && editor_->isBlameActive());
+
+    auto *svnMenu = menu->addMenu(QStringLiteral("SVN"));
+    svnMenu->addAction(tr("Commit…"), this, [this] {
+        if (!confirmUnsaved(tr("SVN Commit"), "SVN")) return;
+        SvnActions::showChanges(this, access_, {path_}, SvnActions::ChangeAction::Commit, [this] {
+            status_->setText(tr("Committed."));
+            if (editor_->isBlameActive()) loadBlame();
+        });
+    });
+    svnMenu->addAction(tr("Add"), this, [this] {
+        if (!confirmUnsaved(tr("SVN Add"), "SVN")) return;
+        SvnActions::addPaths(this, access_, {path_}, [this] { status_->setText(tr("Added to SVN.")); });
+    });
+    svnMenu->addAction(tr("Rollback…"), this, [this] {
+        SvnActions::showChanges(this, access_, {path_}, SvnActions::ChangeAction::Revert, [this] {
+            if (!editor_->document()->isModified()) reload();
+            else status_->setText(tr("Rolled back on disk. Unsaved editor changes were kept."));
+        });
+    });
+    svnMenu->addSeparator();
+    svnMenu->addAction(tr("Show Diff"), this, [this] {
+        if (editor_->document()->isModified()) {
+            SvnActions::showEditorDiff(this, access_, path_, editor_->toPlainText(), encoding_);
+        } else {
+            SvnActions::showChanges(this, access_, {path_}, SvnActions::ChangeAction::Diff);
+        }
+    });
+    svnMenu->addAction(tr("Show History"), this, [this] { SvnActions::showHistory(this, access_, path_); });
+    auto *svnSelection = svnMenu->addAction(tr("Show History for Selection"), this, [this] {
+        const auto [startLine, endLine] = editor_->selectedLineRange();
+        SvnActions::showSelectionHistory(this, access_, path_, startLine, endLine);
+    });
+    svnSelection->setEnabled(editor_->textCursor().hasSelection() && !editor_->document()->isModified());
+
+    auto *svnBlame = svnMenu->addAction(tr("Annotate with SVN Blame"), this, [this] { toggleBlame(Vcs::Svn); });
+    svnBlame->setCheckable(true);
+    svnBlame->setChecked(blame_ == Vcs::Svn && editor_->isBlameActive());
 }
 
-void SftpTextEditor::toggleBlame() {
-    if (editor_->isBlameActive()) {
-        ++blameRequestToken_;
-        editor_->clearBlameAnnotations();
-        return;
-    }
-    loadBlame();
+void SftpTextEditor::closeBlame() {
+    ++blameRequestToken_;
+    blame_.reset();
+    editor_->clearBlameAnnotations();
+    status_->setText(QString::fromLatin1(encoding_));
 }
 
-void SftpTextEditor::ensureBlameShown() {
-    if (loading_) {
-        pendingBlame_ = true;
+void SftpTextEditor::toggleBlame(Vcs vcs) {
+    if (blame_ == vcs && editor_->isBlameActive()) {
+        closeBlame();
         return;
     }
-    if (!editor_->isBlameActive()) {
-        loadBlame();
-    }
+    ensureBlameShown(vcs);
+}
+
+void SftpTextEditor::ensureBlameShown(Vcs vcs) {
+    if (blame_ == vcs && editor_->isBlameActive()) return;
+    editor_->clearBlameAnnotations();
+    blame_ = vcs;
+    if (!loading_) loadBlame();
 }
 
 void SftpTextEditor::loadBlame() {
-    if (access_ == nullptr || !access_->supportsGit() || !access_->isAvailable()) {
+    if (!blame_ || access_ == nullptr || !access_->supportsVersionControl() || !access_->isAvailable()) {
         return;
     }
     const quint64 token = ++blameRequestToken_;
+    if (blame_ == Vcs::Svn) {
+        status_->setText(tr("Loading SVN Blame…"));
+        SvnActions::fetchBlame(this, access_, path_, [this, token](const auto &lines, const QString &error) {
+            if (token != blameRequestToken_) return;
+            if (!error.isEmpty()) {
+                status_->setText(QString::fromLatin1(encoding_));
+                QMessageBox::warning(this, tr("SVN Blame"), error);
+                return;
+            }
+            editor_->setBlameAnnotations(lines);
+            status_->setText(tr("SVN Blame · %1").arg(QString::fromLatin1(encoding_)));
+        });
+        return;
+    }
     status_->setText(tr("Loading Git Blame…"));
     const QByteArray workDir = GitClient::workingDirectoryForPath(path_, false);
     GitClient::resolveRepoRoot(

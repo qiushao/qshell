@@ -1,0 +1,20 @@
+#pragma once
+
+#include "core/RemoteFileAccess.h"
+#include "ui/session/PlainTextEditor.h"
+
+namespace SvnActions {
+
+enum class ChangeAction { Commit, Revert, Diff };
+
+void showChanges(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,
+                 ChangeAction action, const std::function<void()> &onSuccess = {});
+void addPaths(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,
+              const std::function<void()> &onSuccess = {});
+void showEditorDiff(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &text, const QByteArray &encoding);
+void showHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &revision = {});
+void showSelectionHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first, int last);
+void fetchBlame(QWidget *parent, RemoteFileAccess *access, const QByteArray &path,
+                const std::function<void(const QList<PlainTextEditor::BlameAnnotation> &, const QString &)> &callback);
+
+} // namespace SvnActions

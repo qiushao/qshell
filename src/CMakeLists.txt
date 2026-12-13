@@ -71,6 +71,8 @@ set(SRC_FILES main.cpp
         ui/git/GitDiffView.cpp
         ui/git/GitDialogs.h
         ui/git/GitDialogs.cpp
+        ui/svn/SvnActions.h
+        ui/svn/SvnActions.cpp
         ui/session/SessionTabWidget.cpp
         ui/session/SessionTreeWidget.cpp
         ui/session/SessionEditDialog.cpp

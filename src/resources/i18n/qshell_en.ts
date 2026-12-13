@@ -1781,6 +1781,10 @@ Remove the old entry from:
             <source>Annotate with Git Blame</source>
             <translation>Annotate with Git Blame</translation>
         </message>
+        <message>
+            <source>Annotate with SVN Blame</source>
+            <translation>Annotate with SVN Blame</translation>
+        </message>
     </context>
     <context>
         <name>SftpFileJob</name>
@@ -1948,12 +1952,44 @@ Remove the old entry from:
             <translation>File is outside the Git repository.</translation>
         </message>
         <message>
-            <source>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+            <source>This file has unsaved changes in the editor. %1 operates on the saved file on disk.
 
 Continue using the saved file on disk?</source>
-            <translation>This file has unsaved changes in the editor. Git operates on the saved file on disk.
+            <translation>This file has unsaved changes in the editor. %1 operates on the saved file on disk.
 
 Continue using the saved file on disk?</translation>
+        </message>
+        <message>
+            <source>Annotate with SVN Blame</source>
+            <translation>Annotate with SVN Blame</translation>
+        </message>
+        <message>
+            <source>SVN Commit</source>
+            <translation>SVN Commit</translation>
+        </message>
+        <message>
+            <source>SVN Add</source>
+            <translation>SVN Add</translation>
+        </message>
+        <message>
+            <source>Added to SVN.</source>
+            <translation>Added to SVN.</translation>
+        </message>
+        <message>
+            <source>Rolled back on disk. Unsaved editor changes were kept.</source>
+            <translation>Rolled back on disk. Unsaved editor changes were kept.</translation>
+        </message>
+        <message>
+            <source>Loading SVN Blame…</source>
+            <translation>Loading SVN Blame…</translation>
+        </message>
+        <message>
+            <source>SVN Blame</source>
+            <translation>SVN Blame</translation>
+        </message>
+        <message>
+            <source>SVN Blame · %1</source>
+            <translation>SVN Blame · %1</translation>
         </message>
     </context>
     <context>
@@ -2309,24 +2345,111 @@ Click to view commit</translation>
     <context>
         <name>RemoteFileAccess</name>
         <message>
-            <source>Git commands are not supported in this session.</source>
-            <translation>Git commands are not supported in this session.</translation>
+            <source>%1 commands are not supported in this session.</source>
+            <translation>%1 commands are not supported in this session.</translation>
         </message>
         <message>
             <source>Session is disconnected.</source>
             <translation>Session is disconnected.</translation>
         </message>
         <message>
-            <source>Git process terminated abnormally.</source>
-            <translation>Git process terminated abnormally.</translation>
+            <source>%1 process terminated abnormally.</source>
+            <translation>%1 process terminated abnormally.</translation>
         </message>
         <message>
-            <source>Failed to start git: %1</source>
-            <translation>Failed to start git: %1</translation>
+            <source>Failed to start %1: %2</source>
+            <translation>Failed to start %1: %2</translation>
         </message>
         <message>
             <source>SSH session is disconnected.</source>
             <translation>SSH session is disconnected.</translation>
+        </message>
+    </context>
+    <context>
+        <name>SvnActions</name>
+        <message>
+            <source>Added to SVN.</source>
+            <translation>Added to SVN.</translation>
+        </message>
+        <message>
+            <source>SVN command failed (exit code %1).</source>
+            <translation>SVN command failed (exit code %1).</translation>
+        </message>
+        <message>
+            <source>SVN output is too large. Select a smaller scope.</source>
+            <translation>SVN output is too large. Select a smaller scope.</translation>
+        </message>
+        <message>
+            <source>Working copy</source>
+            <translation>Working copy</translation>
+        </message>
+        <message>
+            <source>No differences.</source>
+            <translation>No differences.</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>SVN Diff</source>
+            <translation>SVN Diff</translation>
+        </message>
+        <message>
+            <source>SVN Commit</source>
+            <translation>SVN Commit</translation>
+        </message>
+        <message>
+            <source>Commit message</source>
+            <translation>Commit message</translation>
+        </message>
+        <message>
+            <source>SVN Rollback</source>
+            <translation>SVN Rollback</translation>
+        </message>
+        <message>
+            <source>Rollback will discard local changes to the checked paths.</source>
+            <translation>Rollback will discard local changes to the checked paths.</translation>
+        </message>
+        <message>
+            <source>Commit</source>
+            <translation>Commit</translation>
+        </message>
+        <message>
+            <source>Rollback</source>
+            <translation>Rollback</translation>
+        </message>
+        <message>
+            <source>No versioned changes. Use Add for new files.</source>
+            <translation>No versioned changes. Use Add for new files.</translation>
+        </message>
+        <message>
+            <source>Discard changes to %1 checked paths?</source>
+            <translation>Discard changes to %1 checked paths?</translation>
+        </message>
+        <message>
+            <source>SVN History - %1</source>
+            <translation>SVN History - %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>Load more</translation>
+        </message>
+        <message>
+            <source>SVN History - %1 (lines %2–%3)</source>
+            <translation>SVN History - %1 (lines %2–%3)</translation>
+        </message>
+        <message>
+            <source>No matching revisions on this page.</source>
+            <translation>No matching revisions on this page.</translation>
+        </message>
+        <message>
+            <source>Editor (Unsaved)</source>
+            <translation>Editor (Unsaved)</translation>
+        </message>
+        <message>
+            <source>Uncommitted</source>
+            <translation>Uncommitted</translation>
         </message>
     </context>
     <context>

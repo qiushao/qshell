@@ -515,7 +515,7 @@ void resolveRepoRoot(RemoteFileAccess *access,
                      const QByteArray &workingDirectory,
                      QObject *context,
                      const std::function<void(const QByteArray &repoRoot, const QString &error)> &callback) {
-    if (access == nullptr || !access->supportsGit()) {
+    if (access == nullptr || !access->supportsVersionControl()) {
         if (callback) {
             callback({}, gitTr("Git commands are not supported in this session."));
         }
