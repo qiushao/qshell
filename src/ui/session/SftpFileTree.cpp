@@ -12,6 +12,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QScreen>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <cctype>
@@ -903,6 +904,21 @@ void SftpFileTree::showMenu(const QPoint &position) {
             SftpTextEditor::openFile(access_, path, Vcs::Svn);
         });
         menu->addSeparator();
+
+        gitMenu->menuAction()->setVisible(false);
+        svnMenu->menuAction()->setVisible(false);
+        auto showVcsMenu = [menu](QMenu *submenu) {
+            submenu->menuAction()->setVisible(true);
+            // Qt positions the popup before the asynchronous checks enlarge it.
+            const int overflow = menu->geometry().bottom() - menu->screen()->availableGeometry().bottom();
+            if (overflow > 0) menu->move(menu->x(), menu->y() - overflow);
+        };
+        GitClient::resolveRepoRoot(access_, directory, menu, [gitMenu, showVcsMenu](const QByteArray &root, const QString &) {
+            if (!root.isEmpty()) showVcsMenu(gitMenu);
+        });
+        SvnActions::checkWorkingCopy(menu, access_, directory, [svnMenu, showVcsMenu](bool inWorkingCopy) {
+            if (inWorkingCopy) showVcsMenu(svnMenu);
+        });
     }
     action(tr("Refresh"), hasBackend && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });
     menu->addAction(showHiddenAction_);

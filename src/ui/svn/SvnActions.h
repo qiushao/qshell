@@ -7,6 +7,8 @@ namespace SvnActions {
 
 enum class ChangeAction { Commit, Revert, Diff };
 
+void checkWorkingCopy(QObject *context, RemoteFileAccess *access, const QByteArray &directory,
+                      const std::function<void(bool)> &callback);
 void showChanges(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,
                  ChangeAction action, const std::function<void()> &onSuccess = {});
 void addPaths(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,

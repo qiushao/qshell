@@ -423,6 +423,13 @@ private:
 
 } // namespace
 
+void checkWorkingCopy(QObject *context, RemoteFileAccess *access, const QByteArray &directory,
+                      const std::function<void(bool)> &callback) {
+    // Unlike svn info, status also recognizes unversioned directories inside a working copy.
+    run(context, access, {"status", "--depth", "empty", "--", target(QString::fromUtf8(directory))},
+        [callback](const QByteArray &, const QString &error) { callback(error.isEmpty()); });
+}
+
 void showChanges(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,
                  ChangeAction action, const std::function<void()> &onSuccess) {
     if (paths.isEmpty()) return;
