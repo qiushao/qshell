@@ -180,6 +180,7 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
         sideLayout->setContentsMargins(0, 0, 0, 0);
         sideLayout->setSpacing(4);
         header = new QLabel(container);
+        header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         header->setTextInteractionFlags(Qt::TextSelectableByMouse);
         sideLayout->addWidget(header);
         pane = new GitInternal::DiffPane(container);
@@ -246,7 +247,9 @@ void GitDiffView::setDocument(const GitDiffDocument &document) {
     }
 
     leftHeader_->setText(document_.leftTitle);
+    leftHeader_->setToolTip(document_.leftTitle);
     rightHeader_->setText(document_.rightTitle);
+    rightHeader_->setToolTip(document_.rightTitle);
 
     QStringList leftLines;
     QStringList rightLines;

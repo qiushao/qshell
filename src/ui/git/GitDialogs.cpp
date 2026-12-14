@@ -338,6 +338,7 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     detailLayout->setContentsMargins(0, 6, 0, 0);
     detailLayout->setSpacing(6);
     commitDetails_ = new QLabel(detailContainer);
+    commitDetails_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     commitDetails_->setWordWrap(true);
     commitDetails_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     detailLayout->addWidget(commitDetails_);
