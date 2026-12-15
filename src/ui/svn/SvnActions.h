@@ -14,9 +14,10 @@ void showChanges(QWidget *parent, RemoteFileAccess *access, const QList<QByteArr
 void addPaths(QWidget *parent, RemoteFileAccess *access, const QList<QByteArray> &paths,
               const std::function<void()> &onSuccess = {});
 void showEditorDiff(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &text, const QByteArray &encoding);
-void showHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &revision = {});
+void showCommitDetails(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &revision);
 void showTreeHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path);
-void showSelectionHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first, int last);
+void showSelectionHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first, int last,
+                          const QString &unsavedText, const QByteArray &encoding);
 void fetchBlame(QWidget *parent, RemoteFileAccess *access, const QByteArray &path,
                 const std::function<void(const QList<PlainTextEditor::BlameAnnotation> &, const QString &)> &callback);
 

@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,7 +20,6 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QXmlStreamReader>
-#include <optional>
 #include <utility>
 
 namespace SvnActions {
@@ -48,7 +48,7 @@ void run(QObject *context, RemoteFileAccess *access, const QStringList &args,
         done({}, RemoteFileAccess::tr("Session is disconnected."));
         return;
     }
-    access->executeVcsCommand(Vcs::Svn, {}, args, context, [done](const RemoteCommandResult &result) {
+    auto complete = [context, access = QPointer(access), args, done](const RemoteCommandResult &result) {
         QString error = result.transportError;
         // svn status can return success with a warning for paths outside a working copy.
         if (error.isEmpty() && (result.exitCode != 0 || result.standardError.contains("W155007"))) {
@@ -58,10 +58,15 @@ void run(QObject *context, RemoteFileAccess *access, const QStringList &args,
             }
         }
         if (error.isEmpty() && result.standardOutputTruncated) {
+            // A full-file diff can exceed the SSH output limit. Retry with SVN's default context.
+            if (args.first() == "diff" && args.value(2) == "-x" && args.value(3) == "-U999999") {
+                return run(context, access, args.mid(0, 2) + args.mid(4), done);
+            }
             error = svnTr("SVN output is too large. Select a smaller scope.");
         }
         done(result.standardOutput, error);
-    });
+    };
+    access->executeVcsCommand(Vcs::Svn, {}, args, context, complete);
 }
 
 void notify(QWidget *parent, const QString &message, bool error = true) {
@@ -83,8 +88,13 @@ GitDiffDocument parseDiff(const QByteArray &data, const QString &revision) {
     for (const auto &part : parts) {
         if (part.isEmpty()) continue;
         const QString name = part.section('\n', 0, 0).trimmed();
-        doc.rows.append({GitDiffRow::Kind::HunkHeader, 0, 0, name, name});
         const QString path = name.startsWith("Index: ") ? name.mid(7) : name;
+        if (parts.size() == 1) {
+            doc.leftTitle += ": " + path;
+            doc.rightTitle += ": " + path;
+        } else {
+            doc.rows.append({GitDiffRow::Kind::HunkHeader, 0, 0, name, name});
+        }
         const qsizetype properties = part.indexOf("\n________");
         const auto diff = GitClient::parseUnifiedDiff(part.left(properties).toUtf8(), {}, {}, path);
         if (!diff.rows.isEmpty()) doc.filePaths.insert(static_cast<int>(doc.rows.size()), path);
@@ -119,7 +129,7 @@ public:
             diff_->setLoading();
             const auto path = item->data(Qt::UserRole).toString();
             // Local svn diff takes literal paths, without peg revisions.
-            run(this, access_, {"diff", "--internal-diff", "--depth", "empty", "--", path},
+            run(this, access_, {"diff", "--internal-diff", "-x", "-U999999", "--depth", "empty", "--", path},
                 [this, token = ++request_](const QByteArray &output, const QString &error) {
                     if (token != request_) return;
                     if (error.isEmpty()) diff_->setDocument(parseDiff(output, {}));
@@ -184,6 +194,10 @@ public:
             connect(files_, &QListWidget::itemChanged, this, &ChangeDialog::updateButton);
             updateButton();
         }
+        if (action_ == ChangeAction::Diff && files_->count() == 1) {
+            files_->hide();
+            setWindowTitle(svnTr("SVN Diff") + " - " + files_->item(0)->toolTip());
+        }
         files_->setCurrentRow(0);
         show();
     }
@@ -246,19 +260,12 @@ private:
     quint64 request_ = 0;
 };
 
-struct ChangedPath {
-    QString action;
-    QString path;
-    QString copyFromPath;
-    QString copyFromRev;
-};
-
 struct Revision {
     QString number;
     QString author;
     QString date;
     QString message;
-    QList<ChangedPath> paths;
+    QList<GitCommitFile> paths;
 };
 
 Revision readRevision(QXmlStreamReader &xml) {
@@ -275,10 +282,12 @@ Revision readRevision(QXmlStreamReader &xml) {
             while (xml.readNextStartElement()) {
                 if (xml.name() == u"path") {
                     const auto attrs = xml.attributes();
-                    ChangedPath changed;
-                    changed.action = attrs.value("action").toString();
-                    changed.copyFromPath = attrs.value("copyfrom-path").toString();
-                    changed.copyFromRev = attrs.value("copyfrom-rev").toString();
+                    GitCommitFile changed;
+                    changed.status = attrs.value("action").toString();
+                    changed.originalPath = attrs.value("copyfrom-path").toString();
+                    if (!changed.originalPath.isEmpty() && attrs.hasAttribute("copyfrom-rev")) {
+                        changed.originalPath += '@' + attrs.value("copyfrom-rev").toString();
+                    }
                     changed.path = xml.readElementText();
                     if (!changed.path.isEmpty()) {
                         rev.paths.append(std::move(changed));
@@ -294,13 +303,10 @@ Revision readRevision(QXmlStreamReader &xml) {
     return rev;
 }
 
-QString formatChangedPath(const ChangedPath &entry) {
-    const QString prefix = entry.action.isEmpty() ? QString() : QStringLiteral("[%1] ").arg(entry.action);
-    if (!entry.copyFromPath.isEmpty()) {
-        const QString source = entry.copyFromRev.isEmpty()
-                                       ? entry.copyFromPath
-                                       : QStringLiteral("%1@%2").arg(entry.copyFromPath, entry.copyFromRev);
-        return QStringLiteral("%1%2 -> %3").arg(prefix, source, entry.path);
+QString formatChangedPath(const GitCommitFile &entry) {
+    const QString prefix = entry.status.isEmpty() ? QString() : QStringLiteral("[%1] ").arg(entry.status);
+    if (!entry.originalPath.isEmpty()) {
+        return QStringLiteral("%1%2 -> %3").arg(prefix, entry.originalPath, entry.path);
     }
     return prefix + entry.path;
 }
@@ -314,20 +320,40 @@ QString formatRevisionHeader(const Revision &rev) {
     return text;
 }
 
-QString parseRepoRootUrl(const QByteArray &xmlData) {
+struct RepositoryInfo {
+    QString root;
+    QString path;
+};
+
+RepositoryInfo parseInfo(const QByteArray &xmlData) {
+    RepositoryInfo info;
     QXmlStreamReader xml(xmlData);
     while (!xml.atEnd()) {
         xml.readNext();
-        if (xml.isStartElement() && xml.name() == u"repository") {
-            while (xml.readNextStartElement()) {
-                if (xml.name() == u"root") {
-                    return xml.readElementText().trimmed();
-                }
-                xml.skipCurrentElement();
-            }
+        if (!xml.isStartElement()) continue;
+        if (xml.name() == u"root") info.root = xml.readElementText().trimmed();
+        if (xml.name() == u"relative-url") {
+            info.path = QUrl::fromPercentEncoding(xml.readElementText().mid(1).toUtf8());
         }
     }
-    return {};
+    return info;
+}
+
+void fetchRevision(QObject *context, RemoteFileAccess *access, const QString &path, const QString &number,
+                   const std::function<void(const Revision &, const QString &)> &done) {
+    run(context, access, {"log", "--xml", "-v", "-c", number, "--", target(path)},
+        [done](const QByteArray &output, const QString &error) {
+            if (!error.isEmpty()) return done({}, error);
+            QXmlStreamReader xml(output);
+            while (!xml.atEnd()) {
+                xml.readNext();
+                if (xml.isStartElement() && xml.name() == u"logentry") {
+                    const auto revision = readRevision(xml);
+                    return done(revision, xml.hasError() ? xml.errorString() : QString());
+                }
+            }
+            done({}, xml.hasError() ? xml.errorString() : svnTr("No file changes in this revision."));
+        });
 }
 
 QString buildSvnFileUrl(const QString &repoRootUrl, const QString &repoPath) {
@@ -342,29 +368,60 @@ QString buildSvnFileUrl(const QString &repoRootUrl, const QString &repoPath) {
     return root + QString::fromLatin1(QUrl::toPercentEncoding(path, "/"));
 }
 
+void fetchRevisionDiff(QObject *context, RemoteFileAccess *access, const QString &root, const QString &rev,
+                       const GitCommitFile &file, const GitDiffDialog::DiffCallback &done) {
+    if (root.isEmpty()) return done({}, svnTr("Unable to determine SVN repository root."));
+    const QString url = buildSvnFileUrl(root, file.path);
+    const auto previous = QString::number(qMax<qlonglong>(0, rev.toLongLong() - 1));
+    const QString peg = file.status == "D" ? previous : rev;
+    run(context, access,
+        {"diff", "--internal-diff", "-x", "-U999999", "--depth", "empty", "-c", rev, "--", url + '@' + peg},
+        [done, rev, previous, path = file.path](const QByteArray &output, const QString &error) {
+            if (!error.isEmpty()) return done({}, error);
+            GitDiffDocument doc = parseDiff(output, rev);
+            doc.leftTitle = QStringLiteral("r%1: %2").arg(previous, path);
+            doc.rightTitle = QStringLiteral("r%1: %2").arg(rev, path);
+            done(doc, {});
+        });
+}
+
 // Map a zero-based, half-open line range back through one revision's zero-context diff.
 // Walk hunks bottom-up so earlier hunks still use the original right-side line numbers.
 struct Selection {
     int begin;
     int end;
 
-    bool traceBack(const QString &patch) {
+    QString traceBack(const QString &patch) {
         static const QRegularExpression hunk(R"(^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@)",
                                              QRegularExpression::MultilineOption);
         QList<QRegularExpressionMatch> hunks;
         auto matches = hunk.globalMatch(patch);
         while (matches.hasNext()) hunks.prepend(matches.next());
-        bool touched = false;
+        QString touched;
+        qsizetype hunkEnd = patch.size();
         for (const auto &match : hunks) {
             const int removed = match.capturedStart(2) < 0 ? 1 : match.captured(2).toInt();
             const int added = match.capturedStart(4) < 0 ? 1 : match.captured(4).toInt();
             const int start = match.captured(3).toInt() - (added ? 1 : 0);
+            const auto hunkStart = match.capturedStart();
+            const auto length = hunkEnd - hunkStart;
+            hunkEnd = hunkStart;
             if (start >= end) continue;
             if (start + added <= begin) {
                 begin += removed - added;
                 end += removed - added;
             } else {
-                touched = true;
+                const QString block = patch.mid(hunkStart, length);
+                if (removed == 0 && (start < begin || start + added > end)) {
+                    // An initial import can add the entire file. Show just the selected lines.
+                    const int first = qMax(start, begin);
+                    const int last = qMin(start + added, end);
+                    const QString header = QStringLiteral("@@ -%1,0 +%2,%3 @@\n")
+                                                   .arg(match.captured(1)).arg(first + 1).arg(last - first);
+                    touched.prepend(header + block.section('\n', first - start + 1, last - start) + '\n');
+                } else {
+                    touched.prepend(block);
+                }
                 begin = qMin(begin, start);
                 end = qMax(end, start + added) + removed - added;
                 if (begin == end) break;
@@ -376,145 +433,19 @@ struct Selection {
 
 class HistoryDialog : public QDialog {
 public:
-    HistoryDialog(QWidget *parent, RemoteFileAccess *access, const QByteArray &path)
-        : QDialog(parent), access_(access), path_(QString::fromUtf8(path)) {
-        setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle(svnTr("SVN History - %1").arg(path_));
-        resize(1080, 680);
-        auto *body = DialogLayout::body(this);
-        auto *splitter = new QSplitter(Qt::Vertical, this);
-        list_ = new QListWidget(splitter);
-        diff_ = new GitDiffView(splitter);
-        diff_->setLoading();
-        splitter->setSizes({180, 440});
-        body->addWidget(splitter, 1);
-        auto *footer = DialogLayout::footer(this);
-        more_ = new QPushButton(svnTr("Load more"), this);
-        footer->addWidget(more_);
-        footer->addStretch();
-        auto *close = new QPushButton(svnTr("Close"), this);
-        footer->addWidget(close);
-        connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(more_, &QPushButton::clicked, this, [this] { loadPage(); });
-        connect(list_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
-            if (!item) return;
-            diff_->setLoading();
-            const auto rev = item->data(Qt::UserRole).toString();
-            run(this, access_, {"diff", "--internal-diff", "-c", rev, "--", target(path_)},
-                [this, rev, token = ++request_](const QByteArray &output, const QString &error) {
-                    if (token != request_) return;
-                    if (error.isEmpty()) diff_->setDocument(parseDiff(output, rev));
-                    else diff_->setMessage(error);
-                });
-        });
-    }
-
-    void loadPage(const QString &revision = {}) {
-        more_->setEnabled(false);
-        if (!revision.isEmpty()) {
-            next_.clear();
-            loadLog({"-c", revision});
-        } else if (!selection_) {
-            loadLog({"-l", QString::number(pageSize), "-r", next_ + ":1"});
-        } else {
-            run(this, access_, {"log", "-q", "--diff", "--internal-diff", "-x", "-U0", "-l",
-                                 QString::number(pageSize), "-r", next_ + ":1", "--", target(path_)},
-                [this](const QByteArray &output, const QString &error) {
-                    if (!error.isEmpty()) return fail(error);
-                    static const QRegularExpression header(R"(^r(\d+) \| )", QRegularExpression::MultilineOption);
-                    const QString log = QString::fromUtf8(output);
-                    auto matches = header.globalMatch(log);
-                    QStringList revisions;
-                    int count = 0;
-                    while (matches.hasNext() && selection_->begin < selection_->end) {
-                        const auto match = matches.next();
-                        const auto offset = match.capturedEnd();
-                        const auto end = matches.hasNext() ? matches.peekNext().capturedStart() : log.size();
-                        if (selection_->traceBack(log.mid(offset, end - offset))) revisions.append(match.captured(1));
-                        next_ = QString::number(match.captured(1).toLongLong() - 1);
-                        ++count;
-                    }
-                    if (count < pageSize || selection_->begin == selection_->end) next_.clear();
-                    if (revisions.isEmpty()) finishPage();
-                    else loadLog({"-c", revisions.join(',')});
-                });
-        }
-    }
-
-    void loadSelection(int first, int last) {
-        setWindowTitle(svnTr("SVN History - %1 (lines %2–%3)").arg(path_).arg(first).arg(last));
-        selection_ = Selection{first - 1, last};
-        next_ = "BASE";
-        more_->setEnabled(false);
-        run(this, access_, {"diff", "--internal-diff", "-x", "-U0", "--", path_},
-            [this](const QByteArray &output, const QString &error) {
-                if (!error.isEmpty()) return fail(error);
-                selection_->traceBack(QString::fromUtf8(output));
-                if (selection_->begin == selection_->end) {
-                    next_.clear();
-                    finishPage();
-                } else loadPage();
-            });
-    }
-
-private:
-    void loadLog(const QStringList &range) {
-        QStringList args{"log", "--xml"};
-        args << range << "--" << target(path_);
-        run(this, access_, args, [this](const QByteArray &output, const QString &error) {
-            if (!error.isEmpty()) return fail(error);
-            QXmlStreamReader xml(output);
-            int count = 0;
-            while (!xml.atEnd()) {
-                xml.readNext();
-                if (!xml.isStartElement() || xml.name() != u"logentry") continue;
-                const auto rev = readRevision(xml);
-                const auto label = QString("r%1   %2   %3   %4").arg(rev.number, rev.date, rev.author, rev.message.simplified());
-                auto *item = new QListWidgetItem(label, list_);
-                item->setToolTip(rev.message.toHtmlEscaped());
-                item->setData(Qt::UserRole, rev.number);
-                if (!selection_) next_ = QString::number(rev.number.toLongLong() - 1);
-                ++count;
-            }
-            if (xml.hasError()) return fail(xml.errorString());
-            if (!selection_ && count < pageSize) next_.clear();
-            finishPage();
-        });
-    }
-
-    void fail(const QString &error) {
-        more_->hide();
-        diff_->setMessage(error);
-    }
-
-    void finishPage() {
-        more_->setVisible(!next_.isEmpty() && next_ != "0");
-        more_->setEnabled(true);
-        if (!list_->count()) diff_->setMessage(svnTr("No matching revisions on this page."));
-        else if (!list_->currentItem()) list_->setCurrentRow(0);
-    }
-
-    static constexpr int pageSize = 100;
-    QPointer<RemoteFileAccess> access_;
-    QString path_;
-    QString next_ = "HEAD";
-    std::optional<Selection> selection_;
-    QListWidget *list_;
-    GitDiffView *diff_;
-    QPushButton *more_;
-    quint64 request_ = 0;
-};
-
-class TreeHistoryDialog : public QDialog {
-public:
-    TreeHistoryDialog(QWidget *parent, RemoteFileAccess *access, const QByteArray &path)
+    HistoryDialog(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first = 0, int last = 0,
+                  QString unsavedText = {}, QByteArray encoding = {})
         : QDialog(parent, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                           Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
           access_(access),
-          path_(QString::fromUtf8(path)) {
+          path_(QString::fromUtf8(path)),
+          initialSelection_{first - 1, last},
+          unsavedText_(std::move(unsavedText)),
+          encoding_(std::move(encoding)) {
         setAttribute(Qt::WA_DeleteOnClose);
-        setWindowTitle(svnTr("SVN History - %1").arg(path_));
-        resize(1080, 680);
+        setWindowTitle(first ? svnTr("SVN History - %1 (lines %2–%3)").arg(path_).arg(first).arg(last)
+                             : svnTr("SVN History - %1").arg(path_));
+        resize(1120, 720);
 
         auto *body = DialogLayout::body(this, QMargins(12, 12, 12, 12));
 
@@ -554,122 +485,158 @@ public:
         commitDetails_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         detailLayout->addWidget(commitDetails_);
 
-        filesHeader_ = new QLabel(detailContainer);
-        filesHeader_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        filesHeader_->setWordWrap(true);
-        detailLayout->addWidget(filesHeader_);
-
-        fileList_ = new QListWidget(detailContainer);
-        detailLayout->addWidget(fileList_, 1);
+        if (first) {
+            diff_ = new GitDiffView(detailContainer);
+            detailLayout->addWidget(diff_, 1);
+        } else {
+            filesHeader_ = new QLabel(detailContainer);
+            filesHeader_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+            filesHeader_->setWordWrap(true);
+            detailLayout->addWidget(filesHeader_);
+            fileList_ = new QListWidget(detailContainer);
+            detailLayout->addWidget(fileList_, 1);
+            connect(fileList_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+                if (item) openFileDiff(fileList_->row(item));
+            });
+        }
         splitter->addWidget(detailContainer);
         splitter->setStretchFactor(0, 2);
         splitter->setStretchFactor(1, 3);
-        splitter->setSizes({280, 340});
+        splitter->setSizes({300, 360});
         body->addWidget(splitter, 1);
 
         auto *footer = DialogLayout::footer(this);
-        more_ = new QPushButton(svnTr("Load more"), this);
-        more_->setAutoDefault(false);
-        more_->hide();
-        footer->addWidget(more_);
         footer->addStretch();
         auto *close = new QPushButton(svnTr("Close"), this);
         close->setAutoDefault(false);
         footer->addWidget(close);
 
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(more_, &QPushButton::clicked, this, [this]() { loadPage(); });
         connect(refreshButton, &QPushButton::clicked, this, [this]() { reload(); });
         connect(filterEdit_, &QLineEdit::textChanged, this, [this]() { applyFilter(); });
         connect(revTree_, &QTreeWidget::currentItemChanged, this, [this]() { onRevisionSelected(); });
-        connect(fileList_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
-            if (item != nullptr) {
-                openFileDiff(fileList_->row(item));
-            }
-        });
     }
 
     void reload() {
         ++logRequest_;
-        ++filesRequest_;
         revisions_.clear();
-        currentRevision_.clear();
-        currentFiles_.clear();
         revTree_->clear();
-        commitDetails_->setText(svnTr("Loading history…"));
-        filesHeader_->clear();
-        fileList_->clear();
-        next_ = QStringLiteral("HEAD");
-        more_->hide();
-
-        if (repoRootUrl_.isEmpty()) {
-            run(this, access_, {"info", "--xml", "--", target(path_)},
-                [this](const QByteArray &output, const QString &error) {
-                    if (error.isEmpty()) {
-                        repoRootUrl_ = parseRepoRootUrl(output);
+        clearDetails(svnTr("Loading history…"));
+        if (diff_) {
+            selection_ = initialSelection_;
+            patches_.clear();
+            next_ = "BASE";
+            const QStringList args = unsavedText_.isNull()
+                                             ? QStringList{"diff", "--internal-diff", "-x", "-U0", "--", path_}
+                                             : QStringList{"cat", "-r", "BASE", "--", target(path_)};
+            run(this, access_, args,
+                [this, token = logRequest_](const QByteArray &output, const QString &error) {
+                    if (token != logRequest_) return;
+                    if (!error.isEmpty()) return fail(error);
+                    if (unsavedText_.isNull()) {
+                        selection_.traceBack(QString::fromUtf8(output));
+                    } else {
+                        // Map the editor selection to BASE without saving the buffer.
+                        QStringDecoder decoder(encoding_, QStringConverter::Flag::Stateless);
+                        const auto doc = GitClient::buildTextDiff(decoder(output), unsavedText_, {}, {}, path_);
+                        selection_ = {0, 0};
+                        for (const auto &row : doc.rows) {
+                            if (row.rightLine > initialSelection_.end) break;
+                            if (row.rightLine <= initialSelection_.begin || row.leftLine == 0) continue;
+                            if (selection_.end == 0) selection_.begin = row.leftLine - 1;
+                            selection_.end = row.leftLine;
+                        }
                     }
+                    if (selection_.begin >= selection_.end) return clearDetails(svnTr("No matching revisions."));
+                    loadPage();
                 });
+            return;
         }
+        next_ = "HEAD";
         loadPage();
     }
 
 private:
+    void clearDetails(const QString &message) {
+        ++filesRequest_;
+        currentRevision_.clear();
+        currentFiles_.clear();
+        commitDetails_->clear();
+        if (diff_) {
+            diff_->setMessage(message);
+        } else {
+            filesHeader_->setText(message);
+            fileList_->clear();
+        }
+    }
+
+    void fail(const QString &error) {
+        if (revisions_.isEmpty()) clearDetails(error);
+        else notify(this, error);
+    }
+
     void loadPage() {
-        more_->setEnabled(false);
-        const int firstRow = revTree_->topLevelItemCount();
-        const quint64 token = logRequest_;
-        run(this, access_,
-            {"log", "--xml", "-l", QString::number(pageSize), "-r", next_ + QStringLiteral(":1"), "--", target(path_)},
-            [this, firstRow, token](const QByteArray &output, const QString &error) {
-                if (token != logRequest_) {
-                    return;
+        const QStringList range{"-l", QString::number(pageSize), "-r", next_ + ":1"};
+        if (!diff_) return loadLog(range);
+
+        QStringList args{"log", "-q", "--diff", "--internal-diff", "-x", "-U0"};
+        args << range << "--" << target(path_);
+        run(this, access_, args, [this, token = logRequest_](const QByteArray &output, const QString &error) {
+            if (token != logRequest_) return;
+            if (!error.isEmpty()) return fail(error);
+            static const QRegularExpression header(R"(^r(\d+) \| )", QRegularExpression::MultilineOption);
+            const QString log = QString::fromUtf8(output).replace("\r\n", "\n");
+            auto matches = header.globalMatch(log);
+            QStringList numbers;
+            int count = 0;
+            while (matches.hasNext() && selection_.begin < selection_.end) {
+                const auto match = matches.next();
+                const auto offset = match.capturedEnd();
+                const auto end = matches.hasNext() ? matches.peekNext().capturedStart() : log.size();
+                // The blank line before the log separator ends the zero-context patch.
+                const QString patch = log.mid(offset, end - offset).section("\n\n", 1, 1);
+                const QString touched = selection_.traceBack(patch);
+                if (!touched.isEmpty()) {
+                    numbers.append(match.captured(1));
+                    patches_.insert(match.captured(1), touched.toUtf8());
                 }
-                if (!error.isEmpty()) {
-                    more_->hide();
-                    if (revisions_.isEmpty()) {
-                        commitDetails_->setText(error);
-                    } else {
-                        notify(this, error);
-                    }
-                    return;
-                }
-                QXmlStreamReader xml(output);
-                int count = 0;
-                while (!xml.atEnd()) {
-                    xml.readNext();
-                    if (!xml.isStartElement() || xml.name() != u"logentry") {
-                        continue;
-                    }
-                    Revision rev = readRevision(xml);
-                    const auto index = static_cast<int>(revisions_.size());
-                    const QString revLabel = QStringLiteral("r") + rev.number;
-                    auto *item = new QTreeWidgetItem(
-                            revTree_, {revLabel, rev.message.simplified(), rev.author, rev.date});
-                    item->setData(0, Qt::UserRole, index);
-                    next_ = QString::number(rev.number.toLongLong() - 1);
-                    revisions_.append(std::move(rev));
-                    ++count;
-                }
-                if (xml.hasError()) {
-                    more_->hide();
-                    if (revisions_.isEmpty()) {
-                        commitDetails_->setText(xml.errorString());
-                    } else {
-                        notify(this, xml.errorString());
-                    }
-                    return;
-                }
-                if (count < pageSize) {
-                    next_.clear();
-                }
-                more_->setVisible(!next_.isEmpty() && next_ != QStringLiteral("0"));
-                more_->setEnabled(true);
-                if (revisions_.isEmpty()) {
-                    commitDetails_->setText(svnTr("No matching revisions on this page."));
-                    return;
-                }
-                applyFilter(firstRow);
-            });
+                next_ = QString::number(match.captured(1).toLongLong() - 1);
+                ++count;
+            }
+            if (count < pageSize || selection_.begin >= selection_.end) next_.clear();
+            if (numbers.isEmpty()) finishPage();
+            else loadLog({"-c", numbers.join(',')});
+        });
+    }
+
+    void loadLog(const QStringList &range) {
+        QStringList args{"log", "--xml"};
+        args << range << "--" << target(path_);
+        run(this, access_, args, [this, token = logRequest_](const QByteArray &output, const QString &error) {
+            if (token != logRequest_) return;
+            if (!error.isEmpty()) return fail(error);
+            const int firstRow = revTree_->topLevelItemCount();
+            QXmlStreamReader xml(output);
+            while (!xml.atEnd()) {
+                xml.readNext();
+                if (!xml.isStartElement() || xml.name() != u"logentry") continue;
+                Revision rev = readRevision(xml);
+                auto *item = new QTreeWidgetItem(
+                        revTree_, {"r" + rev.number, rev.message.simplified(), rev.author, rev.date});
+                item->setData(0, Qt::UserRole, static_cast<int>(revisions_.size()));
+                if (!diff_) next_ = QString::number(rev.number.toLongLong() - 1);
+                revisions_.append(std::move(rev));
+            }
+            if (xml.hasError()) return fail(xml.errorString());
+            if (!diff_ && revisions_.size() - firstRow < pageSize) next_.clear();
+            applyFilter(firstRow);
+            finishPage();
+        });
+    }
+
+    void finishPage() {
+        if (!next_.isEmpty() && next_ != "0") loadPage();
+        else if (revisions_.isEmpty()) clearDetails(svnTr("No matching revisions."));
     }
 
     void applyFilter(int firstRow = 0) {
@@ -691,12 +658,7 @@ private:
             revTree_->setCurrentItem(firstMatch);
         } else if (firstRow == 0 && firstMatch == nullptr && revTree_->topLevelItemCount() > 0) {
             revTree_->setCurrentItem(nullptr);
-            ++filesRequest_;
-            currentRevision_.clear();
-            currentFiles_.clear();
-            fileList_->clear();
-            filesHeader_->clear();
-            commitDetails_->setText(svnTr("No matching revisions on this page."));
+            clearDetails(svnTr("No matching revisions."));
         }
     }
 
@@ -711,37 +673,27 @@ private:
         }
         const Revision &rev = revisions_.at(idx);
         commitDetails_->setText(formatRevisionHeader(rev));
+        if (diff_) {
+            const auto previous = QString::number(rev.number.toLongLong() - 1);
+            diff_->setDocument(GitClient::parseUnifiedDiff(patches_.value(rev.number),
+                                                          QStringLiteral("r%1: %2").arg(previous, path_),
+                                                          QStringLiteral("r%1: %2").arg(rev.number, path_), path_));
+            return;
+        }
         currentRevision_ = rev.number;
         currentFiles_.clear();
         fileList_->clear();
         filesHeader_->setText(svnTr("Loading changed files…"));
-
-        const quint64 token = ++filesRequest_;
-        run(this, access_, {"log", "--xml", "-v", "-c", rev.number, "--", target(path_)},
-            [this, token](const QByteArray &output, const QString &error) {
-                if (token != filesRequest_) {
-                    return;
-                }
+        fetchRevision(this, access_, path_, rev.number,
+            [this, token = ++filesRequest_](const Revision &revision, const QString &error) {
+                if (token != filesRequest_) return;
                 if (!error.isEmpty()) {
                     filesHeader_->setText(error);
                     return;
                 }
-                QXmlStreamReader xml(output);
-                QList<ChangedPath> paths;
-                while (!xml.atEnd()) {
-                    xml.readNext();
-                    if (xml.isStartElement() && xml.name() == u"logentry") {
-                        paths = readRevision(xml).paths;
-                        break;
-                    }
-                }
-                if (xml.hasError()) {
-                    filesHeader_->setText(xml.errorString());
-                    return;
-                }
-                currentFiles_ = std::move(paths);
+                currentFiles_ = revision.paths;
                 fileList_->clear();
-                for (const ChangedPath &file : currentFiles_) {
+                for (const GitCommitFile &file : currentFiles_) {
                     auto *fileItem = new QListWidgetItem(formatChangedPath(file), fileList_);
                     fileItem->setToolTip(file.path);
                 }
@@ -758,43 +710,29 @@ private:
         if (access_.isNull() || currentRevision_.isEmpty() || row < 0 || row >= currentFiles_.size()) {
             return;
         }
-        const ChangedPath file = currentFiles_.at(row);
+        const GitCommitFile file = currentFiles_.at(row);
         const QString rev = currentRevision_;
         auto *dialog = GitDiffDialog::openAsync(svnTr("SVN Diff - %1 (r%2)").arg(file.path, rev), this);
         auto fetchDiff = [access = access_, dialog, file, rev](const QString &rootUrl) {
-            if (rootUrl.isEmpty()) {
-                dialog->setMessage(svnTr("Unable to determine SVN repository root."));
-                return;
-            }
-            const QString url = buildSvnFileUrl(rootUrl, file.path);
-            const qlonglong prevRev = qMax<qlonglong>(0, rev.toLongLong() - 1);
-            const QString peg = file.action == QStringLiteral("D") ? QString::number(prevRev) : rev;
-            run(dialog, access,
-                {"diff", "--internal-diff", "--depth", "empty", "-c", rev, "--", url + QLatin1Char('@') + peg},
-                [dialog, rev, prevRev, path = file.path](const QByteArray &output, const QString &error) {
-                    if (!error.isEmpty()) {
-                        dialog->setMessage(error);
-                        return;
-                    }
-                    GitDiffDocument doc = parseDiff(output, rev);
-                    doc.leftTitle = QStringLiteral("r%1: %2").arg(prevRev).arg(path);
-                    doc.rightTitle = QStringLiteral("r%1: %2").arg(rev, path);
-                    dialog->setDocument(doc);
-                });
+            fetchRevisionDiff(dialog, access, rootUrl, rev, file,
+                              [dialog](const GitDiffDocument &doc, const QString &error) {
+                                  if (error.isEmpty()) dialog->setDocument(doc);
+                                  else dialog->setMessage(error);
+                              });
         };
 
         if (!repoRootUrl_.isEmpty()) {
             fetchDiff(repoRootUrl_);
             return;
         }
-        QPointer<TreeHistoryDialog> self(this);
+        QPointer<HistoryDialog> self(this);
         run(dialog, access_, {"info", "--xml", "--", target(path_)},
             [self, dialog, fetchDiff](const QByteArray &output, const QString &error) {
                 if (!error.isEmpty()) {
                     dialog->setMessage(error);
                     return;
                 }
-                const QString rootUrl = parseRepoRootUrl(output);
+                const QString rootUrl = parseInfo(output).root;
                 if (!self.isNull() && !rootUrl.isEmpty()) {
                     self->repoRootUrl_ = rootUrl;
                 }
@@ -809,13 +747,18 @@ private:
     QString next_ = QStringLiteral("HEAD");
     QList<Revision> revisions_;
     QString currentRevision_;
-    QList<ChangedPath> currentFiles_;
+    QList<GitCommitFile> currentFiles_;
     QLineEdit *filterEdit_ = nullptr;
     QTreeWidget *revTree_ = nullptr;
     QLabel *commitDetails_ = nullptr;
     QLabel *filesHeader_ = nullptr;
     QListWidget *fileList_ = nullptr;
-    QPushButton *more_ = nullptr;
+    GitDiffView *diff_ = nullptr;
+    const Selection initialSelection_;
+    QString unsavedText_;
+    QByteArray encoding_;
+    Selection selection_{0, 0};
+    QHash<QString, QByteArray> patches_;
     quint64 logRequest_ = 0;
     quint64 filesRequest_ = 0;
 };
@@ -860,28 +803,45 @@ void showEditorDiff(QWidget *parent, RemoteFileAccess *access, const QByteArray 
             // Newly added files have no pristine copy until their first commit.
             if (!error.isEmpty() && !error.contains("E200009")) return notify(parent, error);
             QStringDecoder decoder(encoding, QStringConverter::Flag::Stateless);
-            auto doc = GitClient::buildTextDiff(decoder(output), text, "BASE", svnTr("Editor (Unsaved)"),
-                                                QString::fromUtf8(path));
-            GitDiffDialog::openDocument(svnTr("SVN Diff") + " - " + QString::fromUtf8(path), doc, parent);
+            const QString name = QString::fromUtf8(path);
+            auto doc = GitClient::buildTextDiff(decoder(output), text, "BASE: " + name,
+                                                svnTr("Editor (Unsaved)") + ": " + name, name);
+            if (!doc.addedLines && !doc.deletedLines) return notify(parent, svnTr("No differences."), false);
+            GitDiffDialog::openDocument(svnTr("SVN Diff") + " - " + name, doc, parent);
         });
 }
 
-void showHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &revision) {
-    auto *dialog = new HistoryDialog(parent, access, path);
-    dialog->show();
-    dialog->loadPage(revision);
+void showCommitDetails(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, const QString &revision) {
+    if (revision.isEmpty()) return;
+    auto *dialog = GitDiffDialog::openRevision(svnTr("SVN Commit") + " - r" + revision, parent);
+    const QString filePath = QString::fromUtf8(path);
+    run(dialog, access, {"info", "--xml", "-r", revision, "--", target(filePath)},
+        [dialog, access = QPointer(access), filePath, revision](const QByteArray &output, const QString &error) {
+            if (!error.isEmpty()) return dialog->setMessage(error);
+            const auto info = parseInfo(output);
+            fetchRevision(dialog, access, filePath, revision,
+                [dialog, access, info, revision](const Revision &rev, const QString &logError) {
+                    if (!logError.isEmpty()) return dialog->setMessage(logError);
+                    dialog->setRevision(formatRevisionHeader(rev), rev.paths, info.path,
+                        [dialog, access, info, revision](const GitCommitFile &file,
+                                                         const GitDiffDialog::DiffCallback &done) {
+                            fetchRevisionDiff(dialog, access, info.root, revision, file, done);
+                        });
+                });
+        });
 }
 
 void showTreeHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path) {
-    auto *dialog = new TreeHistoryDialog(parent, access, path);
+    auto *dialog = new HistoryDialog(parent, access, path);
     dialog->show();
     dialog->reload();
 }
 
-void showSelectionHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first, int last) {
-    auto *dialog = new HistoryDialog(parent, access, path);
+void showSelectionHistory(QWidget *parent, RemoteFileAccess *access, const QByteArray &path, int first, int last,
+                          const QString &unsavedText, const QByteArray &encoding) {
+    auto *dialog = new HistoryDialog(parent, access, path, first, last, unsavedText, encoding);
     dialog->show();
-    dialog->loadSelection(first, last);
+    dialog->reload();
 }
 
 void fetchBlame(QWidget *parent, RemoteFileAccess *access, const QByteArray &path,

@@ -23,6 +23,10 @@ class GitDiffDialog : public QDialog {
 public:
     static void openDocument(const QString &title, const GitDiffDocument &document, QWidget *parent = nullptr);
     static GitDiffDialog *openAsync(const QString &title, QWidget *parent = nullptr);
+    using DiffCallback = std::function<void(const GitDiffDocument &, const QString &)>;
+    static GitDiffDialog *openRevision(const QString &title, QWidget *parent);
+    void setRevision(const QString &header, const QList<GitCommitFile> &files, const QString &preferredFile,
+                     const std::function<void(const GitCommitFile &, const DiffCallback &)> &loadFile);
     static void openWorkingTreeFile(RemoteFileAccess *access,
                                     const QByteArray &repoRoot,
                                     const QString &relativePath,
@@ -52,13 +56,10 @@ private:
     void setupSingleLayout();
     void setupMultiLayout(bool withCommitHeader);
     void loadWorkingTreeFile(int row);
-    void loadCommitFile(int row);
 
     QPointer<RemoteFileAccess> access_;
     QByteArray repoRoot_;
-    QString commitHash_;
     QList<GitStatusEntry> statusEntries_;
-    QList<GitCommitFile> commitFiles_;
     quint64 requestToken_ = 0;
 
     QLabel *commitHeader_ = nullptr;

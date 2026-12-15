@@ -80,7 +80,7 @@ SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path,
     connect(editor_, &PlainTextEditor::blameCommitActivated, this, [this](const QString &commitHash) {
         if (access_ != nullptr && access_->supportsVersionControl()) {
             if (blame_ == Vcs::Svn) {
-                SvnActions::showHistory(this, access_, path_, commitHash);
+                SvnActions::showCommitDetails(this, access_, path_, commitHash);
             } else {
                 GitActions::showCommitDetails(this, access_, path_, commitHash);
             }
@@ -347,12 +347,13 @@ void SftpTextEditor::populateVcsMenus(QMenu *menu) {
             SvnActions::showChanges(this, access_, {path_}, SvnActions::ChangeAction::Diff);
         }
     });
-    svnMenu->addAction(tr("Show History"), this, [this] { SvnActions::showHistory(this, access_, path_); });
+    svnMenu->addAction(tr("Show History"), this, [this] { SvnActions::showTreeHistory(this, access_, path_); });
     auto *svnSelection = svnMenu->addAction(tr("Show History for Selection"), this, [this] {
         const auto [startLine, endLine] = editor_->selectedLineRange();
-        SvnActions::showSelectionHistory(this, access_, path_, startLine, endLine);
+        const QString unsaved = editor_->document()->isModified() ? editor_->toPlainText() : QString();
+        SvnActions::showSelectionHistory(this, access_, path_, startLine, endLine, unsaved, encoding_);
     });
-    svnSelection->setEnabled(editor_->textCursor().hasSelection() && !editor_->document()->isModified());
+    svnSelection->setEnabled(editor_->textCursor().hasSelection());
 
     auto *svnBlame = svnMenu->addAction(tr("Annotate with SVN Blame"), this, [this] { toggleBlame(Vcs::Svn); });
     svnBlame->setCheckable(true);

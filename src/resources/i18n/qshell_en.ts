@@ -2484,16 +2484,12 @@ Click to view commit</translation>
             <translation>SVN History - %1</translation>
         </message>
         <message>
-            <source>Load more</source>
-            <translation>Load more</translation>
-        </message>
-        <message>
             <source>SVN History - %1 (lines %2–%3)</source>
             <translation>SVN History - %1 (lines %2–%3)</translation>
         </message>
         <message>
-            <source>No matching revisions on this page.</source>
-            <translation>No matching revisions on this page.</translation>
+            <source>No matching revisions.</source>
+            <translation>No matching revisions.</translation>
         </message>
         <message>
             <source>Editor (Unsaved)</source>

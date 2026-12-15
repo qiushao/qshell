@@ -206,51 +206,65 @@ void GitDiffDialog::openWorkingTreeFiles(RemoteFileAccess *access,
     }
 }
 
+GitDiffDialog *GitDiffDialog::openRevision(const QString &title, QWidget *parent) {
+    auto *dialog = new GitDiffDialog(parent);
+    dialog->setWindowTitle(title);
+    dialog->setupMultiLayout(true);
+    dialog->diffView_->setLoading();
+    dialog->show();
+    return dialog;
+}
+
+void GitDiffDialog::setRevision(const QString &header, const QList<GitCommitFile> &files,
+                                const QString &preferredFile,
+                                const std::function<void(const GitCommitFile &, const DiffCallback &)> &loadFile) {
+    commitHeader_->setText(header);
+    int selectedRow = 0;
+    for (int i = 0; i < files.size(); ++i) {
+        const auto &file = files.at(i);
+        auto *item = new QListWidgetItem(formatFileListLabel(file.status, file.path, file.originalPath), fileList_);
+        item->setToolTip(file.path);
+        if (file.path == preferredFile) selectedRow = i;
+    }
+    if (files.isEmpty()) {
+        diffView_->setMessage(tr("No file changes in this commit."));
+        return;
+    }
+    connect(fileList_, &QListWidget::currentRowChanged, this, [this, files, loadFile](int row) {
+        if (row < 0 || row >= files.size()) return;
+        diffView_->setLoading();
+        loadFile(files.at(row), [this, token = ++requestToken_](const GitDiffDocument &doc, const QString &error) {
+            if (token != requestToken_) return;
+            if (error.isEmpty()) setDocument(doc);
+            else setMessage(error);
+        });
+    });
+    fileList_->setCurrentRow(selectedRow);
+}
+
 void GitDiffDialog::openCommit(RemoteFileAccess *access,
                                const QByteArray &repoRoot,
                                const QString &commitHash,
                                const QString &preferredFile,
                                QWidget *parent) {
-    auto *dialog = new GitDiffDialog(parent);
-    dialog->access_ = access;
-    dialog->repoRoot_ = repoRoot;
-    dialog->commitHash_ = commitHash;
-    dialog->setWindowTitle(tr("Git Commit - %1").arg(commitHash.left(7)));
-    dialog->setupMultiLayout(true);
+    auto *dialog = openRevision(tr("Git Commit - %1").arg(commitHash.left(7)), parent);
     dialog->commitHeader_->setText(tr("Loading commit %1…").arg(commitHash.left(7)));
-    dialog->diffView_->setLoading();
-    connect(dialog->fileList_, &QListWidget::currentRowChanged, dialog, &GitDiffDialog::loadCommitFile);
-    dialog->show();
-
     GitClient::fetchCommitDetails(
             access, repoRoot, commitHash, dialog,
-            [dialog, preferredFile](const GitCommitInfo &commit,
-                                    const QList<GitCommitFile> &files,
-                                    const QString &error) {
+            [dialog, preferredFile, access = QPointer(access), repoRoot, commitHash](
+                    const GitCommitInfo &commit, const QList<GitCommitFile> &files, const QString &error) {
                 if (!error.isEmpty()) {
                     dialog->commitHeader_->setText(error);
-                    dialog->diffView_->setMessage(error);
+                    dialog->setMessage(error);
                     return;
                 }
                 dialog->setWindowTitle(tr("Git Commit - %1").arg(commit.shortHash));
-                dialog->commitHeader_->setText(formatCommitSummaryHeader(commit));
-                dialog->commitFiles_ = files;
-                dialog->fileList_->clear();
-                int selectedRow = 0;
-                for (int i = 0; i < files.size(); ++i) {
-                    const GitCommitFile &file = files.at(i);
-                    auto *item = new QListWidgetItem(
-                            formatFileListLabel(file.status, file.path, file.originalPath), dialog->fileList_);
-                    item->setToolTip(file.path);
-                    if (!preferredFile.isEmpty() && file.path == preferredFile) {
-                        selectedRow = i;
-                    }
-                }
-                if (files.isEmpty()) {
-                    dialog->diffView_->setMessage(tr("No file changes in this commit."));
-                } else {
-                    dialog->fileList_->setCurrentRow(selectedRow);
-                }
+                dialog->setRevision(formatCommitSummaryHeader(commit), files, preferredFile,
+                                    [dialog, access, repoRoot, commitHash](const GitCommitFile &file,
+                                                                          const DiffCallback &done) {
+                                        GitClient::fetchCommitFileDiff(access, repoRoot, commitHash,
+                                                                       file.path, dialog, done);
+                                    });
             });
 }
 
@@ -263,27 +277,6 @@ void GitDiffDialog::loadWorkingTreeFile(int row) {
     diffView_->setLoading();
     GitClient::fetchFileDiffAgainstHead(
             access_, repoRoot_, entry.path, entry.isUntracked(), this,
-            [this, token](const GitDiffDocument &doc, const QString &error) {
-                if (token != requestToken_) {
-                    return;
-                }
-                if (!error.isEmpty()) {
-                    diffView_->setMessage(error);
-                    return;
-                }
-                diffView_->setDocument(doc);
-            });
-}
-
-void GitDiffDialog::loadCommitFile(int row) {
-    if (access_.isNull() || row < 0 || row >= commitFiles_.size()) {
-        return;
-    }
-    const GitCommitFile &file = commitFiles_.at(row);
-    const quint64 token = ++requestToken_;
-    diffView_->setLoading();
-    GitClient::fetchCommitFileDiff(
-            access_, repoRoot_, commitHash_, file.path, this,
             [this, token](const GitDiffDocument &doc, const QString &error) {
                 if (token != requestToken_) {
                     return;

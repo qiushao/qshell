@@ -2484,16 +2484,12 @@ Click to view commit</source>
             <translation>SVN 歷史紀錄 - %1</translation>
         </message>
         <message>
-            <source>Load more</source>
-            <translation>載入更多</translation>
-        </message>
-        <message>
             <source>SVN History - %1 (lines %2–%3)</source>
             <translation>SVN 歷史紀錄 - %1（第 %2–%3 行）</translation>
         </message>
         <message>
-            <source>No matching revisions on this page.</source>
-            <translation>本頁沒有符合的修訂版本。</translation>
+            <source>No matching revisions.</source>
+            <translation>沒有符合的修訂版本。</translation>
         </message>
         <message>
             <source>Editor (Unsaved)</source>
