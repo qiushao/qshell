@@ -1,5 +1,6 @@
 #include "GitDiffView.h"
 #include "ui/InterfaceTheme.h"
+#include "ui/session/CodeHighlighter.h"
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QHBoxLayout>
@@ -11,11 +12,70 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyleOptionSlider>
 #include <QTextBlock>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
 
 namespace GitInternal {
+
+class DiffScrollBar : public QScrollBar {
+public:
+    explicit DiffScrollBar(QPlainTextEdit *pane) : QScrollBar(Qt::Vertical, pane), pane_(pane) {}
+
+    void setChanges(const QList<GitDiffRow> &rows) {
+        markers_.clear();
+        rowCount_ = static_cast<int>(rows.size());
+        for (int i = 0; i < rowCount_;) {
+            const int start = i;
+            const auto kind = rows.at(i).kind;
+            while (i < rowCount_ && rows.at(i).kind == kind) ++i;
+            if (kind == GitDiffRow::Kind::Added)
+                markers_.append({start, i, QColor(35, 164, 87)});
+            else if (kind == GitDiffRow::Kind::Deleted)
+                markers_.append({start, i, QColor(225, 74, 78)});
+            else if (kind == GitDiffRow::Kind::Modified)
+                markers_.append({start, i, QColor(48, 134, 228)});
+        }
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        QScrollBar::paintEvent(event);
+        if (markers_.isEmpty()) return;
+
+        QStyleOptionSlider option;
+        initStyleOption(&option);
+        const QRect groove = style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarGroove, this);
+        if (groove.height() < 3) return;
+        qreal scale = static_cast<qreal>(groove.height()) / rowCount_;
+        int offset = groove.top();
+        if (maximum() == 0) {
+            const QRect firstLine = pane_->cursorRect(QTextCursor(pane_->document()->begin()));
+            scale = firstLine.height();
+            offset = firstLine.top();
+        }
+        QPainter painter(this);
+        painter.setClipRect(groove);
+        for (const auto &marker : std::as_const(markers_)) {
+            const int top = qBound(groove.top(), offset + qRound(marker.start * scale), groove.bottom() - 2);
+            const int height = qMax(3, offset + qRound(marker.end * scale) - top);
+            painter.fillRect(groove.left(), top, (groove.width() + 1) / 2, height, marker.color);
+        }
+    }
+
+private:
+    struct Marker {
+        int start;
+        int end;
+        QColor color;
+    };
+    QPlainTextEdit *pane_;
+    QList<Marker> markers_;
+    int rowCount_ = 0;
+};
 
 class DiffPane : public QPlainTextEdit {
 public:
@@ -40,7 +100,10 @@ public:
         updateGutter();
     }
 
-    void setLineNumbers(QList<int> numbers) {
+    void setContent(const QString &text, QList<int> numbers, const QMap<int, EditorLanguage> &languages, bool dark) {
+        delete highlighter_;
+        setPlainText(text);
+        highlighter_ = new CodeHighlighter(document(), languages, dark);
         lineNumbers_ = std::move(numbers);
         maxLineNumber_ = 0;
         for (const int num : lineNumbers_) {
@@ -49,6 +112,10 @@ public:
             }
         }
         updateGutter();
+    }
+
+    void setDarkTheme(bool dark) {
+        if (highlighter_) highlighter_->setDarkTheme(dark);
     }
 
 protected:
@@ -95,6 +162,7 @@ private:
     }
 
     QWidget *gutter_;
+    CodeHighlighter *highlighter_ = nullptr;
     QList<int> lineNumbers_;
     int maxLineNumber_ = 0;
 };
@@ -189,6 +257,9 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
     };
     splitter->addWidget(makeSide(leftHeader_, leftPane_));
     splitter->addWidget(makeSide(rightHeader_, rightPane_));
+    changeBar_ = new GitInternal::DiffScrollBar(rightPane_);
+    rightPane_->setVerticalScrollBar(changeBar_);
+    rightPane_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
     stack_->addWidget(splitter);
@@ -216,6 +287,8 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
 
     InterfaceTheme::bind(this, [this](bool dark) {
         darkTheme_ = dark;
+        leftPane_->setDarkTheme(dark);
+        rightPane_->setDarkTheme(dark);
         applyHighlights();
     });
     updateNavigationState();
@@ -260,6 +333,8 @@ void GitDiffView::setDocument(const GitDiffDocument &document) {
     leftNums.reserve(document_.rows.size());
     rightNums.reserve(document_.rows.size());
 
+    QMap<int, EditorLanguage> languages;
+    EditorLanguage language = EditorLanguage::PlainText;
     bool inChangeBlock = false;
     for (int i = 0; i < document_.rows.size(); ++i) {
         const GitDiffRow &row = document_.rows.at(i);
@@ -267,6 +342,16 @@ void GitDiffView::setDocument(const GitDiffDocument &document) {
         rightLines.append(row.rightText);
         leftNums.append(row.leftLine);
         rightNums.append(row.rightLine);
+        const auto file = document_.filePaths.constFind(i);
+        if (file != document_.filePaths.cend()) {
+            QString firstLine;
+            if (row.rightLine == 1) firstLine = row.rightText;
+            else if (row.leftLine == 1) firstLine = row.leftText;
+            language = detectEditorLanguage(file.value(), firstLine);
+        }
+        // Headers and SVN property metadata also separate multiline syntax states.
+        const auto rowLanguage = row.leftLine || row.rightLine ? language : EditorLanguage::PlainText;
+        if (languages.isEmpty() || languages.last() != rowLanguage) languages.insert(i, rowLanguage);
         const bool isChange = row.kind == GitDiffRow::Kind::Added ||
                               row.kind == GitDiffRow::Kind::Deleted ||
                               row.kind == GitDiffRow::Kind::Modified;
@@ -276,16 +361,18 @@ void GitDiffView::setDocument(const GitDiffDocument &document) {
         inChangeBlock = isChange;
     }
 
-    leftPane_->setPlainText(leftLines.join(QLatin1Char('\n')));
-    rightPane_->setPlainText(rightLines.join(QLatin1Char('\n')));
-    leftPane_->setLineNumbers(std::move(leftNums));
-    rightPane_->setLineNumbers(std::move(rightNums));
+    leftPane_->setContent(leftLines.join(QLatin1Char('\n')), std::move(leftNums), languages, darkTheme_);
+    rightPane_->setContent(rightLines.join(QLatin1Char('\n')), std::move(rightNums), languages, darkTheme_);
+    changeBar_->setChanges(document_.rows);
 
     stack_->setCurrentIndex(1);
     applyHighlights();
     if (!changeStarts_.isEmpty()) {
         currentChange_ = 0;
-        scrollToRow(changeStarts_.first());
+        // Dialogs can load a diff before the splitter has its final viewport size.
+        QTimer::singleShot(0, this, [this] {
+            if (currentChange_ == 0) scrollToRow(changeStarts_.first());
+        });
     }
     updateNavigationState();
 }

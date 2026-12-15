@@ -11,6 +11,7 @@ class QStackedWidget;
 
 namespace GitInternal {
 class DiffPane;
+class DiffScrollBar;
 }
 
 class GitDiffView : public QWidget {
@@ -43,6 +44,7 @@ private:
     QLabel *rightHeader_ = nullptr;
     GitInternal::DiffPane *leftPane_ = nullptr;
     GitInternal::DiffPane *rightPane_ = nullptr;
+    GitInternal::DiffScrollBar *changeBar_ = nullptr;
 };
 
 #endif // QSHELL_GIT_DIFF_VIEW_H

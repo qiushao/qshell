@@ -345,10 +345,12 @@ QList<GitBlameLine> parseBlamePorcelain(const QByteArray &output) {
 
 GitDiffDocument parseUnifiedDiff(const QByteArray &output,
                                  const QString &leftTitle,
-                                 const QString &rightTitle) {
+                                 const QString &rightTitle,
+                                 const QString &filePath) {
     GitDiffDocument doc;
     doc.leftTitle = leftTitle;
     doc.rightTitle = rightTitle;
+    doc.filePaths.insert(0, filePath);
     const QString text = decodeOutput(output);
     const QStringList lines = splitLines(text);
     static const QRegularExpression hunkRe(QStringLiteral(R"(^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$)"));
@@ -411,10 +413,12 @@ GitDiffDocument parseUnifiedDiff(const QByteArray &output,
 GitDiffDocument buildTextDiff(const QString &leftContent,
                               const QString &rightContent,
                               const QString &leftTitle,
-                              const QString &rightTitle) {
+                              const QString &rightTitle,
+                              const QString &filePath) {
     GitDiffDocument doc;
     doc.leftTitle = leftTitle;
     doc.rightTitle = rightTitle;
+    doc.filePaths.insert(0, filePath);
     const QStringList leftLines = splitLines(leftContent);
     const QStringList rightLines = splitLines(rightContent);
 
@@ -584,7 +588,7 @@ void fetchFileDiffAgainstHead(RemoteFileAccess *access,
                                QStringLiteral("-U999999"), QStringLiteral("--"), QStringLiteral("/dev/null"),
                                relativePath};
         access->executeGitCommand(repoRoot, args, context,
-                                  [callback, leftTitle, rightTitle](const RemoteCommandResult &result) {
+                                  [callback, leftTitle, rightTitle, relativePath](const RemoteCommandResult &result) {
                                       if (!callback) {
                                           return;
                                       }
@@ -593,7 +597,8 @@ void fetchFileDiffAgainstHead(RemoteFileAccess *access,
                                           callback({}, formatCommandError(result));
                                           return;
                                       }
-                                      callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle), {});
+                                      callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle,
+                                                                relativePath), {});
                                   });
         return;
     }
@@ -607,7 +612,7 @@ void fetchFileDiffAgainstHead(RemoteFileAccess *access,
                     return;
                 }
                 if (result.transportError.isEmpty() && result.exitCode == 0) {
-                    callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle), {});
+                    callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle, relativePath), {});
                     return;
                 }
                 if (result.transportError.isEmpty() && isUnbornHeadError(result)) {
@@ -616,12 +621,13 @@ void fetchFileDiffAgainstHead(RemoteFileAccess *access,
                                                    QStringLiteral("--"), relativePath};
                     access->executeGitCommand(
                             repoRoot, fallbackArgs, context,
-                            [callback, rightTitle](const RemoteCommandResult &fallbackResult) {
+                            [callback, rightTitle, relativePath](const RemoteCommandResult &fallbackResult) {
                                 if (!fallbackResult.transportError.isEmpty() || fallbackResult.exitCode != 0) {
                                     callback({}, formatCommandError(fallbackResult));
                                     return;
                                 }
-                                callback(parseUnifiedDiff(fallbackResult.standardOutput, gitTr("(Empty)"), rightTitle),
+                                callback(parseUnifiedDiff(fallbackResult.standardOutput, gitTr("(Empty)"), rightTitle,
+                                                          relativePath),
                                          {});
                             });
                     return;
@@ -787,7 +793,7 @@ void fetchCommitFileDiff(RemoteFileAccess *access,
     const QStringList args{QStringLiteral("show"), QStringLiteral("--no-color"), QStringLiteral("--format="),
                            QStringLiteral("-U999999"), commitHash, QStringLiteral("--"), relativePath};
     access->executeGitCommand(repoRoot, args, context,
-                              [callback, leftTitle, rightTitle](const RemoteCommandResult &result) {
+                              [callback, leftTitle, rightTitle, relativePath](const RemoteCommandResult &result) {
                                   if (!callback) {
                                       return;
                                   }
@@ -795,7 +801,8 @@ void fetchCommitFileDiff(RemoteFileAccess *access,
                                       callback({}, formatCommandError(result));
                                       return;
                                   }
-                                  callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle), {});
+                                  callback(parseUnifiedDiff(result.standardOutput, leftTitle, rightTitle,
+                                                            relativePath), {});
                               });
 }
 

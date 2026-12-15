@@ -4,6 +4,7 @@
 #include "core/RemoteFileAccess.h"
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -63,6 +64,7 @@ struct GitDiffRow {
 
 struct GitDiffDocument {
     QList<GitDiffRow> rows;
+    QMap<int, QString> filePaths; // First content row of each file, including multi-file SVN diffs.
     int addedLines = 0;
     int deletedLines = 0;
     bool binary = false;
@@ -85,11 +87,13 @@ QList<GitHistoryEntry> parseSelectionLog(const QByteArray &output);
 QList<GitBlameLine> parseBlamePorcelain(const QByteArray &output);
 GitDiffDocument parseUnifiedDiff(const QByteArray &output,
                                  const QString &leftTitle,
-                                 const QString &rightTitle);
+                                 const QString &rightTitle,
+                                 const QString &filePath);
 GitDiffDocument buildTextDiff(const QString &leftContent,
                               const QString &rightContent,
                               const QString &leftTitle,
-                              const QString &rightTitle);
+                              const QString &rightTitle,
+                              const QString &filePath);
 
 void resolveRepoRoot(RemoteFileAccess *access,
                      const QByteArray &workingDirectory,

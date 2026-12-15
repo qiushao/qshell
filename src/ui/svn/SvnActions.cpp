@@ -84,8 +84,10 @@ GitDiffDocument parseDiff(const QByteArray &data, const QString &revision) {
         if (part.isEmpty()) continue;
         const QString name = part.section('\n', 0, 0).trimmed();
         doc.rows.append({GitDiffRow::Kind::HunkHeader, 0, 0, name, name});
+        const QString path = name.startsWith("Index: ") ? name.mid(7) : name;
         const qsizetype properties = part.indexOf("\n________");
-        const auto diff = GitClient::parseUnifiedDiff(part.left(properties).toUtf8(), {}, {});
+        const auto diff = GitClient::parseUnifiedDiff(part.left(properties).toUtf8(), {}, {}, path);
+        if (!diff.rows.isEmpty()) doc.filePaths.insert(static_cast<int>(doc.rows.size()), path);
         doc.rows.append(diff.rows);
         doc.addedLines += diff.addedLines;
         doc.deletedLines += diff.deletedLines;
@@ -858,7 +860,8 @@ void showEditorDiff(QWidget *parent, RemoteFileAccess *access, const QByteArray 
             // Newly added files have no pristine copy until their first commit.
             if (!error.isEmpty() && !error.contains("E200009")) return notify(parent, error);
             QStringDecoder decoder(encoding, QStringConverter::Flag::Stateless);
-            auto doc = GitClient::buildTextDiff(decoder(output), text, "BASE", svnTr("Editor (Unsaved)"));
+            auto doc = GitClient::buildTextDiff(decoder(output), text, "BASE", svnTr("Editor (Unsaved)"),
+                                                QString::fromUtf8(path));
             GitDiffDialog::openDocument(svnTr("SVN Diff") + " - " + QString::fromUtf8(path), doc, parent);
         });
 }

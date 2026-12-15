@@ -60,6 +60,7 @@ set(SRC_FILES main.cpp
         ui/session/CollapsibleDockWidget.cpp
         ui/session/SftpFileTree.cpp
         ui/session/SftpFileJob.cpp
+        ui/session/CodeHighlighter.cpp
         ui/session/PlainTextEditor.cpp
         ui/session/EditorFindDialog.cpp
         ui/session/EditorFunctionDialog.cpp

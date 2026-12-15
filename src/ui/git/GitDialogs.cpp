@@ -544,7 +544,8 @@ void GitHistoryDialog::onCommitSelected() {
     if (selectionMode_) {
         const QString leftTitle = QStringLiteral("%1~1: %2").arg(commit.shortHash, relativePath_);
         const QString rightTitle = QStringLiteral("%1: %2").arg(commit.shortHash, relativePath_);
-        diffView_->setDocument(GitClient::parseUnifiedDiff(entry.unifiedDiff.toUtf8(), leftTitle, rightTitle));
+        diffView_->setDocument(
+                GitClient::parseUnifiedDiff(entry.unifiedDiff.toUtf8(), leftTitle, rightTitle, relativePath_));
         return;
     }
     if (access_.isNull()) {
@@ -924,7 +925,7 @@ void showEditorDiff(QWidget *parent,
                             const QString rightTitle = gitActionsTr("Editor (Unsaved): %1").arg(relPath);
                             const GitDiffDocument doc =
                                     GitClient::buildTextDiff(existsInHead ? headContent : QString(),
-                                                             currentEditorText, leftTitle, rightTitle);
+                                                             currentEditorText, leftTitle, rightTitle, relPath);
                             if (doc.addedLines == 0 && doc.deletedLines == 0) {
                                 showInfoBox(parent, gitActionsTr("Git Diff"), gitActionsTr("No differences."), false);
                                 return;

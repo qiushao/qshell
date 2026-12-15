@@ -1,15 +1,14 @@
 #include "PlainTextEditor.h"
+#include "CodeHighlighter.h"
 #include "EditorFunctionDialog.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QFileInfo>
 #include <QFontInfo>
 #include <QHelpEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QScopedPointer>
 #include <QShortcut>
 #include <QTextBlock>
@@ -83,39 +82,7 @@ std::pair<int, int> PlainTextEditor::selectedLineRange() const {
 }
 
 EditorLanguage PlainTextEditor::detectLanguage(const QString &path) {
-    const QFileInfo file(path);
-    const auto name = file.fileName().toLower();
-    const auto extension = file.suffix();
-    const auto suffix = extension.toLower();
-    static const QRegularExpression shellName(R"(^(?:sh|bash|zsh|ksh|bashrc|zshrc|profile|bash_profile)$)");
-    static const QRegularExpression shellHeader(R"(^#!.*\b(?:sh|bash|dash|ash|ksh|zsh)\b)");
-    static const QRegularExpression cppSuffix(R"(^(?:h|cc|hh|cpp|hpp|cxx|hxx)$)");
-    static const QRegularExpression xmlSuffix(R"(^(?:xml|xsd|xsl|xslt|svg|plist)$)");
-    static const QRegularExpression xmlHeader(R"(^\s*<\?xml\b)");
-    if (name == u"cmakelists.txt")
-        language_ = EditorLanguage::CMake;
-    else if (name == u"makefile" || name == u"android.mk")
-        language_ = EditorLanguage::Makefile;
-    else if (name == u"android.bp")
-        language_ = EditorLanguage::Blueprint;
-    else if (suffix == u"ini")
-        language_ = EditorLanguage::Ini;
-    else if (suffix == u"json")
-        language_ = EditorLanguage::Json;
-    else if (xmlSuffix.match(suffix).hasMatch() || xmlHeader.match(document()->begin().text()).hasMatch())
-        language_ = EditorLanguage::Xml;
-    else if (shellName.match(suffix).hasMatch() || shellHeader.match(document()->begin().text()).hasMatch())
-        language_ = EditorLanguage::Shell;
-    else if (extension == u"C" || cppSuffix.match(suffix).hasMatch())
-        language_ = EditorLanguage::Cpp;
-    else if (suffix == u"c")
-        language_ = EditorLanguage::C;
-    else if (suffix == u"java")
-        language_ = EditorLanguage::Java;
-    else if (suffix == u"js" || suffix == u"mjs" || suffix == u"cjs")
-        language_ = EditorLanguage::JavaScript;
-    else
-        language_ = EditorLanguage::PlainText;
+    language_ = detectEditorLanguage(path, document()->begin().text());
     return language_;
 }
 
