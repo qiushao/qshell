@@ -17,9 +17,7 @@ struct GitStatusEntry {
     QChar workTreeStatus = u' ';
 
     [[nodiscard]] bool isUntracked() const { return indexStatus == u'?' && workTreeStatus == u'?'; }
-    [[nodiscard]] bool isStaged() const { return indexStatus != u' ' && indexStatus != u'?'; }
     [[nodiscard]] bool hasWorkTreeChange() const { return workTreeStatus != u' '; }
-    [[nodiscard]] bool isAddedOnly() const { return indexStatus == u'A'; }
     [[nodiscard]] QString statusBadge() const;
 };
 
@@ -153,24 +151,12 @@ void fetchBlame(RemoteFileAccess *access,
                 QObject *context,
                 const std::function<void(const QList<GitBlameLine> &lines, const QString &error)> &callback);
 
-void stagePaths(RemoteFileAccess *access,
-                const QByteArray &repoRoot,
-                const QStringList &relativePaths,
-                QObject *context,
-                const std::function<void(const QString &error)> &callback);
-
 void commitPaths(RemoteFileAccess *access,
                  const QByteArray &repoRoot,
                  const QStringList &relativePaths,
                  const QString &message,
                  QObject *context,
                  const std::function<void(const QString &output, const QString &error)> &callback);
-
-void rollbackEntries(RemoteFileAccess *access,
-                     const QByteArray &repoRoot,
-                     const QList<GitStatusEntry> &entries,
-                     QObject *context,
-                     const std::function<void(const QString &error)> &callback);
 
 } // namespace GitClient
 

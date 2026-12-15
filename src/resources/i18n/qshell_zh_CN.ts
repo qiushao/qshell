@@ -1778,10 +1778,6 @@ Remove the old entry from:
             <translation>显示历史记录</translation>
         </message>
         <message>
-            <source>Annotate with Git Blame</source>
-            <translation>使用 Git Blame 标注</translation>
-        </message>
-        <message>
             <source>Annotate with SVN Blame</source>
             <translation>使用 SVN Blame 标注</translation>
         </message>
@@ -1930,10 +1926,6 @@ Remove the old entry from:
         <message>
             <source>Git Commit</source>
             <translation>Git 提交</translation>
-        </message>
-        <message>
-            <source>Git Add</source>
-            <translation>Git 添加</translation>
         </message>
         <message>
             <source>Git Blame</source>
@@ -2816,34 +2808,6 @@ Click to view commit</source>
         <message>
             <source>Git Commit</source>
             <translation>Git 提交</translation>
-        </message>
-        <message>
-            <source>Git Add</source>
-            <translation>Git 添加</translation>
-        </message>
-        <message>
-            <source>Added to Git index.</source>
-            <translation>已添加到 Git 暂存区。</translation>
-        </message>
-        <message>
-            <source>Git Rollback</source>
-            <translation>Git 回滚</translation>
-        </message>
-        <message>
-            <source>No tracked local changes to rollback.</source>
-            <translation>没有可回滚的已跟踪本地更改。</translation>
-        </message>
-        <message>
-            <source>Discard local Git changes to %1?</source>
-            <translation>放弃 %1 的本地 Git 更改？</translation>
-        </message>
-        <message>
-            <source>Discard local Git changes to %1 files?</source>
-            <translation>放弃这 %1 个文件的本地 Git 更改？</translation>
-        </message>
-        <message>
-            <source>… and %1 more</source>
-            <translation>… 还有 %1 个项目</translation>
         </message>
     </context>
 </TS>

@@ -821,32 +821,6 @@ void fetchBlame(RemoteFileAccess *access,
     });
 }
 
-void stagePaths(RemoteFileAccess *access,
-                const QByteArray &repoRoot,
-                const QStringList &relativePaths,
-                QObject *context,
-                const std::function<void(const QString &error)> &callback) {
-    if (access == nullptr) {
-        return;
-    }
-    QStringList args{QStringLiteral("add"), QStringLiteral("--")};
-    if (relativePaths.isEmpty()) {
-        args << QStringLiteral(".");
-    } else {
-        args.append(relativePaths);
-    }
-    access->executeGitCommand(repoRoot, args, context, [callback](const RemoteCommandResult &result) {
-        if (!callback) {
-            return;
-        }
-        if (!result.transportError.isEmpty() || result.exitCode != 0) {
-            callback(formatCommandError(result));
-            return;
-        }
-        callback({});
-    });
-}
-
 void commitPaths(RemoteFileAccess *access,
                  const QByteArray &repoRoot,
                  const QStringList &relativePaths,
@@ -880,97 +854,6 @@ void commitPaths(RemoteFileAccess *access,
                             }
                             callback(decodeOutput(commitResult.standardOutput).trimmed(), {});
                         });
-            });
-}
-
-void rollbackEntries(RemoteFileAccess *access,
-                     const QByteArray &repoRoot,
-                     const QList<GitStatusEntry> &entries,
-                     QObject *context,
-                     const std::function<void(const QString &error)> &callback) {
-    if (access == nullptr) {
-        return;
-    }
-    QStringList unstagePaths;
-    QStringList checkoutPaths;
-    for (const GitStatusEntry &entry : entries) {
-        if (entry.isUntracked()) {
-            continue;
-        }
-        if (entry.isStaged()) {
-            unstagePaths.append(entry.path);
-            if (!entry.originalPath.isEmpty()) {
-                unstagePaths.append(entry.originalPath);
-            }
-        }
-        if (!entry.isAddedOnly()) {
-            checkoutPaths.append(entry.path);
-            if (!entry.originalPath.isEmpty()) {
-                checkoutPaths.append(entry.originalPath);
-            }
-        }
-    }
-    unstagePaths.removeDuplicates();
-    checkoutPaths.removeDuplicates();
-
-    auto runCheckout = [access, repoRoot, checkoutPaths, context, callback]() {
-        if (checkoutPaths.isEmpty()) {
-            if (callback) {
-                callback({});
-            }
-            return;
-        }
-        QStringList checkoutArgs{QStringLiteral("checkout"), QStringLiteral("--")};
-        checkoutArgs.append(checkoutPaths);
-        access->executeGitCommand(repoRoot, checkoutArgs, context, [callback](const RemoteCommandResult &result) {
-            if (!callback) {
-                return;
-            }
-            if (!result.transportError.isEmpty() || result.exitCode != 0) {
-                callback(formatCommandError(result));
-                return;
-            }
-            callback({});
-        });
-    };
-
-    if (unstagePaths.isEmpty()) {
-        runCheckout();
-        return;
-    }
-    QStringList resetArgs{QStringLiteral("reset"), QStringLiteral("HEAD"), QStringLiteral("--")};
-    resetArgs.append(unstagePaths);
-    access->executeGitCommand(
-            repoRoot, resetArgs, context,
-            [access, repoRoot, unstagePaths, context, callback, runCheckout](const RemoteCommandResult &resetResult) {
-                if (!resetResult.transportError.isEmpty()) {
-                    if (callback) {
-                        callback(resetResult.transportError);
-                    }
-                    return;
-                }
-                if (resetResult.exitCode != 0 && isUnbornHeadError(resetResult)) {
-                    QStringList rmArgs{QStringLiteral("rm"), QStringLiteral("--cached"), QStringLiteral("--")};
-                    rmArgs.append(unstagePaths);
-                    access->executeGitCommand(repoRoot, rmArgs, context,
-                                              [callback, runCheckout](const RemoteCommandResult &rmResult) {
-                                                  if (!rmResult.transportError.isEmpty() || rmResult.exitCode != 0) {
-                                                      if (callback) {
-                                                          callback(formatCommandError(rmResult));
-                                                      }
-                                                      return;
-                                                  }
-                                                  runCheckout();
-                                              });
-                    return;
-                }
-                if (resetResult.exitCode != 0) {
-                    if (callback) {
-                        callback(formatCommandError(resetResult));
-                    }
-                    return;
-                }
-                runCheckout();
             });
 }
 

@@ -1778,10 +1778,6 @@ Remove the old entry from:
             <translation>Show History</translation>
         </message>
         <message>
-            <source>Annotate with Git Blame</source>
-            <translation>Annotate with Git Blame</translation>
-        </message>
-        <message>
             <source>Annotate with SVN Blame</source>
             <translation>Annotate with SVN Blame</translation>
         </message>
@@ -1930,10 +1926,6 @@ Remove the old entry from:
         <message>
             <source>Git Commit</source>
             <translation>Git Commit</translation>
-        </message>
-        <message>
-            <source>Git Add</source>
-            <translation>Git Add</translation>
         </message>
         <message>
             <source>Git Blame</source>
@@ -2816,34 +2808,6 @@ Click to view commit</translation>
         <message>
             <source>Git Commit</source>
             <translation>Git Commit</translation>
-        </message>
-        <message>
-            <source>Git Add</source>
-            <translation>Git Add</translation>
-        </message>
-        <message>
-            <source>Added to Git index.</source>
-            <translation>Added to Git index.</translation>
-        </message>
-        <message>
-            <source>Git Rollback</source>
-            <translation>Git Rollback</translation>
-        </message>
-        <message>
-            <source>No tracked local changes to rollback.</source>
-            <translation>No tracked local changes to rollback.</translation>
-        </message>
-        <message>
-            <source>Discard local Git changes to %1?</source>
-            <translation>Discard local Git changes to %1?</translation>
-        </message>
-        <message>
-            <source>Discard local Git changes to %1 files?</source>
-            <translation>Discard local Git changes to %1 files?</translation>
-        </message>
-        <message>
-            <source>… and %1 more</source>
-            <translation>… and %1 more</translation>
         </message>
     </context>
 </TS>

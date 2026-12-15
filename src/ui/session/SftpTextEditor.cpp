@@ -6,6 +6,7 @@
 #include "ui/svn/SvnActions.h"
 #include "EditorFindDialog.h"
 #include "PlainTextEditor.h"
+#include "VcsMenus.h"
 #include "ui/terminal/SSHTerminal.h"
 #include <QApplication>
 #include <QFontDatabase>
@@ -513,21 +514,6 @@ void SftpTextEditor::populateVcsMenus(QMenu *menu) {
         });
     });
 
-    gitMenu->addAction(tr("Add"), this, [this]() {
-        if (!confirmUnsaved(tr("Git Add"), "Git")) {
-            return;
-        }
-        GitActions::addPaths(this, access_, {path_}, false, [this](const QString &msg) {
-            status_->setText(msg);
-        });
-    });
-
-    gitMenu->addAction(tr("Rollback…"), this, [this]() {
-        GitActions::rollbackPaths(this, access_, {path_}, false, [this]() {
-            reload();
-        });
-    });
-
     gitMenu->addSeparator();
 
     gitMenu->addAction(tr("Show Diff"), this, [this]() {
@@ -535,7 +521,7 @@ void SftpTextEditor::populateVcsMenus(QMenu *menu) {
     });
 
     gitMenu->addAction(tr("Show History"), this, [this]() {
-        GitActions::showPathHistory(this, access_, path_, false);
+        GitActions::showTreeHistory(this, access_, path_, false);
     });
 
     auto *selectionHistory = gitMenu->addAction(tr("Show History for Selection"), this, [this]() {
@@ -584,6 +570,8 @@ void SftpTextEditor::populateVcsMenus(QMenu *menu) {
     auto *svnBlame = svnMenu->addAction(tr("Annotate with SVN Blame"), this, [this] { toggleBlame(Vcs::Svn); });
     svnBlame->setCheckable(true);
     svnBlame->setChecked(blame_ == Vcs::Svn && editor_->isBlameActive());
+
+    VcsMenus::updateVisibility(menu, gitMenu, svnMenu, access_, GitClient::workingDirectoryForPath(path_, false));
 }
 
 void SftpTextEditor::closeBlame() {

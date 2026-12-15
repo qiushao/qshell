@@ -301,9 +301,8 @@ void GitDiffDialog::loadCommitFile(int row) {
 void GitHistoryDialog::openPathHistory(RemoteFileAccess *access,
                                        const QByteArray &repoRoot,
                                        const QString &relativePath,
-                                       bool fileListOnly,
                                        QWidget *parent) {
-    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, fileListOnly, false, parent);
+    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, false, parent);
     dialog->show();
     dialog->loadCommits();
 }
@@ -314,7 +313,7 @@ void GitHistoryDialog::openSelectionHistory(RemoteFileAccess *access,
                                             int startLine,
                                             int endLine,
                                             QWidget *parent) {
-    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, false, true, parent);
+    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, true, parent);
     dialog->selectionStart_ = startLine;
     dialog->selectionEnd_ = endLine;
     dialog->setWindowTitle(tr("Git History for Selection - %1 (%2-%3)")
@@ -328,7 +327,6 @@ void GitHistoryDialog::openSelectionHistory(RemoteFileAccess *access,
 GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
                                    QByteArray repoRoot,
                                    QString relativePath,
-                                   bool fileListOnly,
                                    bool selectionMode,
                                    QWidget *parent)
     : QDialog(parent, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
@@ -336,7 +334,6 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
       access_(access),
       repoRoot_(std::move(repoRoot)),
       relativePath_(std::move(relativePath)),
-      fileListOnly_(fileListOnly),
       selectionMode_(selectionMode) {
     setAttribute(Qt::WA_DeleteOnClose);
     resize(1120, 720);
@@ -381,7 +378,7 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     commitDetails_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     detailLayout->addWidget(commitDetails_);
 
-    if (fileListOnly_ && !selectionMode_) {
+    if (!selectionMode_) {
         filesHeader_ = new QLabel(detailContainer);
         filesHeader_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         filesHeader_->setWordWrap(true);
@@ -440,7 +437,6 @@ void GitHistoryDialog::loadCommits() {
     }
     const quint64 token = ++historyRequestToken_;
     ++commitRequestToken_;
-    ++diffRequestToken_;
     entries_.clear();
     currentCommitHash_.clear();
     currentCommitFiles_.clear();
@@ -522,7 +518,6 @@ void GitHistoryDialog::applyFilter(int firstRow) {
     } else if (firstRow == 0 && firstMatch == nullptr && commitTree_->topLevelItemCount() > 0) {
         commitTree_->setCurrentItem(nullptr);
         ++commitRequestToken_;
-        ++diffRequestToken_;
         currentCommitHash_.clear();
         currentCommitFiles_.clear();
         commitDetails_->clear();
@@ -553,23 +548,6 @@ void GitHistoryDialog::onCommitSelected() {
         return;
     }
     if (access_.isNull()) {
-        return;
-    }
-    if (!fileListOnly_) {
-        const quint64 token = ++diffRequestToken_;
-        diffView_->setLoading();
-        GitClient::fetchCommitFileDiff(
-                access_, repoRoot_, commit.hash, relativePath_, this,
-                [this, token](const GitDiffDocument &doc, const QString &error) {
-                    if (token != diffRequestToken_) {
-                        return;
-                    }
-                    if (!error.isEmpty()) {
-                        diffView_->setMessage(error);
-                        return;
-                    }
-                    diffView_->setDocument(doc);
-                });
         return;
     }
 
@@ -956,43 +934,24 @@ void showEditorDiff(QWidget *parent,
             });
 }
 
-namespace {
-
-void openPathHistoryImpl(QWidget *parent,
-                         RemoteFileAccess *access,
-                         const QByteArray &path,
-                         bool isDirectory,
-                         bool fileListOnly) {
+void showTreeHistory(QWidget *parent,
+                     RemoteFileAccess *access,
+                     const QByteArray &path,
+                     bool isDirectory) {
     if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, isDirectory);
     GitClient::resolveRepoRoot(
             access, workDir, parent,
-            [parent, access, path, fileListOnly](const QByteArray &repoRoot, const QString &error) {
+            [parent, access, path](const QByteArray &repoRoot, const QString &error) {
                 if (!error.isEmpty()) {
                     showInfoBox(parent, gitActionsTr("Git History"), error, true);
                     return;
                 }
                 const QString relPath = GitClient::relativePathInRepo(repoRoot, path);
-                GitHistoryDialog::openPathHistory(access, repoRoot, relPath, fileListOnly, parent);
+                GitHistoryDialog::openPathHistory(access, repoRoot, relPath, parent);
             });
-}
-
-} // namespace
-
-void showPathHistory(QWidget *parent,
-                     RemoteFileAccess *access,
-                     const QByteArray &path,
-                     bool isDirectory) {
-    openPathHistoryImpl(parent, access, path, isDirectory, false);
-}
-
-void showTreeHistory(QWidget *parent,
-                     RemoteFileAccess *access,
-                     const QByteArray &path,
-                     bool isDirectory) {
-    openPathHistoryImpl(parent, access, path, isDirectory, true);
 }
 
 void showSelectionHistory(QWidget *parent,
@@ -1041,39 +1000,6 @@ void showCommitDetails(QWidget *parent,
             });
 }
 
-void addPaths(QWidget *parent,
-              RemoteFileAccess *access,
-              const QList<QByteArray> &paths,
-              bool firstIsDirectory,
-              const std::function<void(const QString &statusText)> &onSuccess) {
-    if (access == nullptr || !access->supportsVersionControl() || paths.isEmpty()) {
-        return;
-    }
-    const QByteArray workDir = GitClient::workingDirectoryForPath(paths.first(), firstIsDirectory);
-    GitClient::resolveRepoRoot(
-            access, workDir, parent,
-            [parent, access, paths, onSuccess](const QByteArray &repoRoot, const QString &error) {
-                if (!error.isEmpty()) {
-                    showInfoBox(parent, gitActionsTr("Git Add"), error, true);
-                    return;
-                }
-                const QStringList relPaths = collectRelativePaths(repoRoot, paths);
-                GitClient::stagePaths(access, repoRoot, relPaths, parent,
-                                      [parent, onSuccess](const QString &stageError) {
-                                          if (!stageError.isEmpty()) {
-                                              showInfoBox(parent, gitActionsTr("Git Add"), stageError, true);
-                                              return;
-                                          }
-                                          const QString msg = gitActionsTr("Added to Git index.");
-                                          if (onSuccess) {
-                                              onSuccess(msg);
-                                          } else {
-                                              showInfoBox(parent, gitActionsTr("Git Add"), msg, false);
-                                          }
-                                      });
-            });
-}
-
 void openCommitDialog(QWidget *parent,
                       RemoteFileAccess *access,
                       const QList<QByteArray> &paths,
@@ -1096,94 +1022,6 @@ void openCommitDialog(QWidget *parent,
                     QObject::connect(dialog, &GitCommitDialog::committed, parent, onCommitted);
                 }
                 dialog->show();
-            });
-}
-
-void rollbackPaths(QWidget *parent,
-                   RemoteFileAccess *access,
-                   const QList<QByteArray> &paths,
-                   bool firstIsDirectory,
-                   const std::function<void()> &onRolledBack) {
-    if (access == nullptr || !access->supportsVersionControl() || paths.isEmpty()) {
-        return;
-    }
-    const QByteArray workDir = GitClient::workingDirectoryForPath(paths.first(), firstIsDirectory);
-    GitClient::resolveRepoRoot(
-            access, workDir, parent,
-            [parent, access, paths, onRolledBack](const QByteArray &repoRoot, const QString &error) {
-                if (!error.isEmpty()) {
-                    showInfoBox(parent, gitActionsTr("Git Rollback"), error, true);
-                    return;
-                }
-                const QStringList relPaths = collectRelativePaths(repoRoot, paths);
-                GitClient::fetchStatus(
-                        access, repoRoot, relPaths, parent,
-                        [parent, access, repoRoot, onRolledBack](const QList<GitStatusEntry> &entries,
-                                                                 const QString &statusError) {
-                            if (!statusError.isEmpty()) {
-                                showInfoBox(parent, gitActionsTr("Git Rollback"), statusError, true);
-                                return;
-                            }
-                            QList<GitStatusEntry> revertible;
-                            for (const GitStatusEntry &entry : entries) {
-                                if (!entry.isUntracked()) {
-                                    revertible.append(entry);
-                                }
-                            }
-                            if (revertible.isEmpty()) {
-                                showInfoBox(parent, gitActionsTr("Git Rollback"),
-                                            gitActionsTr("No tracked local changes to rollback."), false);
-                                return;
-                            }
-
-                            auto *box = new QMessageBox(QMessageBox::Question, gitActionsTr("Git Rollback"), {},
-                                                        QMessageBox::Yes | QMessageBox::No, parent);
-                            box->setAttribute(Qt::WA_DeleteOnClose);
-                            box->setTextFormat(Qt::PlainText);
-                            box->setDefaultButton(QMessageBox::No);
-                            if (revertible.size() == 1) {
-                                box->setText(gitActionsTr("Discard local Git changes to %1?")
-                                                     .arg(revertible.first().path));
-                            } else {
-                                constexpr int maxPreview = 10;
-                                QStringList lines{
-                                        gitActionsTr("Discard local Git changes to %1 files?").arg(revertible.size()),
-                                        {}};
-                                QStringList allPaths;
-                                allPaths.reserve(revertible.size());
-                                for (const GitStatusEntry &entry : revertible) {
-                                    allPaths.append(formatFileListLabel(entry.statusBadge(), entry.path,
-                                                                        entry.originalPath));
-                                }
-                                if (allPaths.size() <= maxPreview) {
-                                    lines.append(allPaths);
-                                } else {
-                                    lines.append(allPaths.mid(0, maxPreview));
-                                    lines.append(gitActionsTr("… and %1 more").arg(allPaths.size() - maxPreview));
-                                    box->setDetailedText(allPaths.join(QLatin1Char('\n')));
-                                }
-                                box->setText(lines.join(QLatin1Char('\n')));
-                            }
-                            QObject::connect(box, &QMessageBox::finished, parent,
-                                             [parent, access, repoRoot, revertible, onRolledBack](int result) {
-                                                 if (result != QMessageBox::Yes) {
-                                                     return;
-                                                 }
-                                                 GitClient::rollbackEntries(
-                                                         access, repoRoot, revertible, parent,
-                                                         [parent, onRolledBack](const QString &rollbackError) {
-                                                             if (!rollbackError.isEmpty()) {
-                                                                 showInfoBox(parent, gitActionsTr("Git Rollback"),
-                                                                             rollbackError, true);
-                                                                 return;
-                                                             }
-                                                             if (onRolledBack) {
-                                                                 onRolledBack();
-                                                             }
-                                                         });
-                                             });
-                            box->open();
-                        });
             });
 }
 

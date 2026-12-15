@@ -72,7 +72,6 @@ public:
     static void openPathHistory(RemoteFileAccess *access,
                                 const QByteArray &repoRoot,
                                 const QString &relativePath,
-                                bool fileListOnly,
                                 QWidget *parent = nullptr);
     static void openSelectionHistory(RemoteFileAccess *access,
                                      const QByteArray &repoRoot,
@@ -85,7 +84,6 @@ private:
     GitHistoryDialog(RemoteFileAccess *access,
                      QByteArray repoRoot,
                      QString relativePath,
-                     bool fileListOnly,
                      bool selectionMode,
                      QWidget *parent = nullptr);
     void loadCommits();
@@ -99,13 +97,11 @@ private:
     QPointer<RemoteFileAccess> access_;
     QByteArray repoRoot_;
     QString relativePath_;
-    bool fileListOnly_ = false;
     bool selectionMode_ = false;
     int selectionStart_ = 0;
     int selectionEnd_ = 0;
     quint64 historyRequestToken_ = 0;
     quint64 commitRequestToken_ = 0;
-    quint64 diffRequestToken_ = 0;
 
     QList<GitHistoryEntry> entries_;
     QString currentCommitHash_;
@@ -165,11 +161,6 @@ void showEditorDiff(QWidget *parent,
                     const QString &currentEditorText,
                     bool hasUnsavedChanges);
 
-void showPathHistory(QWidget *parent,
-                     RemoteFileAccess *access,
-                     const QByteArray &path,
-                     bool isDirectory);
-
 void showTreeHistory(QWidget *parent,
                      RemoteFileAccess *access,
                      const QByteArray &path,
@@ -186,23 +177,11 @@ void showCommitDetails(QWidget *parent,
                        const QByteArray &filePath,
                        const QString &commitHash);
 
-void addPaths(QWidget *parent,
-              RemoteFileAccess *access,
-              const QList<QByteArray> &paths,
-              bool firstIsDirectory,
-              const std::function<void(const QString &statusText)> &onSuccess = {});
-
 void openCommitDialog(QWidget *parent,
                       RemoteFileAccess *access,
                       const QList<QByteArray> &paths,
                       bool firstIsDirectory,
                       const std::function<void()> &onCommitted = {});
-
-void rollbackPaths(QWidget *parent,
-                   RemoteFileAccess *access,
-                   const QList<QByteArray> &paths,
-                   bool firstIsDirectory,
-                   const std::function<void()> &onRolledBack = {});
 
 } // namespace GitActions
 

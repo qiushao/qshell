@@ -1,5 +1,6 @@
 #include "SftpFileTree.h"
 #include "SftpTextEditor.h"
+#include "VcsMenus.h"
 #include "ui/git/GitDialogs.h"
 #include "ui/svn/SvnActions.h"
 #include <QApplication>
@@ -12,7 +13,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QScreen>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <cctype>
@@ -863,23 +863,8 @@ void SftpFileTree::showMenu(const QPoint &position) {
                 refresh(directory);
             });
         });
-        vcsAction(gitMenu, tr("Add"), hasPaths, [this, paths, firstGitIsDirectory]() {
-            GitActions::addPaths(this, access_, paths, firstGitIsDirectory);
-        });
-        vcsAction(gitMenu, tr("Rollback…"), hasPaths, [this, paths, firstGitIsDirectory, directory]() {
-            GitActions::rollbackPaths(this, access_, paths, firstGitIsDirectory, [this, directory]() {
-                refresh(directory);
-            });
-        });
-        gitMenu->addSeparator();
-        vcsAction(gitMenu, tr("Show Diff"), singleTarget, [this, path, isDirectory]() {
-            GitActions::showPathDiff(this, access_, path, isDirectory);
-        });
         vcsAction(gitMenu, tr("Show History"), singleTarget, [this, path, isDirectory]() {
             GitActions::showTreeHistory(this, access_, path, isDirectory);
-        });
-        vcsAction(gitMenu, tr("Annotate with Git Blame"), singleFile, [this, path]() {
-            SftpTextEditor::openFile(access_, path, Vcs::Git);
         });
 
         auto *svnMenu = menu->addMenu(QStringLiteral("SVN"));
@@ -905,20 +890,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
         });
         menu->addSeparator();
 
-        gitMenu->menuAction()->setVisible(false);
-        svnMenu->menuAction()->setVisible(false);
-        auto showVcsMenu = [menu](QMenu *submenu) {
-            submenu->menuAction()->setVisible(true);
-            // Qt positions the popup before the asynchronous checks enlarge it.
-            const int overflow = menu->geometry().bottom() - menu->screen()->availableGeometry().bottom();
-            if (overflow > 0) menu->move(menu->x(), menu->y() - overflow);
-        };
-        GitClient::resolveRepoRoot(access_, directory, menu, [gitMenu, showVcsMenu](const QByteArray &root, const QString &) {
-            if (!root.isEmpty()) showVcsMenu(gitMenu);
-        });
-        SvnActions::checkWorkingCopy(menu, access_, directory, [svnMenu, showVcsMenu](bool inWorkingCopy) {
-            if (inWorkingCopy) showVcsMenu(svnMenu);
-        });
+        VcsMenus::updateVisibility(menu, gitMenu, svnMenu, access_, directory);
     }
     action(tr("Refresh"), hasBackend && dir.data(PathRole).isValid(), [this, directory] { refresh(directory); });
     menu->addAction(showHiddenAction_);
