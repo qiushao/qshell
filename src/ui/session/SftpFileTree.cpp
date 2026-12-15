@@ -876,7 +876,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
             GitActions::showPathDiff(this, access_, path, isDirectory);
         });
         vcsAction(gitMenu, tr("Show History"), singleTarget, [this, path, isDirectory]() {
-            GitActions::showPathHistory(this, access_, path, isDirectory);
+            GitActions::showTreeHistory(this, access_, path, isDirectory);
         });
         vcsAction(gitMenu, tr("Annotate with Git Blame"), singleFile, [this, path]() {
             SftpTextEditor::openFile(access_, path, Vcs::Git);
@@ -898,7 +898,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
             SvnActions::showChanges(this, access_, {path}, SvnActions::ChangeAction::Diff);
         });
         vcsAction(svnMenu, tr("Show History"), singleTarget, [this, path] {
-            SvnActions::showHistory(this, access_, path);
+            SvnActions::showTreeHistory(this, access_, path);
         });
         vcsAction(svnMenu, tr("Annotate with SVN Blame"), singleFile, [this, path] {
             SftpTextEditor::openFile(access_, path, Vcs::Svn);

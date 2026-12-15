@@ -2511,6 +2511,54 @@ Click to view commit</translation>
             <source>Uncommitted</source>
             <translation>Uncommitted</translation>
         </message>
+        <message>
+            <source>Filter revisions by revision, author, or message…</source>
+            <translation>Filter revisions by revision, author, or message…</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>Revision</source>
+            <translation>Revision</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>Message</translation>
+        </message>
+        <message>
+            <source>Author</source>
+            <translation>Author</translation>
+        </message>
+        <message>
+            <source>Date</source>
+            <translation>Date</translation>
+        </message>
+        <message>
+            <source>Loading history…</source>
+            <translation>Loading history…</translation>
+        </message>
+        <message>
+            <source>Loading changed files…</source>
+            <translation>Loading changed files…</translation>
+        </message>
+        <message>
+            <source>No file changes in this revision.</source>
+            <translation>No file changes in this revision.</translation>
+        </message>
+        <message>
+            <source>Changed files (%1) — double-click to view diff</source>
+            <translation>Changed files (%1) — double-click to view diff</translation>
+        </message>
+        <message>
+            <source>SVN Diff - %1 (r%2)</source>
+            <translation>SVN Diff - %1 (r%2)</translation>
+        </message>
+        <message>
+            <source>Unable to determine SVN repository root.</source>
+            <translation>Unable to determine SVN repository root.</translation>
+        </message>
     </context>
     <context>
         <name>GitClient</name>
@@ -2589,6 +2637,10 @@ Click to view commit</translation>
             <translation>Git Diff - %1</translation>
         </message>
         <message>
+            <source>Git Diff - %1 (%2)</source>
+            <translation>Git Diff - %1 (%2)</translation>
+        </message>
+        <message>
             <source>Git Commit - %1</source>
             <translation>Git Commit - %1</translation>
         </message>
@@ -2658,6 +2710,14 @@ Click to view commit</translation>
         <message>
             <source>No file changes in this commit.</source>
             <translation>No file changes in this commit.</translation>
+        </message>
+        <message>
+            <source>Loading changed files…</source>
+            <translation>Loading changed files…</translation>
+        </message>
+        <message>
+            <source>Changed files (%1) — double-click to view diff</source>
+            <translation>Changed files (%1) — double-click to view diff</translation>
         </message>
     </context>
     <context>

@@ -121,6 +121,44 @@ void GitDiffDialog::openDocument(const QString &title, const GitDiffDocument &do
     dialog->show();
 }
 
+GitDiffDialog *GitDiffDialog::openAsync(const QString &title, QWidget *parent) {
+    auto *dialog = new GitDiffDialog(parent);
+    dialog->setWindowTitle(title);
+    dialog->setupSingleLayout();
+    dialog->diffView_->setLoading();
+    dialog->show();
+    return dialog;
+}
+
+void GitDiffDialog::setDocument(const GitDiffDocument &document) {
+    if (diffView_ != nullptr) {
+        diffView_->setDocument(document);
+    }
+}
+
+void GitDiffDialog::setMessage(const QString &message) {
+    if (diffView_ != nullptr) {
+        diffView_->setMessage(message);
+    }
+}
+
+void GitDiffDialog::openCommitFile(RemoteFileAccess *access,
+                                   const QByteArray &repoRoot,
+                                   const QString &commitHash,
+                                   const QString &relativePath,
+                                   QWidget *parent) {
+    auto *dialog = openAsync(tr("Git Diff - %1 (%2)").arg(relativePath, commitHash.left(7)), parent);
+    GitClient::fetchCommitFileDiff(
+            access, repoRoot, commitHash, relativePath, dialog,
+            [dialog](const GitDiffDocument &doc, const QString &error) {
+                if (!error.isEmpty()) {
+                    dialog->setMessage(error);
+                    return;
+                }
+                dialog->setDocument(doc);
+            });
+}
+
 void GitDiffDialog::openWorkingTreeFile(RemoteFileAccess *access,
                                         const QByteArray &repoRoot,
                                         const QString &relativePath,
@@ -263,9 +301,9 @@ void GitDiffDialog::loadCommitFile(int row) {
 void GitHistoryDialog::openPathHistory(RemoteFileAccess *access,
                                        const QByteArray &repoRoot,
                                        const QString &relativePath,
-                                       bool isDirectory,
+                                       bool fileListOnly,
                                        QWidget *parent) {
-    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, isDirectory, false, parent);
+    auto *dialog = new GitHistoryDialog(access, repoRoot, relativePath, fileListOnly, false, parent);
     dialog->show();
     dialog->loadCommits();
 }
@@ -290,7 +328,7 @@ void GitHistoryDialog::openSelectionHistory(RemoteFileAccess *access,
 GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
                                    QByteArray repoRoot,
                                    QString relativePath,
-                                   bool isDirectory,
+                                   bool fileListOnly,
                                    bool selectionMode,
                                    QWidget *parent)
     : QDialog(parent, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
@@ -298,7 +336,7 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
       access_(access),
       repoRoot_(std::move(repoRoot)),
       relativePath_(std::move(relativePath)),
-      isDirectory_(isDirectory),
+      fileListOnly_(fileListOnly),
       selectionMode_(selectionMode) {
     setAttribute(Qt::WA_DeleteOnClose);
     resize(1120, 720);
@@ -343,25 +381,27 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     commitDetails_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     detailLayout->addWidget(commitDetails_);
 
-    diffView_ = new GitDiffView(detailContainer);
-    if (isDirectory_ && !selectionMode_) {
-        auto *hSplitter = new QSplitter(Qt::Horizontal, detailContainer);
-        fileList_ = new QListWidget(hSplitter);
-        fileList_->setMinimumWidth(220);
-        hSplitter->addWidget(fileList_);
-        hSplitter->addWidget(diffView_);
-        hSplitter->setStretchFactor(0, 0);
-        hSplitter->setStretchFactor(1, 1);
-        hSplitter->setSizes({260, 820});
-        detailLayout->addWidget(hSplitter, 1);
-        connect(fileList_, &QListWidget::currentRowChanged, this, &GitHistoryDialog::onCommitFileSelected);
+    if (fileListOnly_ && !selectionMode_) {
+        filesHeader_ = new QLabel(detailContainer);
+        filesHeader_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        filesHeader_->setWordWrap(true);
+        detailLayout->addWidget(filesHeader_);
+
+        fileList_ = new QListWidget(detailContainer);
+        detailLayout->addWidget(fileList_, 1);
+        connect(fileList_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+            if (item != nullptr) {
+                openCommitFileDiff(fileList_->row(item));
+            }
+        });
     } else {
+        diffView_ = new GitDiffView(detailContainer);
         detailLayout->addWidget(diffView_, 1);
     }
     vSplitter->addWidget(detailContainer);
     vSplitter->setStretchFactor(0, 2);
     vSplitter->setStretchFactor(1, 3);
-    vSplitter->setSizes({260, 400});
+    vSplitter->setSizes({300, 360});
     body->addWidget(vSplitter, 1);
 
     auto *footer = DialogLayout::footer(this);
@@ -376,6 +416,24 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     connect(refreshButton, &QPushButton::clicked, this, &GitHistoryDialog::loadCommits);
 }
 
+void GitHistoryDialog::showStatusMessage(const QString &message, bool loading) {
+    if (diffView_ != nullptr) {
+        if (loading) {
+            diffView_->setLoading(message);
+        } else {
+            diffView_->setMessage(message);
+        }
+        return;
+    }
+    commitDetails_->setText(message);
+    if (filesHeader_ != nullptr) {
+        filesHeader_->clear();
+    }
+    if (fileList_ != nullptr) {
+        fileList_->clear();
+    }
+}
+
 void GitHistoryDialog::loadCommits() {
     if (access_.isNull()) {
         return;
@@ -384,21 +442,26 @@ void GitHistoryDialog::loadCommits() {
     ++commitRequestToken_;
     ++diffRequestToken_;
     entries_.clear();
+    currentCommitHash_.clear();
+    currentCommitFiles_.clear();
     commitTree_->clear();
     commitDetails_->clear();
+    if (filesHeader_ != nullptr) {
+        filesHeader_->clear();
+    }
     if (fileList_ != nullptr) {
         fileList_->clear();
     }
-    diffView_->setLoading(selectionMode_ ? tr("Loading selection history…") : tr("Loading history…"));
+    showStatusMessage(selectionMode_ ? tr("Loading selection history…") : tr("Loading history…"), true);
     // Keep --skip offsets stable even if HEAD moves while loading.
     GitClient::fetchHistoryHead(access_, repoRoot_, this, [this, token](const QString &revision, const QString &error) {
         if (token != historyRequestToken_) {
             return;
         }
         if (!error.isEmpty()) {
-            diffView_->setMessage(error);
+            showStatusMessage(error);
         } else if (revision.isEmpty()) {
-            diffView_->setMessage(tr("No commit history found."));
+            showStatusMessage(tr("No commit history found."));
         } else {
             loadNextPage(revision);
         }
@@ -415,13 +478,13 @@ void GitHistoryDialog::loadNextPage(const QString &revision) {
                     return;
                 }
                 if (!error.isEmpty()) {
-                    diffView_->setMessage(error);
+                    showStatusMessage(error);
                     return;
                 }
                 if (page.isEmpty()) {
                     if (firstRow == 0) {
-                        diffView_->setMessage(selectionMode_ ? tr("No history found for the selected lines.")
-                                                            : tr("No commit history found."));
+                        showStatusMessage(selectionMode_ ? tr("No history found for the selected lines.")
+                                                         : tr("No commit history found."));
                     }
                     return;
                 }
@@ -456,6 +519,14 @@ void GitHistoryDialog::applyFilter(int firstRow) {
     }
     if (firstMatch && (!commitTree_->currentItem() || commitTree_->currentItem()->isHidden())) {
         commitTree_->setCurrentItem(firstMatch);
+    } else if (firstRow == 0 && firstMatch == nullptr && commitTree_->topLevelItemCount() > 0) {
+        commitTree_->setCurrentItem(nullptr);
+        ++commitRequestToken_;
+        ++diffRequestToken_;
+        currentCommitHash_.clear();
+        currentCommitFiles_.clear();
+        commitDetails_->clear();
+        showStatusMessage(tr("No commit history found."));
     }
 }
 
@@ -484,7 +555,7 @@ void GitHistoryDialog::onCommitSelected() {
     if (access_.isNull()) {
         return;
     }
-    if (!isDirectory_) {
+    if (!fileListOnly_) {
         const quint64 token = ++diffRequestToken_;
         diffView_->setLoading();
         GitClient::fetchCommitFileDiff(
@@ -503,11 +574,10 @@ void GitHistoryDialog::onCommitSelected() {
     }
 
     const quint64 token = ++commitRequestToken_;
+    currentCommitHash_ = commit.hash;
     currentCommitFiles_.clear();
-    if (fileList_ != nullptr) {
-        fileList_->clear();
-    }
-    diffView_->setLoading();
+    fileList_->clear();
+    filesHeader_->setText(tr("Loading changed files…"));
     GitClient::fetchCommitDetails(
             access_, repoRoot_, commit.hash, this,
             [this, token](const GitCommitInfo &loadedCommit,
@@ -517,18 +587,12 @@ void GitHistoryDialog::onCommitSelected() {
                     return;
                 }
                 if (!error.isEmpty()) {
-                    diffView_->setMessage(error);
+                    filesHeader_->setText(error);
                     return;
                 }
                 updateCommitHeader(loadedCommit);
-                const QString dirPrefix = relativePath_.isEmpty() ? QString() : relativePath_ + QLatin1Char('/');
-                QList<GitCommitFile> filtered;
-                for (const GitCommitFile &file : files) {
-                    if (dirPrefix.isEmpty() || file.path == relativePath_ || file.path.startsWith(dirPrefix)) {
-                        filtered.append(file);
-                    }
-                }
-                currentCommitFiles_ = filtered.isEmpty() ? files : filtered;
+                currentCommitHash_ = loadedCommit.hash;
+                currentCommitFiles_ = files;
                 fileList_->clear();
                 for (const GitCommitFile &file : currentCommitFiles_) {
                     auto *fileItem = new QListWidgetItem(
@@ -536,38 +600,20 @@ void GitHistoryDialog::onCommitSelected() {
                     fileItem->setToolTip(file.path);
                 }
                 if (currentCommitFiles_.isEmpty()) {
-                    diffView_->setMessage(tr("No file changes in this commit."));
+                    filesHeader_->setText(tr("No file changes in this commit."));
                 } else {
-                    fileList_->setCurrentRow(0);
+                    filesHeader_->setText(
+                            tr("Changed files (%1) — double-click to view diff").arg(currentCommitFiles_.size()));
                 }
             });
 }
 
-void GitHistoryDialog::onCommitFileSelected(int row) {
-    QTreeWidgetItem *commitItem = commitTree_->currentItem();
-    if (access_.isNull() || commitItem == nullptr || row < 0 || row >= currentCommitFiles_.size()) {
+void GitHistoryDialog::openCommitFileDiff(int row) {
+    if (access_.isNull() || currentCommitHash_.isEmpty() || row < 0 || row >= currentCommitFiles_.size()) {
         return;
     }
-    const int commitIdx = commitItem->data(0, Qt::UserRole).toInt();
-    if (commitIdx < 0 || commitIdx >= entries_.size()) {
-        return;
-    }
-    const GitCommitInfo &commit = entries_.at(commitIdx).commit;
     const GitCommitFile &file = currentCommitFiles_.at(row);
-    const quint64 token = ++diffRequestToken_;
-    diffView_->setLoading();
-    GitClient::fetchCommitFileDiff(
-            access_, repoRoot_, commit.hash, file.path, this,
-            [this, token](const GitDiffDocument &doc, const QString &error) {
-                if (token != diffRequestToken_) {
-                    return;
-                }
-                if (!error.isEmpty()) {
-                    diffView_->setMessage(error);
-                    return;
-                }
-                diffView_->setDocument(doc);
-            });
+    GitDiffDialog::openCommitFile(access_, repoRoot_, currentCommitHash_, file.path, this);
 }
 
 // ==================== GitCommitDialog ====================
@@ -910,24 +956,43 @@ void showEditorDiff(QWidget *parent,
             });
 }
 
-void showPathHistory(QWidget *parent,
-                     RemoteFileAccess *access,
-                     const QByteArray &path,
-                     bool isDirectory) {
+namespace {
+
+void openPathHistoryImpl(QWidget *parent,
+                         RemoteFileAccess *access,
+                         const QByteArray &path,
+                         bool isDirectory,
+                         bool fileListOnly) {
     if (access == nullptr || !access->supportsVersionControl()) {
         return;
     }
     const QByteArray workDir = GitClient::workingDirectoryForPath(path, isDirectory);
     GitClient::resolveRepoRoot(
             access, workDir, parent,
-            [parent, access, path, isDirectory](const QByteArray &repoRoot, const QString &error) {
+            [parent, access, path, fileListOnly](const QByteArray &repoRoot, const QString &error) {
                 if (!error.isEmpty()) {
                     showInfoBox(parent, gitActionsTr("Git History"), error, true);
                     return;
                 }
                 const QString relPath = GitClient::relativePathInRepo(repoRoot, path);
-                GitHistoryDialog::openPathHistory(access, repoRoot, relPath, isDirectory || relPath.isEmpty(), parent);
+                GitHistoryDialog::openPathHistory(access, repoRoot, relPath, fileListOnly, parent);
             });
+}
+
+} // namespace
+
+void showPathHistory(QWidget *parent,
+                     RemoteFileAccess *access,
+                     const QByteArray &path,
+                     bool isDirectory) {
+    openPathHistoryImpl(parent, access, path, isDirectory, false);
+}
+
+void showTreeHistory(QWidget *parent,
+                     RemoteFileAccess *access,
+                     const QByteArray &path,
+                     bool isDirectory) {
+    openPathHistoryImpl(parent, access, path, isDirectory, true);
 }
 
 void showSelectionHistory(QWidget *parent,

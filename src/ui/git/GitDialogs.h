@@ -22,6 +22,7 @@ class GitDiffDialog : public QDialog {
     Q_OBJECT
 public:
     static void openDocument(const QString &title, const GitDiffDocument &document, QWidget *parent = nullptr);
+    static GitDiffDialog *openAsync(const QString &title, QWidget *parent = nullptr);
     static void openWorkingTreeFile(RemoteFileAccess *access,
                                     const QByteArray &repoRoot,
                                     const QString &relativePath,
@@ -37,6 +38,14 @@ public:
                            const QString &commitHash,
                            const QString &preferredFile = {},
                            QWidget *parent = nullptr);
+    static void openCommitFile(RemoteFileAccess *access,
+                               const QByteArray &repoRoot,
+                               const QString &commitHash,
+                               const QString &relativePath,
+                               QWidget *parent = nullptr);
+
+    void setDocument(const GitDiffDocument &document);
+    void setMessage(const QString &message);
 
 private:
     explicit GitDiffDialog(QWidget *parent = nullptr);
@@ -63,7 +72,7 @@ public:
     static void openPathHistory(RemoteFileAccess *access,
                                 const QByteArray &repoRoot,
                                 const QString &relativePath,
-                                bool isDirectory,
+                                bool fileListOnly,
                                 QWidget *parent = nullptr);
     static void openSelectionHistory(RemoteFileAccess *access,
                                      const QByteArray &repoRoot,
@@ -76,20 +85,21 @@ private:
     GitHistoryDialog(RemoteFileAccess *access,
                      QByteArray repoRoot,
                      QString relativePath,
-                     bool isDirectory,
+                     bool fileListOnly,
                      bool selectionMode,
                      QWidget *parent = nullptr);
     void loadCommits();
     void loadNextPage(const QString &revision);
     void applyFilter(int firstRow = 0);
     void onCommitSelected();
-    void onCommitFileSelected(int row);
+    void openCommitFileDiff(int row);
     void updateCommitHeader(const GitCommitInfo &commit);
+    void showStatusMessage(const QString &message, bool loading = false);
 
     QPointer<RemoteFileAccess> access_;
     QByteArray repoRoot_;
     QString relativePath_;
-    bool isDirectory_ = false;
+    bool fileListOnly_ = false;
     bool selectionMode_ = false;
     int selectionStart_ = 0;
     int selectionEnd_ = 0;
@@ -98,11 +108,13 @@ private:
     quint64 diffRequestToken_ = 0;
 
     QList<GitHistoryEntry> entries_;
+    QString currentCommitHash_;
     QList<GitCommitFile> currentCommitFiles_;
 
     QLineEdit *filterEdit_ = nullptr;
     QTreeWidget *commitTree_ = nullptr;
     QLabel *commitDetails_ = nullptr;
+    QLabel *filesHeader_ = nullptr;
     QListWidget *fileList_ = nullptr;
     GitDiffView *diffView_ = nullptr;
 };
@@ -154,6 +166,11 @@ void showEditorDiff(QWidget *parent,
                     bool hasUnsavedChanges);
 
 void showPathHistory(QWidget *parent,
+                     RemoteFileAccess *access,
+                     const QByteArray &path,
+                     bool isDirectory);
+
+void showTreeHistory(QWidget *parent,
                      RemoteFileAccess *access,
                      const QByteArray &path,
                      bool isDirectory);

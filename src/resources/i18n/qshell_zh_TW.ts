@@ -2511,6 +2511,54 @@ Click to view commit</source>
             <source>Uncommitted</source>
             <translation>未提交</translation>
         </message>
+        <message>
+            <source>Filter revisions by revision, author, or message…</source>
+            <translation>依修訂版本、作者或提交說明篩選…</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>重新整理</translation>
+        </message>
+        <message>
+            <source>Revision</source>
+            <translation>修訂版本</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>提交說明</translation>
+        </message>
+        <message>
+            <source>Author</source>
+            <translation>作者</translation>
+        </message>
+        <message>
+            <source>Date</source>
+            <translation>日期</translation>
+        </message>
+        <message>
+            <source>Loading history…</source>
+            <translation>正在載入歷史紀錄…</translation>
+        </message>
+        <message>
+            <source>Loading changed files…</source>
+            <translation>正在載入變更的檔案…</translation>
+        </message>
+        <message>
+            <source>No file changes in this revision.</source>
+            <translation>此修訂版本沒有檔案變更。</translation>
+        </message>
+        <message>
+            <source>Changed files (%1) — double-click to view diff</source>
+            <translation>變更的檔案（%1）— 雙擊檢視差異</translation>
+        </message>
+        <message>
+            <source>SVN Diff - %1 (r%2)</source>
+            <translation>SVN 差異 - %1 (r%2)</translation>
+        </message>
+        <message>
+            <source>Unable to determine SVN repository root.</source>
+            <translation>無法確定 SVN 儲存庫根目錄。</translation>
+        </message>
     </context>
     <context>
         <name>GitClient</name>
@@ -2589,6 +2637,10 @@ Click to view commit</source>
             <translation>Git 差異 - %1</translation>
         </message>
         <message>
+            <source>Git Diff - %1 (%2)</source>
+            <translation>Git 差異 - %1 (%2)</translation>
+        </message>
+        <message>
             <source>Git Commit - %1</source>
             <translation>Git 提交 - %1</translation>
         </message>
@@ -2658,6 +2710,14 @@ Click to view commit</source>
         <message>
             <source>No file changes in this commit.</source>
             <translation>此次提交沒有檔案變更。</translation>
+        </message>
+        <message>
+            <source>Loading changed files…</source>
+            <translation>正在載入變更的檔案…</translation>
+        </message>
+        <message>
+            <source>Changed files (%1) — double-click to view diff</source>
+            <translation>變更的檔案（%1）— 雙擊檢視差異</translation>
         </message>
     </context>
     <context>
