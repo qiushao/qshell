@@ -237,6 +237,8 @@ GitDiffView::GitDiffView(QWidget *parent) : QWidget(parent) {
 
     stack_ = new QStackedWidget(this);
     messageLabel_ = new QLabel(this);
+    messageLabel_->setTextFormat(Qt::PlainText);
+    messageLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     messageLabel_->setAlignment(Qt::AlignCenter);
     messageLabel_->setWordWrap(true);
     stack_->addWidget(messageLabel_);

@@ -579,12 +579,13 @@ private:
         const QStringList range{"-l", QString::number(pageSize), "-r", next_ + ":1"};
         if (!diff_) return loadLog(range);
 
-        QStringList args{"log", "-q", "--diff", "--internal-diff", "-x", "-U0"};
+        QStringList args{"log", "--diff", "--internal-diff", "-x", "-U0"};
         args << range << "--" << target(path_);
         run(this, access_, args, [this, token = logRequest_](const QByteArray &output, const QString &error) {
             if (token != logRequest_) return;
             if (!error.isEmpty()) return fail(error);
-            static const QRegularExpression header(R"(^r(\d+) \| )", QRegularExpression::MultilineOption);
+            static const QRegularExpression header(R"(^-{72}\nr(\d+) \| )", QRegularExpression::MultilineOption);
+            static const QRegularExpression diffHeader(R"(\n=+\n--- )");
             const QString log = QString::fromUtf8(output).replace("\r\n", "\n");
             auto matches = header.globalMatch(log);
             QStringList numbers;
@@ -593,9 +594,11 @@ private:
                 const auto match = matches.next();
                 const auto offset = match.capturedEnd();
                 const auto end = matches.hasNext() ? matches.peekNext().capturedStart() : log.size();
-                // The blank line before the log separator ends the zero-context patch.
-                const QString patch = log.mid(offset, end - offset).section("\n\n", 1, 1);
-                const QString touched = selection_.traceBack(patch);
+                // Some SVN clients reject --quiet with --diff. Skip the multiline commit message.
+                const QString entry = log.mid(offset, end - offset);
+                const auto start = entry.lastIndexOf(diffHeader);
+                const QString touched = start < 0 ? QString()
+                                                  : selection_.traceBack(entry.mid(start).section("\n\n", 0, 0));
                 if (!touched.isEmpty()) {
                     numbers.append(match.captured(1));
                     patches_.insert(match.captured(1), touched.toUtf8());
