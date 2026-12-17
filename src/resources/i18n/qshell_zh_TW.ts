@@ -2500,8 +2500,8 @@ Click to view commit</source>
             <translation>未提交</translation>
         </message>
         <message>
-            <source>Filter revisions by revision, author, or message…</source>
-            <translation>依修訂版本、作者或提交說明篩選…</translation>
+            <source>Filter revisions by revision, author, message, or path…</source>
+            <translation>依修訂版本、作者、提交說明或路徑篩選…</translation>
         </message>
         <message>
             <source>Refresh</source>
@@ -2526,10 +2526,6 @@ Click to view commit</source>
         <message>
             <source>Loading history…</source>
             <translation>正在載入歷史紀錄…</translation>
-        </message>
-        <message>
-            <source>Loading changed files…</source>
-            <translation>正在載入變更的檔案…</translation>
         </message>
         <message>
             <source>No file changes in this revision.</source>
@@ -2652,8 +2648,8 @@ Click to view commit</source>
             <translation>Git 歷史紀錄 - %1</translation>
         </message>
         <message>
-            <source>Filter commits by hash, author, or message…</source>
-            <translation>依雜湊、作者或提交說明篩選…</translation>
+            <source>Filter commits by hash, author, message, or path…</source>
+            <translation>依雜湊、作者、提交說明或路徑篩選…</translation>
         </message>
         <message>
             <source>Refresh</source>
@@ -2698,10 +2694,6 @@ Click to view commit</source>
         <message>
             <source>No file changes in this commit.</source>
             <translation>此次提交沒有檔案變更。</translation>
-        </message>
-        <message>
-            <source>Loading changed files…</source>
-            <translation>正在載入變更的檔案…</translation>
         </message>
         <message>
             <source>Changed files (%1) — double-click to view diff</source>

@@ -2500,8 +2500,8 @@ Click to view commit</translation>
             <translation>Uncommitted</translation>
         </message>
         <message>
-            <source>Filter revisions by revision, author, or message…</source>
-            <translation>Filter revisions by revision, author, or message…</translation>
+            <source>Filter revisions by revision, author, message, or path…</source>
+            <translation>Filter revisions by revision, author, message, or path…</translation>
         </message>
         <message>
             <source>Refresh</source>
@@ -2526,10 +2526,6 @@ Click to view commit</translation>
         <message>
             <source>Loading history…</source>
             <translation>Loading history…</translation>
-        </message>
-        <message>
-            <source>Loading changed files…</source>
-            <translation>Loading changed files…</translation>
         </message>
         <message>
             <source>No file changes in this revision.</source>
@@ -2652,8 +2648,8 @@ Click to view commit</translation>
             <translation>Git History - %1</translation>
         </message>
         <message>
-            <source>Filter commits by hash, author, or message…</source>
-            <translation>Filter commits by hash, author, or message…</translation>
+            <source>Filter commits by hash, author, message, or path…</source>
+            <translation>Filter commits by hash, author, message, or path…</translation>
         </message>
         <message>
             <source>Refresh</source>
@@ -2698,10 +2694,6 @@ Click to view commit</translation>
         <message>
             <source>No file changes in this commit.</source>
             <translation>No file changes in this commit.</translation>
-        </message>
-        <message>
-            <source>Loading changed files…</source>
-            <translation>Loading changed files…</translation>
         </message>
         <message>
             <source>Changed files (%1) — double-click to view diff</source>

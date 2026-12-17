@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace {
-constexpr auto commitMarker = "__QSHELL_COMMIT__";
+constexpr auto logFormat = "--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x00";
 constexpr qsizetype maxLcsCells = 4000000;
 
 bool isWindowsDriveRoot(const QByteArray &path) {
@@ -195,19 +195,21 @@ QList<GitStatusEntry> parseStatusPorcelainZ(const QByteArray &output) {
     return entries;
 }
 
-QList<GitCommitInfo> parseLogOutput(const QByteArray &output) {
-    QList<GitCommitInfo> commits;
-    const QList<QByteArray> records = output.split('\x1e');
-    for (const QByteArray &record : records) {
-        const QByteArray trimmed = record.trimmed();
-        if (trimmed.isEmpty()) {
-            continue;
-        }
-        const QList<QByteArray> fields = trimmed.split('\x1f');
+QList<GitHistoryEntry> parseLogOutput(const QByteArray &output) {
+    QList<GitHistoryEntry> entries;
+    // With -z, a second NUL after the header or final path separates commits.
+    qsizetype start = 0;
+    while (start < output.size()) {
+        const auto end = output.indexOf(QByteArrayLiteral("\0\0"), start);
+        const auto record = output.mid(start, end < 0 ? -1 : end - start);
+        start = end < 0 ? output.size() : end + 2;
+        const auto headerEnd = record.indexOf('\0');
+        const auto fields = (headerEnd < 0 ? record : record.left(headerEnd)).split('\x1f');
         if (fields.size() < 5) {
             continue;
         }
-        GitCommitInfo commit;
+        GitHistoryEntry entry;
+        auto &commit = entry.commit;
         commit.hash = QString::fromUtf8(fields.at(0)).trimmed();
         commit.shortHash = QString::fromUtf8(fields.at(1)).trimmed();
         commit.author = QString::fromUtf8(fields.at(2)).trimmed();
@@ -217,10 +219,13 @@ QList<GitCommitInfo> parseLogOutput(const QByteArray &output) {
             commit.body = QString::fromUtf8(fields.at(5)).trimmed();
         }
         if (!commit.hash.isEmpty()) {
-            commits.append(std::move(commit));
+            if (headerEnd >= 0) {
+                entry.files = parseCommitFilesZ(record.mid(headerEnd + 1));
+            }
+            entries.append(std::move(entry));
         }
     }
-    return commits;
+    return entries;
 }
 
 QList<GitCommitFile> parseCommitFilesZ(const QByteArray &output) {
@@ -253,33 +258,6 @@ QList<GitCommitFile> parseCommitFilesZ(const QByteArray &output) {
         }
     }
     return files;
-}
-
-QList<GitHistoryEntry> parseSelectionLog(const QByteArray &output) {
-    QList<GitHistoryEntry> entries;
-    const QString text = decodeOutput(output);
-    const QString marker = QString::fromLatin1(commitMarker) + QLatin1Char('\x1f');
-    const QStringList parts = text.split(marker, Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
-        const qsizetype newline = part.indexOf(QLatin1Char('\n'));
-        const QString header = newline < 0 ? part : part.left(newline);
-        const QString diffBody = newline < 0 ? QString() : part.mid(newline + 1);
-        const QStringList fields = header.split(QLatin1Char('\x1f'));
-        if (fields.size() < 5) {
-            continue;
-        }
-        GitHistoryEntry entry;
-        entry.commit.hash = fields.at(0).trimmed();
-        entry.commit.shortHash = fields.at(1).trimmed();
-        entry.commit.author = fields.at(2).trimmed();
-        entry.commit.date = formatIsoDate(fields.at(3));
-        entry.commit.subject = fields.at(4).trimmed();
-        entry.unifiedDiff = diffBody;
-        if (!entry.commit.hash.isEmpty()) {
-            entries.append(std::move(entry));
-        }
-    }
-    return entries;
 }
 
 QList<GitBlameLine> parseBlamePorcelain(const QByteArray &output) {
@@ -700,37 +678,67 @@ void fetchHistoryPage(RemoteFileAccess *access,
     const int pageSize = selection ? 100 : 1000;
     QStringList args{QStringLiteral("log"), QStringLiteral("--no-color"),
                      QStringLiteral("--skip=%1").arg(skip), QStringLiteral("--max-count=%1").arg(pageSize)};
-    if (selection) {
-        args << QStringLiteral("--pretty=format:%1%x1f%H%x1f%h%x1f%an%x1f%ai%x1f%s")
-                        .arg(QString::fromLatin1(commitMarker))
-             << QStringLiteral("-L") << QStringLiteral("%1,%2:%3").arg(startLine).arg(endLine).arg(relativePath)
-             << revision;
-    } else {
-        args << QStringLiteral("--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x1e") << revision;
-        if (!relativePath.isEmpty()) {
-            args << QStringLiteral("--") << relativePath;
-        }
-    }
-    access->executeGitCommand(repoRoot, args, context, [callback, selection, pageSize](const RemoteCommandResult &result) {
+    const QStringList changes{QString::fromLatin1(logFormat), QStringLiteral("--name-status"), QStringLiteral("-z")};
+    auto finish = [callback, pageSize](const RemoteCommandResult &result,
+                                       const QHash<QString, QString> &diffs, bool more) {
         if (!result.transportError.isEmpty() || result.exitCode != 0) {
             callback({}, false, formatCommandError(result));
             return;
         }
-        QList<GitHistoryEntry> entries;
-        if (selection) {
-            entries = parseSelectionLog(result.standardOutput);
-        } else {
-            const auto commits = parseLogOutput(result.standardOutput);
-            entries.reserve(commits.size());
-            for (const auto &commit : commits) {
-                entries.append({commit, {}});
-            }
-        }
+        auto entries = parseLogOutput(result.standardOutput);
         // SSH can cut off a page mid-record. Fetch the last entry again on the next page.
         if (result.standardOutputTruncated && entries.size() > 1) {
             entries.removeLast();
         }
-        callback(entries, entries.size() == pageSize || result.standardOutputTruncated, {});
+        if (!diffs.isEmpty()) {
+            for (auto &entry : entries) {
+                entry.unifiedDiff = diffs.value(entry.commit.hash);
+            }
+        }
+        callback(entries, more || entries.size() == pageSize || result.standardOutputTruncated, {});
+    };
+    if (!selection) {
+        args << changes << QStringLiteral("--full-diff") << revision;
+        if (!relativePath.isEmpty()) {
+            args << QStringLiteral("--") << relativePath;
+        }
+        access->executeGitCommand(repoRoot, args, context, [finish](const RemoteCommandResult &result) {
+            finish(result, {}, false);
+        });
+        return;
+    }
+
+    // -L cannot be combined with --name-status. Fetch the commits in selection order after reading their patches.
+    args << QStringLiteral("--pretty=format:%H%x00") << QStringLiteral("-z")
+         << QStringLiteral("-L") << QStringLiteral("%1,%2:%3").arg(startLine).arg(endLine).arg(relativePath)
+         << revision;
+    access->executeGitCommand(repoRoot, args, context,
+            [access, repoRoot, context, callback, changes, finish](const RemoteCommandResult &result) {
+        if (!result.transportError.isEmpty() || result.exitCode != 0) {
+            callback({}, false, formatCommandError(result));
+            return;
+        }
+        const auto parts = result.standardOutput.split('\0');
+        auto count = parts.size() / 2;
+        if (count == 0) {
+            callback({}, false, {});
+            return;
+        }
+        if (result.standardOutputTruncated && count > 1) {
+            --count;
+        }
+        QStringList filesArgs{QStringLiteral("log"), QStringLiteral("--no-walk=unsorted"), QStringLiteral("--no-color")};
+        filesArgs << changes;
+        QHash<QString, QString> diffs;
+        for (qsizetype i = 0; i < count; ++i) {
+            const auto hash = QString::fromLatin1(parts.at(2 * i));
+            filesArgs << hash;
+            diffs.insert(hash, QString::fromUtf8(parts.at(2 * i + 1)));
+        }
+        access->executeGitCommand(repoRoot, filesArgs, context,
+                [finish, diffs, truncated = result.standardOutputTruncated](const RemoteCommandResult &files) {
+            finish(files, diffs, truncated);
+        });
     });
 }
 
@@ -744,9 +752,7 @@ void fetchCommitDetails(RemoteFileAccess *access,
     if (access == nullptr) {
         return;
     }
-    const QStringList metaArgs{QStringLiteral("show"), QStringLiteral("-s"),
-                               QStringLiteral("--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x1e"),
-                               commitHash};
+    const QStringList metaArgs{QStringLiteral("show"), QStringLiteral("-s"), QString::fromLatin1(logFormat), commitHash};
     access->executeGitCommand(
             repoRoot, metaArgs, context,
             [access, repoRoot, commitHash, context, callback](const RemoteCommandResult &metaResult) {
@@ -762,7 +768,7 @@ void fetchCommitDetails(RemoteFileAccess *access,
                     callback({}, {}, gitTr("Unable to load commit details."));
                     return;
                 }
-                const GitCommitInfo &commit = parsed.first();
+                const GitCommitInfo &commit = parsed.first().commit;
                 const QStringList filesArgs{QStringLiteral("diff-tree"), QStringLiteral("--root"),
                                             QStringLiteral("--no-commit-id"), QStringLiteral("--name-status"),
                                             QStringLiteral("-r"), QStringLiteral("-z"), commitHash};

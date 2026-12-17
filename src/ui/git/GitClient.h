@@ -40,6 +40,7 @@ struct GitCommitFile {
 struct GitHistoryEntry {
     GitCommitInfo commit;
     QString unifiedDiff;
+    QList<GitCommitFile> files;
 };
 
 struct GitBlameLine {
@@ -81,9 +82,8 @@ QString relativePathInRepo(const QByteArray &repoRoot, const QByteArray &absolut
 QString formatCommandError(const RemoteCommandResult &result);
 
 QList<GitStatusEntry> parseStatusPorcelainZ(const QByteArray &output);
-QList<GitCommitInfo> parseLogOutput(const QByteArray &output);
+QList<GitHistoryEntry> parseLogOutput(const QByteArray &output);
 QList<GitCommitFile> parseCommitFilesZ(const QByteArray &output);
-QList<GitHistoryEntry> parseSelectionLog(const QByteArray &output);
 QList<GitBlameLine> parseBlamePorcelain(const QByteArray &output);
 GitDiffDocument parseUnifiedDiff(const QByteArray &output,
                                  const QString &leftTitle,

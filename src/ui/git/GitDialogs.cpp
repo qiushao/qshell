@@ -1,5 +1,6 @@
 #include "GitDialogs.h"
 #include "GitDiffView.h"
+#include "HistoryFileDelegate.h"
 #include "ui/DialogLayout.h"
 #include <QCoreApplication>
 #include <QHeaderView>
@@ -339,7 +340,7 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     topBar->setContentsMargins(0, 0, 0, 0);
     topBar->setSpacing(8);
     filterEdit_ = new QLineEdit(this);
-    filterEdit_->setPlaceholderText(tr("Filter commits by hash, author, or message…"));
+    filterEdit_->setPlaceholderText(tr("Filter commits by hash, author, message, or path…"));
     filterEdit_->setClearButtonEnabled(true);
     topBar->addWidget(filterEdit_, 1);
     auto *refreshButton = new QPushButton(tr("Refresh"), this);
@@ -378,6 +379,7 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
         detailLayout->addWidget(filesHeader_);
 
         fileList_ = new QListWidget(detailContainer);
+        fileList_->setItemDelegate(new HistoryFileDelegate(fileList_, filterEdit_, currentCommitFiles_));
         detailLayout->addWidget(fileList_, 1);
         connect(fileList_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
             if (item != nullptr) {
@@ -429,7 +431,6 @@ void GitHistoryDialog::loadCommits() {
         return;
     }
     const quint64 token = ++historyRequestToken_;
-    ++commitRequestToken_;
     entries_.clear();
     currentCommitHash_.clear();
     currentCommitFiles_.clear();
@@ -500,7 +501,8 @@ void GitHistoryDialog::applyFilter(int firstRow) {
                            item->text(0).contains(query, Qt::CaseInsensitive) ||
                            item->text(1).contains(query, Qt::CaseInsensitive) ||
                            item->text(2).contains(query, Qt::CaseInsensitive) ||
-                           item->text(3).contains(query, Qt::CaseInsensitive);
+                           item->text(3).contains(query, Qt::CaseInsensitive) ||
+                           HistoryFileDelegate::matches(entries_.at(i).files, query);
         item->setHidden(!match);
         if (match && firstMatch == nullptr) {
             firstMatch = item;
@@ -510,7 +512,6 @@ void GitHistoryDialog::applyFilter(int firstRow) {
         commitTree_->setCurrentItem(firstMatch);
     } else if (firstRow == 0 && firstMatch == nullptr && commitTree_->topLevelItemCount() > 0) {
         commitTree_->setCurrentItem(nullptr);
-        ++commitRequestToken_;
         currentCommitHash_.clear();
         currentCommitFiles_.clear();
         commitDetails_->clear();
@@ -545,39 +546,20 @@ void GitHistoryDialog::onCommitSelected() {
         return;
     }
 
-    const quint64 token = ++commitRequestToken_;
     currentCommitHash_ = commit.hash;
-    currentCommitFiles_.clear();
     fileList_->clear();
-    filesHeader_->setText(tr("Loading changed files…"));
-    GitClient::fetchCommitDetails(
-            access_, repoRoot_, commit.hash, this,
-            [this, token](const GitCommitInfo &loadedCommit,
-                          const QList<GitCommitFile> &files,
-                          const QString &error) {
-                if (token != commitRequestToken_) {
-                    return;
-                }
-                if (!error.isEmpty()) {
-                    filesHeader_->setText(error);
-                    return;
-                }
-                updateCommitHeader(loadedCommit);
-                currentCommitHash_ = loadedCommit.hash;
-                currentCommitFiles_ = files;
-                fileList_->clear();
-                for (const GitCommitFile &file : currentCommitFiles_) {
-                    auto *fileItem = new QListWidgetItem(
-                            formatFileListLabel(file.status, file.path, file.originalPath), fileList_);
-                    fileItem->setToolTip(file.path);
-                }
-                if (currentCommitFiles_.isEmpty()) {
-                    filesHeader_->setText(tr("No file changes in this commit."));
-                } else {
-                    filesHeader_->setText(
-                            tr("Changed files (%1) — double-click to view diff").arg(currentCommitFiles_.size()));
-                }
-            });
+    currentCommitFiles_ = entry.files;
+    for (const GitCommitFile &file : std::as_const(currentCommitFiles_)) {
+        auto *fileItem = new QListWidgetItem(
+                formatFileListLabel(file.status, file.path, file.originalPath), fileList_);
+        fileItem->setToolTip(file.path);
+    }
+    if (currentCommitFiles_.isEmpty()) {
+        filesHeader_->setText(tr("No file changes in this commit."));
+    } else {
+        filesHeader_->setText(
+                tr("Changed files (%1) — double-click to view diff").arg(currentCommitFiles_.size()));
+    }
 }
 
 void GitHistoryDialog::openCommitFileDiff(int row) {

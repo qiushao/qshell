@@ -102,7 +102,6 @@ private:
     int selectionStart_ = 0;
     int selectionEnd_ = 0;
     quint64 historyRequestToken_ = 0;
-    quint64 commitRequestToken_ = 0;
 
     QList<GitHistoryEntry> entries_;
     QString currentCommitHash_;

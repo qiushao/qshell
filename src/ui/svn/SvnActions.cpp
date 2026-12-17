@@ -2,6 +2,7 @@
 #include "ui/DialogLayout.h"
 #include "ui/git/GitDialogs.h"
 #include "ui/git/GitDiffView.h"
+#include "ui/git/HistoryFileDelegate.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -453,7 +454,7 @@ public:
         topBar->setContentsMargins(0, 0, 0, 0);
         topBar->setSpacing(8);
         filterEdit_ = new QLineEdit(this);
-        filterEdit_->setPlaceholderText(svnTr("Filter revisions by revision, author, or message…"));
+        filterEdit_->setPlaceholderText(svnTr("Filter revisions by revision, author, message, or path…"));
         filterEdit_->setClearButtonEnabled(true);
         topBar->addWidget(filterEdit_, 1);
         auto *refreshButton = new QPushButton(svnTr("Refresh"), this);
@@ -494,6 +495,7 @@ public:
             filesHeader_->setWordWrap(true);
             detailLayout->addWidget(filesHeader_);
             fileList_ = new QListWidget(detailContainer);
+            fileList_->setItemDelegate(new HistoryFileDelegate(fileList_, filterEdit_, currentFiles_));
             detailLayout->addWidget(fileList_, 1);
             connect(fileList_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
                 if (item) openFileDiff(fileList_->row(item));
@@ -558,7 +560,6 @@ public:
 
 private:
     void clearDetails(const QString &message) {
-        ++filesRequest_;
         currentRevision_.clear();
         currentFiles_.clear();
         commitDetails_->clear();
@@ -613,7 +614,7 @@ private:
     }
 
     void loadLog(const QStringList &range) {
-        QStringList args{"log", "--xml"};
+        QStringList args{"log", "--xml", "-v"};
         args << range << "--" << target(path_);
         run(this, access_, args, [this, token = logRequest_](const QByteArray &output, const QString &error) {
             if (token != logRequest_) return;
@@ -651,7 +652,8 @@ private:
                                item->text(0).contains(query, Qt::CaseInsensitive) ||
                                item->text(1).contains(query, Qt::CaseInsensitive) ||
                                item->text(2).contains(query, Qt::CaseInsensitive) ||
-                               item->text(3).contains(query, Qt::CaseInsensitive);
+                               item->text(3).contains(query, Qt::CaseInsensitive) ||
+                               HistoryFileDelegate::matches(revisions_.at(i).paths, query);
             item->setHidden(!match);
             if (match && firstMatch == nullptr) {
                 firstMatch = item;
@@ -684,29 +686,18 @@ private:
             return;
         }
         currentRevision_ = rev.number;
-        currentFiles_.clear();
         fileList_->clear();
-        filesHeader_->setText(svnTr("Loading changed files…"));
-        fetchRevision(this, access_, path_, rev.number,
-            [this, token = ++filesRequest_](const Revision &revision, const QString &error) {
-                if (token != filesRequest_) return;
-                if (!error.isEmpty()) {
-                    filesHeader_->setText(error);
-                    return;
-                }
-                currentFiles_ = revision.paths;
-                fileList_->clear();
-                for (const GitCommitFile &file : currentFiles_) {
-                    auto *fileItem = new QListWidgetItem(formatChangedPath(file), fileList_);
-                    fileItem->setToolTip(file.path);
-                }
-                if (currentFiles_.isEmpty()) {
-                    filesHeader_->setText(svnTr("No file changes in this revision."));
-                } else {
-                    filesHeader_->setText(
-                            svnTr("Changed files (%1) — double-click to view diff").arg(currentFiles_.size()));
-                }
-            });
+        currentFiles_ = rev.paths;
+        for (const GitCommitFile &file : std::as_const(currentFiles_)) {
+            auto *fileItem = new QListWidgetItem(formatChangedPath(file), fileList_);
+            fileItem->setToolTip(file.path);
+        }
+        if (currentFiles_.isEmpty()) {
+            filesHeader_->setText(svnTr("No file changes in this revision."));
+        } else {
+            filesHeader_->setText(
+                    svnTr("Changed files (%1) — double-click to view diff").arg(currentFiles_.size()));
+        }
     }
 
     void openFileDiff(int row) {
@@ -763,7 +754,6 @@ private:
     Selection selection_{0, 0};
     QHash<QString, QByteArray> patches_;
     quint64 logRequest_ = 0;
-    quint64 filesRequest_ = 0;
 };
 
 } // namespace
