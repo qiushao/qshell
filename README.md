@@ -1,69 +1,78 @@
+# QShell
 
-# qshell
-跨平台的终端管理工具，类似 xshell/SecureCRT/mobaxterm 的终端管理工具，目前支持 linux, windows, macos 平台
-支持协议：串口，ssh，local-shell；终端会话支持 XMODEM、YMODEM、ZMODEM 文件传输
+跨平台的现代化终端工作台（类似 Xshell / SecureCRT / MobaXterm），支持 **Linux**、**macOS** 与 **Windows**。
 
-已实现特性：
-- 简体中文、繁体中文、英文界面，支持即时切换
-- 会话管理
-- 多标签
-- 日记保存
-- Button Bar
-- Command Window
-- 历史命令记录与前缀补全
-- Lua script engine
-- x11 转发
-- sftp
-- XMODEM、YMODEM、ZMODEM 文件上传和下载
-- 本地 MCP 终端控制接口
+支持 **SSH**、**串口（文本 / 十六进制 `bin` 模式）**、**本地 Shell** 三大协议，并深度集成多标签嵌套分屏、统一目录树浏览、内置代码编辑器、Git / SVN 版本控制、X/Y/ZMODEM 文件传输、跨平台 SSH X11 转发、内置 Lua 5.4 脚本引擎以及本地 MCP 控制协议。
 
-![screen shot](./docs/screenshot/qshell-screenshot.png)
+![QShell 主界面截图](./docs/assets/main-overview.png)
 
+---
 
-## 安装
-可以从 github release 页面下载最新版本的安装包
-[qshell-release](https://github.com/qiushao/qshell/releases)
+## 功能特性
 
-## 编译运行
-请参考 [BUILD.md](./BUILD.md)
+### 会话与工作区
+- **多协议支持**：SSH（密码 / 公钥认证、凭据加密存储、`known_hosts` 主机指纹校验）、串口（文本模式与十六进制 `bin` 原始字节收发模式）、本地 Shell（Unix PTY / Windows PowerShell ConPTY）。
+- **分组会话管理与备份**：支持会话分组、拖拽排序与归组，以及完整配置的 JSON 导入与导出。
+- **多标签与自由嵌套分屏**：支持标签重命名与拖拽排序、任意层级水平/垂直分屏、可折叠侧边栏，以及带可拖拽悬浮退出按钮的独立全屏模式（`F11`）。
+- **多主题与多语言**：内置 **跟随系统 / 浅色 / 深色 / 暖色** 四套界面主题与多种终端配色方案；支持 **简体中文 / 繁體中文 / English** 即时切换，不中断现有会话。
 
+### 终端增强与命令效率
+- **终端查找与关键字高亮**：10,000 行滚动缓冲、`Ctrl+F` 终端内查找、自定义颜色关键字实时高亮、选中自动复制。
+- **时间戳与日志保存**：支持显示终端行时间戳（`MM-dd hh:mm:ss`）、新建会话自动保存日志，以及随时手动录制「仅后续日志」或「已有及后续日志」。
+- **命令窗口与快捷按钮栏**：底部多行 Command Window（`Enter` 发送、`Ctrl+Enter` 换行）与可分组的流式 Button Bar，一键下发高频命令。
+- **全局历史命令与前缀补全**：终端直接输入与命令窗口共享最近 10,000 条去重历史（可配置上限），支持光标旁前缀补全弹窗（`Tab` 保留给 Shell 自身补全）与分页搜索/批量删除管理窗口（`Ctrl+H`）。
 
-## 界面语言
-顶部菜单栏的“语言 / 語言 / Language”菜单可选择“简体中文”“繁體中文”或“English”，立即生效并在下次启动时恢复。首次启动跟随系统语言；其他系统语言默认使用英文。切换语言不会重建终端会话或清空正在输入的命令。
+### 文件浏览、内置代码编辑器与版本控制
+- **统一目录树浏览**：支持 **SSH（SFTP）**、**本地 Shell** 与 **文本模式串口** 的目录树浏览、新建/重命名/删除/属性查看、系统剪贴板无缝复制粘贴上传下载（支持递归目录），以及终端与目录树之间的双向工作目录定位。
+- **内置代码与文本编辑器**：双击即编即存（SSH / 本地支持最大 8 MiB，串口支持最大 200 KiB）；支持 C/C++、Java、JavaScript、Shell、XML、JSON、INI、CMakeLists.txt、Makefile、Android.mk、Android.bp 等 **12 种语法高亮**；内置基于 Tree-sitter 的函数大纲跳转（`Ctrl+O`）、增强查找（普通/转义/正则/查找全部）、删行/移行/切换注释，并无损保留原文件编码、BOM 与混合换行符。
+- **Git / SVN 深度集成**：在 SSH 与本地会话的目录树和编辑器中自动检测仓库类型并呈现右键菜单，支持提交、历史记录分页浏览、**按变更路径筛选并标红匹配路径**、选区历史追溯、Blame 行级注释列，以及自带语法高亮、字符级差异、首处定位与滚动条红绿蓝变更标记的并排差异视图。
 
-## Lua script engine
-请参考 [LuaScriptEngine](./docs/LuaScriptEngine.md)
+### 文件传输、X11 转发与自动化
+- **多协议文件传输**：内置 **ZMODEM**（自动识别 `rz`/`sz`、批量收发、临时文件校验提交）、**XMODEM / YMODEM**（支持 `rx`/`busybox rx`/`sx`/`rb`/`sb` 自动识别及菜单手动入口），本机无需安装 `lrzsz`。
+- **零配置 SSH X11 转发**：Linux / macOS 自动对接本地 `DISPLAY` 与 `xauth`；Windows 内置便携 VcXsrv 免安装静默启动；内置独立 D-Bus 会话、DRI2/3 过滤与 X11 剪贴板防死锁机制。
+- **内置 Lua 5.4 脚本引擎**：提供 `qshell`、`screen`、`session`、`zmodem`、`timer`、`http`、`serial` 共 7 大模块，支持命令行 `--script` 传参无人值守执行、最近脚本记录与安全中断。
+- **本地 MCP 控制协议**：可选开启仅监听 `127.0.0.1` 的 Streamable HTTP MCP 服务端（Bearer Token 鉴权），暴露 17 个受控终端工具，支持一键对接 Codex 等 AI Agent。
 
-## 历史命令补全
-终端直接输入和底部 Command Window 共享历史命令，默认自动保存最近 10000 条去重记录，重启后保留。可在设置中的“命令历史记录大小”调整上限，调小后立即保留最新记录。输入时只按完整输入做前缀匹配（不区分大小写），在光标附近显示最多 20 条结果，按最近使用的顺序排列；不匹配中间片段或分散字符。
+---
 
-- 上下键选择候选，Enter 确认填入，鼠标单击也可填入。Tab 保留给 shell 自身的补全，不选择历史候选。
-- 选中候选后 Enter 只填入，再按 Enter 才发送；未选择候选时 Enter 直接发送当前输入。
-- Esc 关闭候选窗。Command Window 原有的 Ctrl+Up/Down 历史回看和右键历史管理仍可使用。
-- 在 Command Window 中按 Ctrl+H，或右键选择 `View History...` 打开历史管理窗口。可用 Ctrl/Shift 多选，点击 `Delete Selected` 或按 Delete 删除错误记录；删除立即保存并从补全候选中移除。再次输入并执行相同命令时仍会重新记录。
-- 历史管理窗口按最新记录优先、每页 20 条显示，使用上一页/下一页翻页。搜索框支持不区分大小写的包含匹配，搜索结果同样分页显示。
+## 文档导航
 
-历史保存在应用配置目录的 `command_history.json`，首次使用自动导入原有的 `command_history.txt`。终端根据实际回显记录命令，不记录关闭回显的密码输入、全屏应用的备用屏幕输入和串口二进制输入。终端回填依赖 shell 的行编辑支持；多行命令需要 shell 支持括号粘贴模式。
+### 使用文档（[docs/user/](./docs/user/README.md)）
 
-## 串口 text / bin 模式
-在会话属性的串口设置中选择“数据模式 / Data Mode”，默认“文本 / Text”，旧会话保持文本模式。
-“十六进制 / Hexadecimal (bin)”模式以十六进制显示接收字节，在会话底部输入框输入 `41 00 FF` 或 `4100FF`，按回车发送三个原始字节，不附加换行。发送内容也会以十六进制回显在终端中。
-每个字节必须包含两位十六进制数字；非法输入不会发送，并保留在输入框中。命令窗口也可输入十六进制字节并回车发送。
-`bin` 模式不启用 XMODEM、YMODEM、ZMODEM 文件传输及自动识别。
+- **[Quick Start 快速上手](./docs/user/quick-start.md)**：从安装启动到会话连接、分屏、文件编辑、Git/SVN、文件传输、Lua 脚本与 MCP 的快速入门指南。
+- **[Reference 功能参考手册](./docs/user/reference/README.md)**：
+  - [会话管理与工作区](./docs/user/reference/sessions-and-workspace.md)
+  - [终端增强与命令效率](./docs/user/reference/terminal-and-commands.md)
+  - [目录浏览与内置代码编辑器](./docs/user/reference/files-and-editor.md)
+  - [Git 与 SVN 版本控制](./docs/user/reference/git-and-svn.md)
+  - [文件传输（ZMODEM / XMODEM / YMODEM）](./docs/user/reference/file-transfer.md)
+  - [SSH X11 图形转发](./docs/user/reference/x11-forwarding.md)
+  - [Lua 自动化脚本参考（含全接口场景与案例）](./docs/user/reference/lua-scripting.md)
+  - [本地 MCP 终端控制协议](./docs/user/reference/mcp.md)
 
-## MCP
-启用方式、Codex 配置和验证步骤请参考 [QShell MCP](./docs/MCP.md)。
+### 开发文档（[docs/dev/](./docs/dev/README.md)）
 
-## ZMODEM
-使用方式和支持范围请参考 [ZMODEM 文件传输](./docs/ZMODEM.md)。
+- **[源码编译、翻译与打包安装](./docs/dev/build-and-install.md)**：Linux / macOS / Windows 编译、翻译维护与打包指南。
+- **[总体架构设计](./docs/dev/architecture.md)**：分层架构、核心类关系、线程模型与第三方依赖栈。
+- **[各功能特性实现方案](./docs/dev/implementation/README.md)**：终端与 X11、统一文件访问与串口文件系统、代码编辑器与 Git/SVN、X/Y/ZMODEM 协议、Lua 与 MCP 引擎深入剖析。
 
-## XMODEM / YMODEM
-使用方式和支持范围请参考 [XMODEM / YMODEM 文件传输](./docs/XYMODEM.md)。
+---
 
-## 感谢
-本项目代码引用或部份参考或依赖了以下开源项目，并在此表示感谢。
+## 安装与编译
+
+- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qshell/releases) 下载对应平台安装包（Linux `.deb` / macOS `.dmg` / Windows `.zip`）。
+- **源码编译**：请参考 [源码编译、翻译与打包安装](./docs/dev/build-and-install.md)。
+
+---
+
+## 致谢
+
+本项目引用、参考或集成了以下优秀的开源项目，在此表示感谢：
+
 - [qtermwidget](https://gitee.com/QQxiaoming/qtermwidget)
 - [libssh2](https://github.com/libssh2/libssh2)
 - [ptyqt](https://github.com/kafeg/ptyqt)
 - [utf8proc](https://github.com/JuliaStrings/utf8proc)
-- [Lua](https://www.lua.org/)
+- [Lua](https://www.lua.org/) 与 [sol2](https://github.com/ThePhD/sol2)
+- [Tree-sitter](https://tree-sitter.github.io/)
+- [VcXsrv](https://github.com/marchaesen/vcxsrv) 与 [7-Zip (LZMA SDK)](https://www.7-zip.org/)
