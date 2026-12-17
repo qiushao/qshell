@@ -21,7 +21,7 @@ cd qshell
 | `QSHELL_BUNDLED_X11_DIR` | 空 | Windows 可选：包含已解压 `vcxsrv.exe` 的目录，编译后复制到 `<exe_dir>/x11` |
 | `QSHELL_BUNDLED_X11_RUNTIME_DIR` | 空 | Windows 可选：包含 `7zr.exe` 与 `vcxsrv*.7z` 的便携目录，默认自动探测 `third_party/vcxsrv-runtime` 并复制到 `<exe_dir>/x11-runtime` |
 
-所需 Qt 6 组件：`Core`、`Concurrent`、`Gui`、`Widgets`、`Network`、`SerialPort`、`Svg`、`LinguistTools`；可选依赖 `ZLIB`（或 `Qt6::ZlibPrivate`），检测到时自动定义 `QSHELL_HAS_ZLIB` 以启用串口文件传输的 gzip 压缩加速。
+所需 Qt 6 组件：`Core`、`Concurrent`、`Gui`、`Widgets`、`Network`、`SerialPort`、`Svg`、`LinguistTools`；构建阶段还会调用系统 `Python 3`（仅使用标准库，无需额外 pip 依赖）运行 `scripts/build-user-docs.py`，将 `docs/user/` 编译为离线静态 HTML 使用文档并随安装包一并分发。可选依赖 `ZLIB`（或 `Qt6::ZlibPrivate`），检测到时自动定义 `QSHELL_HAS_ZLIB` 以启用串口文件传输的 gzip 压缩加速。
 
 ---
 

@@ -172,6 +172,15 @@ try {
         Write-Info "Copied portable X11 runtime"
     }
 
+    $BuildDocsDir = Join-Path $ExeDir "docs"
+    if (-not (Test-Path $BuildDocsDir)) {
+        $BuildDocsDir = "build/src/docs"
+    }
+    if (Test-Path $BuildDocsDir) {
+        Copy-Item -Path $BuildDocsDir -Destination "$OutputDir/docs" -Recurse -Force
+        Write-Info "Copied HTML user documentation"
+    }
+
     Write-Step "Deploying Qt dependencies"
 
     $CurrentDir = Get-Location

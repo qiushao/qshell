@@ -733,8 +733,8 @@ Do you want to remove it from the recent list?</translation>
             <translation>About</translation>
         </message>
         <message>
-            <source>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;版本: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</source>
-            <translation>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;Version: %2&lt;/p&gt;&lt;p&gt;%3&lt;/p&gt;</translation>
+            <source>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;版本: %2&lt;/p&gt;&lt;p&gt;GitHub: &lt;a href=&quot;%3&quot;&gt;%3&lt;/a&gt;&lt;/p&gt;&lt;p&gt;%4&lt;/p&gt;</source>
+            <translation>&lt;h3&gt;%1&lt;/h3&gt;&lt;p&gt;Version: %2&lt;/p&gt;&lt;p&gt;GitHub: &lt;a href=&quot;%3&quot;&gt;%3&lt;/a&gt;&lt;/p&gt;&lt;p&gt;%4&lt;/p&gt;</translation>
         </message>
         <message>
             <source>Files</source>

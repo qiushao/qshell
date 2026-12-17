@@ -23,9 +23,11 @@
 #include <QApplication>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QFontInfo>
 #include <QKeyEvent>
@@ -40,12 +42,17 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStyle>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QThread>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <functional>
+#include <memory>
 #include <utility>
 
 #if defined(Q_OS_WIN)
@@ -331,6 +338,175 @@ void syncFullscreenContentGeometry(QWidget *window,
         splitter->refresh();
     }
 }
+
+QString findLocalDocsDir() {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QStringList candidates = {
+            QDir(appDir).filePath(QStringLiteral("docs/index.html")),
+            QDir(appDir).filePath(QStringLiteral("../share/qshell/docs/index.html")),
+            QDir(appDir).filePath(QStringLiteral("../Resources/docs/index.html")),
+    };
+    candidates.append(QStandardPaths::locateAll(
+            QStandardPaths::GenericDataLocation,
+            QStringLiteral("qshell/docs/index.html")));
+
+    for (const QString &candidate : candidates) {
+        const QFileInfo info(candidate);
+        if (info.isFile()) {
+            return info.dir().canonicalPath();
+        }
+    }
+    return {};
+}
+
+QByteArray docsContentType(const QString &filePath) {
+    const QString suffix = QFileInfo(filePath).suffix().toLower();
+    if (suffix == QStringLiteral("html") || suffix == QStringLiteral("htm")) {
+        return QByteArrayLiteral("text/html; charset=utf-8");
+    }
+    if (suffix == QStringLiteral("css")) {
+        return QByteArrayLiteral("text/css; charset=utf-8");
+    }
+    if (suffix == QStringLiteral("js")) {
+        return QByteArrayLiteral("application/javascript; charset=utf-8");
+    }
+    if (suffix == QStringLiteral("png")) {
+        return QByteArrayLiteral("image/png");
+    }
+    if (suffix == QStringLiteral("svg")) {
+        return QByteArrayLiteral("image/svg+xml");
+    }
+    if (suffix == QStringLiteral("jpg") || suffix == QStringLiteral("jpeg")) {
+        return QByteArrayLiteral("image/jpeg");
+    }
+    if (suffix == QStringLiteral("ico")) {
+        return QByteArrayLiteral("image/x-icon");
+    }
+    return QByteArrayLiteral("application/octet-stream");
+}
+
+class LocalDocsServer final : public QObject {
+public:
+    explicit LocalDocsServer(QObject *parent = nullptr) : QObject(parent) {
+        connect(&server_, &QTcpServer::newConnection, this, [this]() {
+            while (QTcpSocket *socket = server_.nextPendingConnection()) {
+                handleSocket(socket);
+            }
+        });
+    }
+
+    QUrl ensureServing(const QString &docsRoot) {
+        if (docsRoot.isEmpty()) {
+            return {};
+        }
+        docsRoot_ = docsRoot;
+        if (!server_.isListening() && !server_.listen(QHostAddress::LocalHost, 0)) {
+            return {};
+        }
+        return {QStringLiteral("http://127.0.0.1:%1/index.html").arg(server_.serverPort())};
+    }
+
+private:
+    void handleSocket(QTcpSocket *socket) {
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        auto buffer = std::make_shared<QByteArray>();
+        auto handled = std::make_shared<bool>(false);
+        connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer, handled]() {
+            if (*handled) {
+                return;
+            }
+            buffer->append(socket->readAll());
+            constexpr qsizetype maxHeaderBytes = 16 * 1024;
+            const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
+            if (headerEnd < 0) {
+                if (buffer->size() > maxHeaderBytes) {
+                    *handled = true;
+                    writeResponse(socket, 400, "Bad Request", "text/plain; charset=utf-8", "Bad Request", false);
+                }
+                return;
+            }
+            *handled = true;
+            serveRequest(socket, buffer->left(headerEnd));
+        });
+    }
+
+    void serveRequest(QTcpSocket *socket, const QByteArray &headerBlock) const {
+        const qsizetype lineEnd = headerBlock.indexOf("\r\n");
+        const QByteArray requestLine = lineEnd >= 0 ? headerBlock.left(lineEnd) : headerBlock;
+        const QList<QByteArray> parts = requestLine.split(' ');
+        if (parts.size() < 2) {
+            writeResponse(socket, 400, "Bad Request", "text/plain; charset=utf-8", "Bad Request", false);
+            return;
+        }
+
+        const QByteArray &method = parts.at(0);
+        const bool headOnly = (method == "HEAD");
+        if (method != "GET" && !headOnly) {
+            writeResponse(socket, 405, "Method Not Allowed", "text/plain; charset=utf-8", "Method Not Allowed", false);
+            return;
+        }
+
+        QByteArray rawTarget = parts.at(1);
+        const qsizetype queryPos = rawTarget.indexOf('?');
+        if (queryPos >= 0) {
+            rawTarget = rawTarget.left(queryPos);
+        }
+        QString relPath = QUrl::fromPercentEncoding(rawTarget);
+        if (relPath.isEmpty() || relPath == QStringLiteral("/")) {
+            relPath = QStringLiteral("/index.html");
+        } else if (relPath.endsWith(QLatin1Char('/'))) {
+            relPath += QStringLiteral("index.html");
+        }
+
+        if (!relPath.startsWith(QLatin1Char('/')) ||
+            relPath.contains(QStringLiteral("..")) ||
+            relPath.contains(QLatin1Char('\\')) ||
+            relPath.contains(QChar('\0'))) {
+            writeResponse(socket, 403, "Forbidden", "text/plain; charset=utf-8", "Forbidden", headOnly);
+            return;
+        }
+
+        const QFileInfo fileInfo(docsRoot_ + relPath);
+        const QString canonicalFile = fileInfo.canonicalFilePath();
+        const QString rootPrefix = docsRoot_.endsWith(QLatin1Char('/'))
+                                           ? docsRoot_
+                                           : docsRoot_ + QLatin1Char('/');
+        if (!fileInfo.isFile() || !canonicalFile.startsWith(rootPrefix)) {
+            writeResponse(socket, 404, "Not Found", "text/plain; charset=utf-8", "Not Found", headOnly);
+            return;
+        }
+
+        QFile file(canonicalFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            writeResponse(socket, 500, "Internal Server Error", "text/plain; charset=utf-8", "Failed to read file", headOnly);
+            return;
+        }
+        const QByteArray body = file.readAll();
+        writeResponse(socket, 200, "OK", docsContentType(canonicalFile), body, headOnly);
+    }
+
+    static void writeResponse(QTcpSocket *socket,
+                              int statusCode,
+                              const QByteArray &statusText,
+                              const QByteArray &contentType,
+                              const QByteArray &body,
+                              bool headOnly) {
+        QByteArray response;
+        response += "HTTP/1.1 " + QByteArray::number(statusCode) + ' ' + statusText + "\r\n";
+        response += "Content-Type: " + contentType + "\r\n";
+        response += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
+        response += "Cache-Control: no-cache\r\n";
+        response += "Connection: close\r\n\r\n";
+        if (!headOnly) {
+            response += body;
+        }
+        socket->write(response);
+        socket->disconnectFromHost();
+    }
+
+    QTcpServer server_;
+    QString docsRoot_;
+};
 
 }// namespace
 
@@ -2063,17 +2239,35 @@ void MainWindow::updateRecentScriptsMenu() {
 
 // 在文件末尾添加槽函数实现
 void MainWindow::onDocAction() {
-    QDesktopServices::openUrl(QUrl("https://github.com/qiushao/qshell"));// 替换为实际文档地址
+    const QString docsRoot = findLocalDocsDir();
+    if (!docsRoot.isEmpty()) {
+        static QPointer<LocalDocsServer> docsServer;
+        if (docsServer.isNull()) {
+            docsServer = new LocalDocsServer(qApp);
+        }
+        const QUrl localUrl = docsServer->ensureServing(docsRoot);
+        if (localUrl.isValid()) {
+            QDesktopServices::openUrl(localUrl);
+            return;
+        }
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(docsRoot).filePath(QStringLiteral("index.html"))));
+        return;
+    }
+
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/qiushao/qshell/blob/master/docs/user/README.md")));
 }
 
 void MainWindow::onAboutAction() {
+    const QString repoUrl = QStringLiteral("https://github.com/qiushao/qshell");
     QMessageBox::about(this, tr("关于"),
                        tr("<h3>%1</h3>"
                           "<p>版本: %2</p>"
-                          "<p>%3</p>")
-                               .arg(QCoreApplication::applicationName())
-                               .arg(QCoreApplication::applicationVersion())
-                               .arg("Copyright © 2026 qiushao"));
+                          "<p>GitHub: <a href=\"%3\">%3</a></p>"
+                          "<p>%4</p>")
+                               .arg(QCoreApplication::applicationName(),
+                                    QCoreApplication::applicationVersion(),
+                                    repoUrl,
+                                    QStringLiteral("Copyright © 2026 qiushao")));
 }
 
 void MainWindow::onSendKey(const QString &keyName) {

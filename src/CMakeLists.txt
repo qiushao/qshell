@@ -151,6 +151,25 @@ target_link_libraries(qshell
         sol2
 )
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB_RECURSE QSHELL_USER_DOCS_INPUTS CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/docs/user/*.md"
+        "${CMAKE_SOURCE_DIR}/docs/assets/*")
+set(QSHELL_USER_DOCS_SCRIPT "${CMAKE_SOURCE_DIR}/scripts/build-user-docs.py")
+set(QSHELL_USER_DOCS_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/docs")
+add_custom_command(
+        OUTPUT "${QSHELL_USER_DOCS_OUTPUT_DIR}/index.html"
+        COMMAND "${Python3_EXECUTABLE}" "${QSHELL_USER_DOCS_SCRIPT}"
+                --docs-root "${CMAKE_SOURCE_DIR}/docs"
+                --output-dir "${QSHELL_USER_DOCS_OUTPUT_DIR}"
+                --version "${APP_VERSION}"
+        DEPENDS "${QSHELL_USER_DOCS_SCRIPT}" ${QSHELL_USER_DOCS_INPUTS}
+        COMMENT "Generating static HTML user documentation..."
+        VERBATIM
+)
+add_custom_target(qshell_user_docs DEPENDS "${QSHELL_USER_DOCS_OUTPUT_DIR}/index.html")
+add_dependencies(qshell qshell_user_docs)
+
 target_compile_definitions(qshell PRIVATE APP_VERSION="${APP_VERSION}")
 if (QSHELL_ZLIB_TARGET)
     target_link_libraries(qshell ${QSHELL_ZLIB_TARGET})
@@ -209,6 +228,13 @@ if (CMAKE_SYSTEM_NAME MATCHES "Windows")
         message(STATUS "No portable Windows X11 runtime found; automatic X11 startup will be unavailable")
     endif ()
 
+    add_custom_command(TARGET qshell POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E remove_directory "$<TARGET_FILE_DIR:qshell>/docs"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                    "${QSHELL_USER_DOCS_OUTPUT_DIR}"
+                    "$<TARGET_FILE_DIR:qshell>/docs"
+            COMMENT "Copying HTML user documentation...")
+
     find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "$ENV{Qt6_DIR}/bin")
     # 编译后执行 windeployqt
     add_custom_command(TARGET qshell POST_BUILD
@@ -231,6 +257,9 @@ install(FILES resources/qshell.desktop
 
 install(FILES resources/images/qshell.png
         DESTINATION ${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/128x128/apps)
+
+install(DIRECTORY "${QSHELL_USER_DOCS_OUTPUT_DIR}/"
+        DESTINATION share/qshell/docs)
 endif ()
 
 

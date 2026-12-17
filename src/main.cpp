@@ -1,7 +1,9 @@
 #include <QApplication>
+#include <QByteArray>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QTimer>
+#include <QtGlobal>
 #include "ui/MainWindow.h"
 #include "core/ConfigManager.h"
 #include "core/LanguageManager.h"
@@ -38,8 +40,21 @@ static void showConsole(bool show)
 #endif
 }
 
+static void normalizeDbusSessionAddress()
+{
+#ifdef Q_OS_LINUX
+    // 启动器可能传入裸 socket 路径，D-Bus 客户端（如 Firefox）需要 unix:path= 前缀
+    const QByteArray address = qgetenv("DBUS_SESSION_BUS_ADDRESS");
+    if (address.startsWith('/')) {
+        qputenv("DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=" + address.toPercentEncoding("/\\*", "~"));
+    }
+#endif
+}
+
 int main(int argc, char *argv[])
 {
+    normalizeDbusSessionAddress();
     Q_INIT_RESOURCE(qtermwidget);
     QApplication a(argc, argv);
     const auto arguments = QCoreApplication::arguments();
