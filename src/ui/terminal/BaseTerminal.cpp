@@ -391,6 +391,8 @@ void BaseTerminal::startLocalShell() {
     shellPath = qEnvironmentVariable("SHELL");
 #elif defined(Q_OS_WIN)
     shellPath = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    // Windows PowerShell can insert Ctrl+E as input. Use the End key instead.
+    commandCompletion_->setEndOfLineKey("\x1b[F");
 #endif
 
     // 明确指定 ConPty

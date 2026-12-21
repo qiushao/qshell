@@ -39,7 +39,7 @@ TerminalCommandCompletion::TerminalCommandCompletion(TerminalDisplay *display)
         const QString current = inputText();
         if (current.isEmpty() || submitted_) return;
         // Move to the end before erasing, so completion also works after cursor edits.
-        QByteArray replacement("\x05");
+        QByteArray replacement = endOfLineKey_;
         QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, current);
         while (boundaries.toNextBoundary() >= 0) replacement.append('\x7f');
         replacement.append(text.toUtf8());
