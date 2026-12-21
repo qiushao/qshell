@@ -60,7 +60,7 @@
 
 ## 安装与编译
 
-- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qshell/releases) 下载对应平台安装包（Linux `.deb` / macOS `.dmg` / Windows `.zip`）。
+- **直接安装**：前往 [GitHub Releases](https://github.com/qiushao/qshell/releases) 下载对应平台的安装包（Linux `.deb` / macOS `.dmg` / Windows `.msi`）。Windows 也提供解压即用的 `-portable.zip` 便携版。
 - **源码编译**：请参考 [源码编译、翻译与打包安装](./docs/dev/build-and-install.md)。
 
 ---

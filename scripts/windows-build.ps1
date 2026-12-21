@@ -6,7 +6,7 @@
     Build only, skip packaging.
 
 .PARAMETER Version
-    Version string for the ZIP filename. If omitted, the script tries the latest git tag and then falls back to 1.0.0.
+    Version for the MSI and portable ZIP. Defaults to the latest git tag or 1.0.0.
 
 .PARAMETER BuildType
     Build type: Release or Debug.
@@ -84,6 +84,22 @@ $ProjectRoot = Split-Path -Parent $ScriptDir
 Push-Location $ProjectRoot
 
 try {
+    if (-not $BuildOnly) {
+        if ($Version -notmatch '^[vV]?(\d+\.\d+\.\d+)(?:[-+][0-9a-zA-Z.+-]+)?$') {
+            throw "Windows packaging requires a version such as 1.2.3."
+        }
+        $MsiVersion = $Matches[1]
+        $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $MSBuild = (Get-Command MSBuild.exe -ErrorAction SilentlyContinue).Source
+        if (-not $MSBuild -and (Test-Path $VsWhere)) {
+            $MSBuild = & $VsWhere -latest -products * -requires Microsoft.Component.MSBuild `
+                -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+        }
+        if (-not $MSBuild) {
+            throw "MSBuild is required to create the MSI. Install Visual Studio Build Tools with MSBuild."
+        }
+    }
+
     Write-Step "CMake Configure"
 
     $BuildDir = "build"
@@ -189,7 +205,18 @@ try {
     if ($BuildType -eq "Debug") {
         windeployqt --debug --no-translations --no-system-d3d-compiler --no-opengl-sw qshell.exe
     } else {
-        windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw qshell.exe
+        # An MSI cannot install the vc_redist.exe copied by windeployqt as a nested installer.
+        $RuntimeArgs = @()
+        if (Test-Path $VsWhere) {
+            $CrtFile = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+                -find 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll' |
+                Sort-Object -Descending | Select-Object -First 1
+            if ($CrtFile) {
+                Copy-Item -Path "$(Split-Path -Parent $CrtFile)\*.dll" -Destination .
+                $RuntimeArgs += "--no-compiler-runtime"
+            }
+        }
+        windeployqt --release @RuntimeArgs --no-translations --no-system-d3d-compiler --no-opengl-sw qshell.exe
     }
 
     if ($LASTEXITCODE -ne 0) {
@@ -225,7 +252,8 @@ try {
 
     Write-Step "Creating ZIP archive"
 
-    $ZipName = "qshell-$Version-win64.zip"
+    $PackageName = "qshell-$Version-win64"
+    $ZipName = "$PackageName-portable.zip"
     if (Test-Path $ZipName) {
         Remove-Item -Path $ZipName -Force
     }
@@ -237,15 +265,31 @@ try {
     $SizeMB = [math]::Round($ZipInfo.Length / 1MB, 2)
     Write-Info "File size: $SizeMB MB"
 
+    Write-Step "Creating MSI installer"
+
+    $MsiName = "$PackageName.msi"
+    $MsiDir = Join-Path $ProjectRoot "$BuildDir\msi"
+    $DeployDir = (Resolve-Path -LiteralPath $OutputDir).Path
+    # Re-harvest the deploy directory even when only its contents changed.
+    & $MSBuild "$ScriptDir\windows\qshell.wixproj" -restore -t:Rebuild -nologo -verbosity:minimal `
+        "-p:Configuration=$BuildType" "-p:ProductVersion=$MsiVersion" "-p:DeployDir=$DeployDir" `
+        "-p:BaseIntermediateOutputPath=$MsiDir\obj/" "-p:OutputPath=$MsiDir\bin"
+    if ($LASTEXITCODE -ne 0) {
+        throw "MSI packaging failed"
+    }
+    Copy-Item -LiteralPath "$MsiDir\bin\qshell.msi" -Destination $MsiName -Force
+    Write-Success "MSI installer created: $MsiName"
+
     if ($env:GITHUB_ENV) {
-        "ZIP_NAME=$ZipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "ZIP_NAME=$ZipName", "MSI_NAME=$MsiName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
     }
 
     Write-Step "Build and package completed!"
     Write-Host ""
     Write-Host "Output files:" -ForegroundColor Green
     Write-Host "  - $OutputDir/ (deploy directory)" -ForegroundColor White
-    Write-Host "  - $ZipName (zip archive)" -ForegroundColor White
+    Write-Host "  - $ZipName (portable zip archive)" -ForegroundColor White
+    Write-Host "  - $MsiName (MSI installer)" -ForegroundColor White
     Write-Host ""
 } catch {
     Write-Err $_.Exception.Message

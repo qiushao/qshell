@@ -10,7 +10,7 @@
 
 - **Linux**：下载 `.deb` 包安装（`sudo apt install ./qshell-*.deb`），或在应用菜单中启动 **QShell**。
 - **macOS**：打开 `.dmg` 镜像，将 `qshell.app` 拖入「应用程序」文件夹。
-- **Windows**：解压 `.zip` 压缩包，直接运行 `qshell.exe`（已内置便携 X11 运行时，无需额外安装 VcXsrv）。
+- **Windows**：双击 `qshell-<版本>-win64.msi`，按向导安装后从开始菜单启动 **QShell**。如需免安装，请解压 `qshell-<版本>-win64-portable.zip`，直接运行 `qshell.exe`。两种版本均内置 X11 运行时，无需额外安装 VcXsrv。
 
 如需从源码编译，可查看 [源码编译与安装指南](../dev/build-and-install.md)。
 

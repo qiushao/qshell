@@ -108,6 +108,7 @@ xcrun stapler staple build/qshell-*.dmg
 ### 4.1 环境准备
 
 - **Visual Studio 2022**（含 C++ 桌面开发组件 / MSVC）
+- **MSBuild 和 NuGet**：首次打包时，MSBuild 会从 NuGet 自动还原 WiX Toolset 和安装向导扩展，无需单独安装 WiX。`-BuildOnly` 跳过此步骤。
 - **Qt 6 Online Installer**（MSVC 2022 64-bit 工具链，勾选 `Qt Serial Port`、`Qt SVG`、`Qt LinguistTools`），并将环境变量 `Qt6_DIR` 指向 Qt6 安装目录（例如 `C:\Qt\6.7.2\msvc2022_64`）。
 - SSH 加密后端在 Windows 上自动切换为系统原生 **WinCNG**，无需外部 OpenSSL。
 
@@ -119,14 +120,19 @@ xcrun stapler staple build/qshell-*.dmg
 # 仅编译（不打包）
 .\scripts\windows-build.ps1 -BuildOnly
 
-# 编译并生成便携部署目录与 ZIP 发布包
+# 编译并生成部署目录、MSI 安装包和便携 ZIP
 .\scripts\windows-build.ps1 -Version "1.2.3"
 
 # 可选：自定义便携 X11 运行时目录（默认自动使用 third_party/vcxsrv-runtime）
 .\scripts\windows-build.ps1 -BundledX11RuntimeDir "C:\tools\vcxsrv-runtime"
 ```
 
-构建后处理会自动调用 `windeployqt` 收集 Qt DLL，并将 `x11-runtime/`（含 `7zr.exe` 与 `vcxsrv*.7z`）或 `x11/`（含 `vcxsrv.exe`）打包进最终 `qshell-<version>-win64.zip`。
+脚本自动调用 `windeployqt` 收集 Qt DLL，并将离线文档、`x11-runtime/`（含 `7zr.exe` 与 `vcxsrv*.7z`）或 `x11/`（含 `vcxsrv.exe`）复制到部署目录（默认是 `deploy/`）。Release 打包时，若检测到 Visual Studio 的 x64 VC++ 运行库，脚本会将运行库 DLL 一并放入部署目录。两种发布包共用该目录的内容，输出到仓库根目录。
+
+- `qshell-<version>-win64.msi`：面向所有用户安装，默认安装到 `Program Files\QShell`，并创建开始菜单快捷方式。
+- `qshell-<version>-win64-portable.zip`：解压后直接运行 `qshell.exe`。
+
+发布版本号使用 `主版本.次版本.修订号`（例如 `1.2.3`）。如带有预发布后缀，文件名会保留后缀，MSI 仅使用前三段数字判断升级顺序。
 
 ---
 

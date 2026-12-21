@@ -1,0 +1,34 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="QShell" Manufacturer="qiushao" Version="$(var.ProductVersion)"
+           UpgradeCode="D1D87EDD-2D70-40B0-801C-2CF55C1F7930" Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of QShell is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="QShell.exe" SourceFile="$(var.ProjectDir)..\..\src\resources\images\application.ico" />
+    <Property Id="ARPPRODUCTICON" Value="QShell.exe" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="QShell" />
+    </StandardDirectory>
+    <Feature Id="QShell" Title="QShell" Level="1">
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(var.DeployDir)\qshell.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Name="QShell" Directory="ProgramMenuFolder"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="QShell.exe" />
+        </File>
+      </Component>
+      <Files Directory="INSTALLFOLDER" Include="$(var.DeployDir)\**">
+        <Exclude Files="$(var.DeployDir)\qshell.exe" />
+      </Files>
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <!-- Skip the stock license page. -->
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+               Order="10" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10" />
+    </UI>
+  </Package>
+</Wix>
