@@ -2692,6 +2692,10 @@ Click to view commit</translation>
             <translation>No history found for the selected lines.</translation>
         </message>
         <message>
+            <source>Loading changed files…</source>
+            <translation>Loading changed files…</translation>
+        </message>
+        <message>
             <source>No file changes in this commit.</source>
             <translation>No file changes in this commit.</translation>
         </message>

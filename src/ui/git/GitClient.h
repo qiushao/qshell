@@ -134,6 +134,12 @@ void fetchHistoryPage(RemoteFileAccess *access,
                       QObject *context,
                       const std::function<void(const QList<GitHistoryEntry> &entries, bool more, const QString &error)> &callback);
 
+void fetchHistoryFiles(RemoteFileAccess *access,
+                       const QByteArray &repoRoot,
+                       const QStringList &hashes,
+                       QObject *context,
+                       const std::function<void(const QList<GitHistoryEntry> &entries, const QString &error)> &callback);
+
 void fetchCommitDetails(RemoteFileAccess *access,
                         const QByteArray &repoRoot,
                         const QString &commitHash,

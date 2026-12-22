@@ -2692,6 +2692,10 @@ Click to view commit</source>
             <translation>找不到所選行的歷史紀錄。</translation>
         </message>
         <message>
+            <source>Loading changed files…</source>
+            <translation>正在載入變更檔案…</translation>
+        </message>
+        <message>
             <source>No file changes in this commit.</source>
             <translation>此次提交沒有檔案變更。</translation>
         </message>

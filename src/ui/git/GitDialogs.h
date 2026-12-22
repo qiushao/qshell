@@ -15,6 +15,7 @@ class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QTimer;
 class QTreeWidget;
 class QWidget;
 
@@ -88,7 +89,8 @@ private:
                      bool selectionMode,
                      QWidget *parent = nullptr);
     void loadCommits();
-    void loadNextPage(const QString &revision);
+    void loadNextPage();
+    void searchPaths();
     void applyFilter(int firstRow = 0);
     void onCommitSelected();
     void openCommitFileDiff(int row);
@@ -102,6 +104,10 @@ private:
     int selectionStart_ = 0;
     int selectionEnd_ = 0;
     quint64 historyRequestToken_ = 0;
+    QString revision_;
+    bool loadingPage_ = false;
+    QTimer *filterTimer_ = nullptr;
+    int filterRow_ = 0;
 
     QList<GitHistoryEntry> entries_;
     QString currentCommitHash_;

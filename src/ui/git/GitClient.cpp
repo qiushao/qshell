@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace {
+constexpr auto summaryFormat = "--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x00";
 constexpr auto logFormat = "--pretty=format:%H%x1f%h%x1f%an%x1f%ai%x1f%s%x1f%b%x00";
 constexpr qsizetype maxLcsCells = 4000000;
 
@@ -662,6 +663,32 @@ void fetchHistoryHead(RemoteFileAccess *access,
     });
 }
 
+void fetchHistoryFiles(RemoteFileAccess *access,
+                       const QByteArray &repoRoot,
+                       const QStringList &hashes,
+                       QObject *context,
+                       const std::function<void(const QList<GitHistoryEntry> &entries, const QString &error)> &callback) {
+    QStringList args{QStringLiteral("log"), QStringLiteral("--no-walk=unsorted"), QStringLiteral("--no-color"),
+                     QString::fromLatin1(logFormat), QStringLiteral("--name-status"), QStringLiteral("-z")};
+    args << hashes;
+    access->executeGitCommand(repoRoot, args, context, [callback](const RemoteCommandResult &result) {
+        if (!result.transportError.isEmpty() || result.exitCode != 0) {
+            callback({}, formatCommandError(result));
+            return;
+        }
+        auto entries = parseLogOutput(result.standardOutput);
+        // SSH may cut off a record. The caller resumes at the first incomplete commit.
+        if (result.standardOutputTruncated && !entries.isEmpty()) {
+            entries.removeLast();
+        }
+        if (entries.isEmpty()) {
+            callback({}, gitTr("Unable to load commit details."));
+            return;
+        }
+        callback(entries, {});
+    });
+}
+
 void fetchHistoryPage(RemoteFileAccess *access,
                       const QByteArray &repoRoot,
                       const QString &revision,
@@ -675,35 +702,24 @@ void fetchHistoryPage(RemoteFileAccess *access,
         return;
     }
     const bool selection = startLine > 0;
-    const int pageSize = selection ? 100 : 1000;
+    const int pageSize = selection || skip == 0 ? 100 : 1000;
     QStringList args{QStringLiteral("log"), QStringLiteral("--no-color"),
                      QStringLiteral("--skip=%1").arg(skip), QStringLiteral("--max-count=%1").arg(pageSize)};
-    const QStringList changes{QString::fromLatin1(logFormat), QStringLiteral("--name-status"), QStringLiteral("-z")};
-    auto finish = [callback, pageSize](const RemoteCommandResult &result,
-                                       const QHash<QString, QString> &diffs, bool more) {
-        if (!result.transportError.isEmpty() || result.exitCode != 0) {
-            callback({}, false, formatCommandError(result));
-            return;
-        }
-        auto entries = parseLogOutput(result.standardOutput);
-        // SSH can cut off a page mid-record. Fetch the last entry again on the next page.
-        if (result.standardOutputTruncated && entries.size() > 1) {
-            entries.removeLast();
-        }
-        if (!diffs.isEmpty()) {
-            for (auto &entry : entries) {
-                entry.unifiedDiff = diffs.value(entry.commit.hash);
-            }
-        }
-        callback(entries, more || entries.size() == pageSize || result.standardOutputTruncated, {});
-    };
     if (!selection) {
-        args << changes << QStringLiteral("--full-diff") << revision;
+        args << QString::fromLatin1(summaryFormat) << QStringLiteral("--no-patch") << QStringLiteral("-z") << revision;
         if (!relativePath.isEmpty()) {
             args << QStringLiteral("--") << relativePath;
         }
-        access->executeGitCommand(repoRoot, args, context, [finish](const RemoteCommandResult &result) {
-            finish(result, {}, false);
+        access->executeGitCommand(repoRoot, args, context, [callback, pageSize](const RemoteCommandResult &result) {
+            if (!result.transportError.isEmpty() || result.exitCode != 0) {
+                callback({}, false, formatCommandError(result));
+                return;
+            }
+            auto entries = parseLogOutput(result.standardOutput);
+            if (result.standardOutputTruncated && entries.size() > 1) {
+                entries.removeLast();
+            }
+            callback(entries, entries.size() == pageSize || result.standardOutputTruncated, {});
         });
         return;
     }
@@ -713,7 +729,7 @@ void fetchHistoryPage(RemoteFileAccess *access,
          << QStringLiteral("-L") << QStringLiteral("%1,%2:%3").arg(startLine).arg(endLine).arg(relativePath)
          << revision;
     access->executeGitCommand(repoRoot, args, context,
-            [access, repoRoot, context, callback, changes, finish](const RemoteCommandResult &result) {
+            [access, repoRoot, context, callback, pageSize](const RemoteCommandResult &result) {
         if (!result.transportError.isEmpty() || result.exitCode != 0) {
             callback({}, false, formatCommandError(result));
             return;
@@ -727,17 +743,20 @@ void fetchHistoryPage(RemoteFileAccess *access,
         if (result.standardOutputTruncated && count > 1) {
             --count;
         }
-        QStringList filesArgs{QStringLiteral("log"), QStringLiteral("--no-walk=unsorted"), QStringLiteral("--no-color")};
-        filesArgs << changes;
+        QStringList hashes;
         QHash<QString, QString> diffs;
         for (qsizetype i = 0; i < count; ++i) {
             const auto hash = QString::fromLatin1(parts.at(2 * i));
-            filesArgs << hash;
+            hashes << hash;
             diffs.insert(hash, QString::fromUtf8(parts.at(2 * i + 1)));
         }
-        access->executeGitCommand(repoRoot, filesArgs, context,
-                [finish, diffs, truncated = result.standardOutputTruncated](const RemoteCommandResult &files) {
-            finish(files, diffs, truncated);
+        const bool more = result.standardOutputTruncated || count == pageSize;
+        fetchHistoryFiles(access, repoRoot, hashes, context,
+                [callback, diffs, more](QList<GitHistoryEntry> entries, const QString &error) {
+            for (auto &entry : entries) {
+                entry.unifiedDiff = diffs.value(entry.commit.hash);
+            }
+            callback(entries, more || entries.size() < diffs.size(), error);
         });
     });
 }

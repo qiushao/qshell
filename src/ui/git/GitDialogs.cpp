@@ -11,8 +11,10 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <utility>
@@ -403,7 +405,23 @@ GitHistoryDialog::GitHistoryDialog(RemoteFileAccess *access,
     connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
     footer->addWidget(closeButton);
 
-    connect(filterEdit_, &QLineEdit::textChanged, this, [this]() { applyFilter(); });
+    filterTimer_ = new QTimer(this);
+    filterTimer_->setSingleShot(true);
+    connect(filterTimer_, &QTimer::timeout, this, &GitHistoryDialog::searchPaths);
+    connect(filterEdit_, &QLineEdit::textChanged, this, [this]() {
+        filterRow_ = 0;
+        applyFilter();
+        if (!selectionMode_) {
+            filterTimer_->start(250);
+        }
+    });
+    auto *scroll = commitTree_->verticalScrollBar();
+    connect(scroll, &QScrollBar::valueChanged, this, [this, scroll]() {
+        if (!selectionMode_ && filterEdit_->text().trimmed().isEmpty() &&
+            scroll->maximum() - scroll->value() <= scroll->pageStep()) {
+            loadNextPage();
+        }
+    }, Qt::QueuedConnection);
     connect(commitTree_, &QTreeWidget::currentItemChanged, this, [this]() { onCommitSelected(); });
     connect(refreshButton, &QPushButton::clicked, this, &GitHistoryDialog::loadCommits);
 }
@@ -431,6 +449,10 @@ void GitHistoryDialog::loadCommits() {
         return;
     }
     const quint64 token = ++historyRequestToken_;
+    revision_.clear();
+    loadingPage_ = false;
+    filterRow_ = 0;
+    filterTimer_->stop();
     entries_.clear();
     currentCommitHash_.clear();
     currentCommitFiles_.clear();
@@ -453,26 +475,35 @@ void GitHistoryDialog::loadCommits() {
         } else if (revision.isEmpty()) {
             showStatusMessage(tr("No commit history found."));
         } else {
-            loadNextPage(revision);
+            revision_ = revision;
+            loadNextPage();
         }
     });
 }
 
-void GitHistoryDialog::loadNextPage(const QString &revision) {
+void GitHistoryDialog::loadNextPage() {
+    if (loadingPage_ || revision_.isEmpty() || access_.isNull()) {
+        return;
+    }
+    loadingPage_ = true;
     const int firstRow = commitTree_->topLevelItemCount();
     GitClient::fetchHistoryPage(
-            access_, repoRoot_, revision, relativePath_, selectionStart_, selectionEnd_, firstRow, this,
-            [this, revision, firstRow, token = historyRequestToken_](const QList<GitHistoryEntry> &page,
-                                                                   bool more, const QString &error) {
+            access_, repoRoot_, revision_, relativePath_, selectionStart_, selectionEnd_, firstRow, this,
+            [this, firstRow, token = historyRequestToken_](const QList<GitHistoryEntry> &page,
+                                                         bool more, const QString &error) {
                 if (token != historyRequestToken_) {
                     return;
+                }
+                loadingPage_ = false;
+                if (!more) {
+                    revision_.clear();
                 }
                 if (!error.isEmpty()) {
                     showStatusMessage(error);
                     return;
                 }
                 if (page.isEmpty()) {
-                    if (firstRow == 0) {
+                    if (firstRow == 0 || !commitTree_->currentItem()) {
                         showStatusMessage(selectionMode_ ? tr("No history found for the selected lines.")
                                                          : tr("No commit history found."));
                     }
@@ -486,10 +517,66 @@ void GitHistoryDialog::loadNextPage(const QString &revision) {
                     item->setData(0, Qt::UserRole, i);
                 }
                 applyFilter(firstRow);
-                if (more) {
-                    loadNextPage(revision);
+                if (selectionMode_) {
+                    loadNextPage();
+                } else {
+                    searchPaths();
                 }
             });
+}
+
+void GitHistoryDialog::searchPaths() {
+    const QString query = filterEdit_->text().trimmed();
+    if (query.isEmpty() || entries_.isEmpty() || loadingPage_ || filterTimer_->isActive() || access_.isNull()) {
+        return;
+    }
+
+    // Only inspect commits that didn't already match the visible columns.
+    QStringList hashes;
+    QList<int> rows;
+    const int rowCount = commitTree_->topLevelItemCount();
+    for (int i = filterRow_; i < rowCount && hashes.size() < 100; ++i) {
+        if (commitTree_->topLevelItem(i)->isHidden()) {
+            hashes << entries_.at(i).commit.hash;
+            rows << i;
+        }
+    }
+    if (hashes.isEmpty()) {
+        filterRow_ = rowCount;
+        if (!revision_.isEmpty()) {
+            loadNextPage();
+        } else if (!commitTree_->currentItem()) {
+            showStatusMessage(tr("No commit history found."));
+        }
+        return;
+    }
+
+    loadingPage_ = true;
+    GitClient::fetchHistoryFiles(access_, repoRoot_, hashes, this,
+            [this, query, rows, start = filterRow_, token = historyRequestToken_](
+                    const QList<GitHistoryEntry> &page, const QString &error) {
+        if (token != historyRequestToken_) {
+            return;
+        }
+        loadingPage_ = false;
+        if (start == filterRow_ && query == filterEdit_->text().trimmed()) {
+            if (!error.isEmpty()) {
+                showStatusMessage(error);
+                return;
+            }
+            for (qsizetype i = 0; i < page.size(); ++i) {
+                if (HistoryFileDelegate::matches(page.at(i).files, query)) {
+                    auto *item = commitTree_->topLevelItem(rows.at(i));
+                    item->setHidden(false);
+                    if (!commitTree_->currentItem()) {
+                        commitTree_->setCurrentItem(item);
+                    }
+                }
+            }
+            filterRow_ = rows.at(page.size() - 1) + 1;
+        }
+        searchPaths();
+    });
 }
 
 void GitHistoryDialog::applyFilter(int firstRow) {
@@ -515,7 +602,7 @@ void GitHistoryDialog::applyFilter(int firstRow) {
         currentCommitHash_.clear();
         currentCommitFiles_.clear();
         commitDetails_->clear();
-        showStatusMessage(tr("No commit history found."));
+        showStatusMessage(selectionMode_ ? tr("No commit history found.") : tr("Loading history…"));
     }
 }
 
@@ -548,18 +635,32 @@ void GitHistoryDialog::onCommitSelected() {
 
     currentCommitHash_ = commit.hash;
     fileList_->clear();
-    currentCommitFiles_ = entry.files;
-    for (const GitCommitFile &file : std::as_const(currentCommitFiles_)) {
-        auto *fileItem = new QListWidgetItem(
-                formatFileListLabel(file.status, file.path, file.originalPath), fileList_);
-        fileItem->setToolTip(file.path);
-    }
-    if (currentCommitFiles_.isEmpty()) {
-        filesHeader_->setText(tr("No file changes in this commit."));
-    } else {
-        filesHeader_->setText(
-                tr("Changed files (%1) — double-click to view diff").arg(currentCommitFiles_.size()));
-    }
+    currentCommitFiles_.clear();
+    filesHeader_->setText(tr("Loading changed files…"));
+    GitClient::fetchHistoryFiles(access_, repoRoot_, {commit.hash}, this,
+            [this, hash = commit.hash, token = historyRequestToken_](const QList<GitHistoryEntry> &page,
+                                                                    const QString &error) {
+        if (token != historyRequestToken_ || hash != currentCommitHash_) {
+            return;
+        }
+        if (!error.isEmpty()) {
+            filesHeader_->setText(error);
+            return;
+        }
+        updateCommitHeader(page.first().commit);
+        currentCommitFiles_ = page.first().files;
+        for (const GitCommitFile &file : std::as_const(currentCommitFiles_)) {
+            auto *fileItem = new QListWidgetItem(
+                    formatFileListLabel(file.status, file.path, file.originalPath), fileList_);
+            fileItem->setToolTip(file.path);
+        }
+        if (currentCommitFiles_.isEmpty()) {
+            filesHeader_->setText(tr("No file changes in this commit."));
+        } else {
+            filesHeader_->setText(
+                    tr("Changed files (%1) — double-click to view diff").arg(currentCommitFiles_.size()));
+        }
+    });
 }
 
 void GitHistoryDialog::openCommitFileDiff(int row) {

@@ -50,7 +50,7 @@
 
 - **Git（`GitClient` + `GitDialogs`）**：
   - 提交：`git status --porcelain=v1 -z -uall` 解析状态，支持 NUL 分隔路径防转义歧义；提交时组合 `git add -A` + `git commit --only` 仅提交勾选文件。
-  - 历史记录（`GitHistoryDialog`）：锁定初始 `HEAD` 修订后按每页 1,000 条分页拉取 `git log`，同时记录每次提交的变更文件列表以支撑路径过滤。
+  - 历史记录（`GitHistoryDialog`）：锁定初始 `HEAD`，用 `git log --no-patch` 获取前 100 条摘要，滚动接近末尾时按每页 1,000 条续载。选中提交后用 `git log --no-walk=unsorted --name-status` 读取正文和变更文件。筛选时先匹配列表字段，再分批检查其余提交的变更路径，继续加载后续页直到搜索完毕。
   - 选区历史：调用 `git log -L <start>,<end>:<path>`（每页 100 条）并在弹窗内嵌 `GitDiffView`。
   - 未保存编辑器的差异对比：若编辑器有未保存修改，通过 `git show HEAD:<path>` 取得基准全文后，在客户端使用 `GitClient::buildTextDiff()`（基于 LCS 算法）计算内存差异。
 - **SVN（`SvnActions`）**：
