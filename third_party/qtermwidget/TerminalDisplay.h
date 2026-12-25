@@ -802,6 +802,7 @@ private:
     bool _fixedFont_original; // used only in textWidth()
     int  _fontHeight;     // height
     int  _fontWidth;     // width
+    int  _boldLetterSpacing = 0;
     int  _fontAscent;     // ascend
     bool _boldIntense;   // Whether intense colors should be rendered with bold font
     int  _drawTextAdditionHeight;   // additional height to prevent font trancation

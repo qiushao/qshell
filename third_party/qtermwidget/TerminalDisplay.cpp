@@ -269,6 +269,13 @@ void TerminalDisplay::fontChange(const QFont &) {
     if (_fontWidth < 1)
         _fontWidth = 1;
 
+    // Synthetic bold can increase the advance of each glyph beyond the cell width.
+    QFont boldFont = font();
+    boldFont.setBold(true);
+    _boldLetterSpacing = _fixedFont
+            ? _fontWidth - QFontMetrics(boldFont).horizontalAdvance(QLatin1Char('0'))
+            : 0;
+
     _fontAscent = fm.ascent();
 
     emit changedFontMetricSignal(_fontHeight, _fontWidth);
@@ -887,6 +894,8 @@ void TerminalDisplay::drawCharacters(QPainter &painter, const QRect &rect,
             font.overline() != useOverline) {
 #if !defined(Q_OS_WIN)
         font.setBold(useBold);
+        if (useBold && _boldLetterSpacing != 0 && rect.width() == text.size() * _fontWidth)
+            font.setLetterSpacing(QFont::AbsoluteSpacing, _boldLetterSpacing);
 #endif
         font.setUnderline(useUnderline);
         font.setItalic(useItalic);
