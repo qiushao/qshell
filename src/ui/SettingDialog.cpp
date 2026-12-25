@@ -4,6 +4,7 @@
 #include "core/McpShellEnvironment.h"
 #include "qtermwidget.h"
 
+#include <QCompleter>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -53,6 +54,11 @@ void SettingDialog::initWidgets() {
     interfaceThemeEdit_->addItem(tr("Dark"), QStringLiteral("dark"));
     interfaceThemeEdit_->addItem(tr("Warm"), QStringLiteral("warm"));
     fontFamilyEdit_ = new QFontComboBox;
+    fontFamilyEdit_->setInsertPolicy(QComboBox::NoInsert);
+    auto *fontCompleter = fontFamilyEdit_->completer();
+    fontCompleter->setCompletionMode(QCompleter::PopupCompletion);
+    fontCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+    fontCompleter->setFilterMode(Qt::MatchContains);
     fontSizeEdit_ = new QLineEdit;
     colorSchemeEdit_ = new QComboBox;
 
@@ -250,7 +256,9 @@ void SettingDialog::fillColorScheme() {
 void SettingDialog::onOK() {
     GlobalSettings settings;
     settings.interfaceTheme = normalizeInterfaceTheme(interfaceThemeEdit_->currentData().toString());
-    settings.fontFamily = fontFamilyEdit_->currentText();
+    const int fontIndex = fontFamilyEdit_->findText(fontFamilyEdit_->currentText(), Qt::MatchFixedString);
+    settings.fontFamily = fontIndex >= 0 ? fontFamilyEdit_->itemText(fontIndex)
+                                         : ConfigManager::instance()->globalSettings().fontFamily;
     settings.fontSize = fontSizeEdit_->text().toInt();
     settings.colorScheme = colorSchemeEdit_->currentText();
     settings.copyOnSelect = copyOnSelectCheckBox_->isChecked();
