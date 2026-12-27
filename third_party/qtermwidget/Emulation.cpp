@@ -132,7 +132,8 @@ void Emulation::setScreen(int n) {
 }
 
 void Emulation::clearHistory() {
-    _screen[0]->setScroll(_screen[0]->getScroll(), false);
+    for (Screen *screen : _screen)
+        screen->setScroll(screen->getScroll(), false);
 }
 
 void Emulation::setTimestampEnabled(bool enabled) {
@@ -146,7 +147,10 @@ void Emulation::setLineTextRequired(bool required) {
 }
 
 void Emulation::setHistory(const HistoryType &t) {
-    _screen[0]->setScroll(t);
+    // The alternate screen also keeps lines scrolled off the top, so programs
+    // such as tmux can be reviewed through the terminal scrollbar.
+    for (Screen *screen : _screen)
+        screen->setScroll(t);
 
     showBulk();
 }

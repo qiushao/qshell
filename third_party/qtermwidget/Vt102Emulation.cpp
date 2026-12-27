@@ -1989,6 +1989,9 @@ void Vt102Emulation::setMode(int m) {
         break;
 
     case MODE_AppScreen:
+        // Start each alternate screen session with empty history.
+        if (_currentScreen != _screen[1])
+            _screen[1]->setScroll(_screen[1]->getScroll(), false);
         _screen[1]->clearSelection();
         setScreen(1);
         break;
