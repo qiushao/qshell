@@ -48,6 +48,14 @@ inline bool wouldBlock(int error) {
 #endif
 }
 
+inline bool connectInProgress(int error) {
+#ifdef Q_OS_WIN
+    return error == WSAEWOULDBLOCK;
+#else
+    return error == EINPROGRESS;
+#endif
+}
+
 inline bool setNonBlocking(libssh2_socket_t socket) {
 #ifdef Q_OS_WIN
     u_long enabled = 1;

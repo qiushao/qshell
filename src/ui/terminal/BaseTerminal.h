@@ -33,6 +33,7 @@ public:
     virtual void connect() = 0;
     virtual void disconnect() = 0;
     bool isConnect() const;
+    [[nodiscard]] virtual bool isConnecting() const { return false; }
     bool sendBinaryData(const QByteArray &data);
 
     // 日志相关方法
@@ -50,6 +51,7 @@ public:
 
 signals:
     void onSessionError(BaseTerminal *terminal);
+    void sessionConnected(BaseTerminal *terminal);
     void loggingStateChanged(bool isLogging);
     void activated(BaseTerminal *terminal);
     void splitRequested(BaseTerminal *terminal, Qt::Orientation orientation);

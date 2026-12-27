@@ -6,6 +6,8 @@
 #include "core/datatype.h"
 #include <QDir>
 #include <QFile>
+#include <QHostAddress>
+#include <QHostInfo>
 #include <QSocketNotifier>
 
 #include "SshSocket.h"
@@ -21,6 +23,7 @@
 #endif
 
 using SftpEntry = RemoteFileEntry;
+class QTimer;
 
 class SSHTerminal : public BaseTerminal {
     Q_OBJECT
@@ -29,6 +32,7 @@ public:
     ~SSHTerminal() override;
     void connect() override;
     void disconnect() override;
+    [[nodiscard]] bool isConnecting() const override { return connecting_; }
     RemoteFileAccess *remoteFileAccess() override;
     bool hasX11Clients() const { return !x11Chans_.empty(); }
     const QByteArray &sftpHome() const { return sftpHome_; }
@@ -60,7 +64,11 @@ protected:
 
 private:
     bool createSocket();
-    bool connectToHost();
+    void onHostResolved(const QHostInfo &info);
+    void connectNextAddress();
+    void onTcpConnectFinished(bool timedOut);
+    void finishConnect();
+    void abortConnecting();
     bool initSession();
     bool verifyHostKey();
     bool authenticate();
@@ -172,6 +180,11 @@ private:
 
 private:
     libssh2_socket_t sock_ = LIBSSH2_INVALID_SOCKET;
+    bool connecting_ = false;
+    int hostLookupId_ = -1;
+    QList<QHostAddress> pendingAddresses_;
+    QSocketNotifier *connectNotifier_ = nullptr;
+    QTimer *connectTimer_ = nullptr;
     LIBSSH2_SESSION *session_ = nullptr;
     LIBSSH2_CHANNEL *channel_ = nullptr;
     bool running_ = false;

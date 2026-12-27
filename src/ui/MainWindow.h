@@ -60,6 +60,7 @@ public:
 private slots:
     void onOpenSession(const QString &sessionId);
     void onSessionError(BaseTerminal *terminal);
+    void onSessionConnected(BaseTerminal *terminal);
     void onDisconnectAction() const;
     void onTabChanged(int index);
     void onTabCloseRequested(int index);
@@ -149,6 +150,8 @@ private:
 
     QIcon connectStateIcon_;
     QIcon disconnectStateIcon_;
+    QIcon connectingStateIcon_;
+    [[nodiscard]] const QIcon &stateIcon(const BaseTerminal *terminal) const;
 
     QMenuBar *mainMenuBar_ = nullptr;
     QMenu *fileMenu_ = nullptr;

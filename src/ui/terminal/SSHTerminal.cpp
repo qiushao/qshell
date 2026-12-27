@@ -311,6 +311,10 @@ SSHTerminal::SSHTerminal(const SessionData &session, QWidget *parent)
         resizePty(columns, lines);
     });
     fileAccess_ = new SshFileAccess(this);
+
+    connectTimer_ = new QTimer(this);
+    connectTimer_->setSingleShot(true);
+    QObject::connect(connectTimer_, &QTimer::timeout, this, [this]() { onTcpConnectFinished(true); });
 }
 
 RemoteFileAccess *SSHTerminal::remoteFileAccess() {
@@ -326,10 +330,97 @@ SSHTerminal::~SSHTerminal() {
 }
 
 void SSHTerminal::connect() {
+    if (connecting_ || connect_) return;
     qDebug() << "Connecting to" << sessionData_.sshConfig.host;
 
-    if (!createSocket()) { cleanup(); return; }
-    if (!connectToHost()) { cleanup(); return; }
+    // DNS 解析与 TCP 连接均异步进行，避免主机不可达时阻塞 UI 线程
+    connecting_ = true;
+    hostLookupId_ = QHostInfo::lookupHost(sessionData_.sshConfig.host, this, &SSHTerminal::onHostResolved);
+}
+
+void SSHTerminal::onHostResolved(const QHostInfo &info) {
+    hostLookupId_ = -1;
+    pendingAddresses_.clear();
+    for (const QHostAddress &address: info.addresses()) {
+        if (address.protocol() == QAbstractSocket::IPv4Protocol) pendingAddresses_.append(address);
+    }
+    if (info.error() != QHostInfo::NoError || pendingAddresses_.isEmpty()) {
+        connecting_ = false;
+        QMessageBox::critical(this, tr("SSH Error"),
+            tr("Failed to resolve hostname '%1'").arg(sessionData_.sshConfig.host));
+        emit onSessionError(this);
+        return;
+    }
+    connectNextAddress();
+}
+
+void SSHTerminal::connectNextAddress() {
+    while (!pendingAddresses_.isEmpty()) {
+        if (!createSocket()) { connecting_ = false; return; }
+
+        sockaddr_in addr {};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(sessionData_.sshConfig.port);
+        addr.sin_addr.s_addr = htonl(pendingAddresses_.takeFirst().toIPv4Address());
+
+        if (SshSocket::setNonBlocking(sock_)) {
+            if (::connect(sock_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0) {
+                finishConnect();
+                return;
+            }
+            if (SshSocket::connectInProgress(SshSocket::lastError())) {
+                connectNotifier_ = new QSocketNotifier((qintptr)sock_, QSocketNotifier::Write, this);
+                QObject::connect(connectNotifier_, &QSocketNotifier::activated,
+                                 this, [this]() { onTcpConnectFinished(false); });
+                connectTimer_->start(10000);
+                return;
+            }
+        }
+        SshSocket::close(sock_);
+        sock_ = LIBSSH2_INVALID_SOCKET;
+    }
+
+    connecting_ = false;
+    QMessageBox::critical(this, tr("SSH Error"),
+        tr("Failed to connect to %1:%2")
+            .arg(sessionData_.sshConfig.host)
+            .arg(sessionData_.sshConfig.port));
+    emit onSessionError(this);
+}
+
+void SSHTerminal::onTcpConnectFinished(bool timedOut) {
+    connectTimer_->stop();
+    delete connectNotifier_;
+    connectNotifier_ = nullptr;
+
+    int error = 0;
+    socklen_t len = sizeof(error);
+    if (!timedOut && getsockopt(sock_, SOL_SOCKET, SO_ERROR, (char *)&error, &len) == 0 && error == 0) {
+        finishConnect();
+        return;
+    }
+    SshSocket::close(sock_);
+    sock_ = LIBSSH2_INVALID_SOCKET;
+    connectNextAddress();
+}
+
+void SSHTerminal::abortConnecting() {
+    connecting_ = false;
+    if (hostLookupId_ != -1) {
+        QHostInfo::abortHostLookup(hostLookupId_);
+        hostLookupId_ = -1;
+    }
+    pendingAddresses_.clear();
+    connectTimer_->stop();
+    delete connectNotifier_;
+    connectNotifier_ = nullptr;
+}
+
+void SSHTerminal::finishConnect() {
+    connecting_ = false;
+    pendingAddresses_.clear();
+    qDebug() << "TCP connected to" << sessionData_.sshConfig.host;
+
     if (!initSession()) { cleanup(); return; }
     if (!verifyHostKey()) { cleanup(); return; }
     if (!authenticate()) { cleanup(); return; }
@@ -359,9 +450,11 @@ void SSHTerminal::connect() {
     sftpState_ = SftpState::Init;
     scheduleIoPump();
     qDebug() << "SSH connection established to" << sessionData_.name;
+    emit sessionConnected(this);
 }
 
 void SSHTerminal::disconnect() {
+    abortConnecting();
     running_ = false;
     connect_ = false;
 
@@ -1230,53 +1323,6 @@ bool SSHTerminal::createSocket() {
     int flag = 1;
     setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, (const char*)&flag, sizeof(flag));
 
-    return true;
-}
-
-bool SSHTerminal::connectToHost() {
-    struct addrinfo hints = {0};
-    struct addrinfo *result = nullptr;
-
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_protocol = IPPROTO_TCP;
-
-    QString portStr = QString::number(sessionData_.sshConfig.port);
-
-    int rc = getaddrinfo(
-        sessionData_.sshConfig.host.toUtf8().constData(),
-        portStr.toUtf8().constData(),
-        &hints,
-        &result
-    );
-
-    if (rc != 0) {
-        QMessageBox::critical(this, tr("SSH Error"),
-            tr("Failed to resolve hostname '%1'").arg(sessionData_.sshConfig.host));
-        emit onSessionError(this);
-        return false;
-    }
-
-    bool connected = false;
-    for (struct addrinfo *ptr = result; ptr != nullptr; ptr = ptr->ai_next) {
-        if (::connect(sock_, ptr->ai_addr, (int)ptr->ai_addrlen) == 0) {
-            connected = true;
-            break;
-        }
-    }
-
-    freeaddrinfo(result);
-
-    if (!connected) {
-        QMessageBox::critical(this, tr("SSH Error"),
-            tr("Failed to connect to %1:%2")
-                .arg(sessionData_.sshConfig.host)
-                .arg(sessionData_.sshConfig.port));
-        emit onSessionError(this);
-        return false;
-    }
-
-    qDebug() << "TCP connected to" << sessionData_.sshConfig.host;
     return true;
 }
 

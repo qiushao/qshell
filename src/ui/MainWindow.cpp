@@ -667,6 +667,16 @@ void MainWindow::onSessionError(BaseTerminal *terminal) {
     }
 }
 
+void MainWindow::onSessionConnected(BaseTerminal *terminal) {
+    const int index = tabIndexForTerminal(terminal);
+    if (index >= 0) {
+        tabWidget_->setTabIcon(index, connectStateIcon_);
+    }
+    if (terminal == currentTab_) {
+        setCurrentTerminal(terminal);
+    }
+}
+
 void MainWindow::initSessionTree() {
     sessionTree_ = new SessionTreeWidget(this);
     sessionDock_ = new CollapsibleDockWidget(sessionTree_, this);
@@ -1242,17 +1252,24 @@ void MainWindow::initToolbar() {
             }
         }
         const auto previousConnected = connectStateIcon_.cacheKey();
+        const auto previousConnecting = connectingStateIcon_.cacheKey();
         connectStateIcon_ = icon(QStringLiteral("connect_state"));
         disconnectStateIcon_ = icon(QStringLiteral("disconnect_state"));
+        connectingStateIcon_ = icon(QStringLiteral("connecting_state"));
+        const auto refreshedStateIcon = [&](const QIcon &old) {
+            const auto key = old.cacheKey();
+            if (key == previousConnected) return connectStateIcon_;
+            if (key == previousConnecting) return connectingStateIcon_;
+            return disconnectStateIcon_;
+        };
         if (tabWidget_ != nullptr) {
             for (int i = 0; i < tabWidget_->count(); ++i) {
-                const bool connected = tabWidget_->tabIcon(i).cacheKey() == previousConnected;
-                tabWidget_->setTabIcon(i, connected ? connectStateIcon_ : disconnectStateIcon_);
+                tabWidget_->setTabIcon(i, refreshedStateIcon(tabWidget_->tabIcon(i)));
             }
         }
         if (fullscreenWidget_ != nullptr) {
-            const bool connected = fullscreenWidget_->property("tabIcon").value<QIcon>().cacheKey() == previousConnected;
-            fullscreenWidget_->setProperty("tabIcon", connected ? connectStateIcon_ : disconnectStateIcon_);
+            fullscreenWidget_->setProperty(
+                    "tabIcon", refreshedStateIcon(fullscreenWidget_->property("tabIcon").value<QIcon>()));
         }
     });
 }
@@ -1329,22 +1346,16 @@ void MainWindow::onExportConfigAction() {
 }
 
 void MainWindow::onConnectAction() {
-    if (currentTab_ == nullptr || currentTab_->isConnect()) {
+    if (currentTab_ == nullptr || currentTab_->isConnect() || currentTab_->isConnecting()) {
         return;
     }
 
     currentTab_->connect();
-    if (currentTab_->isConnect()) {
-        connectAction_->setEnabled(false);
-        disConnectAction_->setEnabled(true);
-        tabWidget_->setTabIcon(tabWidget_->currentIndex(), connectStateIcon_);
-    } else {
-        tabWidget_->setTabIcon(tabWidget_->currentIndex(), disconnectStateIcon_);
-    }
+    setCurrentTerminal(currentTab_);
 }
 
 void MainWindow::onDisconnectAction() const {
-    if (currentTab_ == nullptr || !currentTab_->isConnect()) {
+    if (currentTab_ == nullptr || (!currentTab_->isConnect() && !currentTab_->isConnecting())) {
         return;
     }
 
@@ -1539,6 +1550,8 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
     });
     QObject::connect(terminal, &BaseTerminal::onSessionError,
                      this, &MainWindow::onSessionError);
+    QObject::connect(terminal, &BaseTerminal::sessionConnected,
+                     this, &MainWindow::onSessionConnected);
     QObject::connect(terminal, &BaseTerminal::activated,
                      this, &MainWindow::onTerminalActivated);
     QObject::connect(terminal, &BaseTerminal::splitRequested,
@@ -1552,8 +1565,9 @@ void MainWindow::setCurrentTerminal(BaseTerminal *terminal) {
     sessionDock_->setTerminal(terminal);
 
     const bool connected = terminal != nullptr && terminal->isConnect();
-    connectAction_->setEnabled(terminal != nullptr && !connected);
-    disConnectAction_->setEnabled(connected);
+    const bool connecting = terminal != nullptr && terminal->isConnecting();
+    connectAction_->setEnabled(terminal != nullptr && !connected && !connecting);
+    disConnectAction_->setEnabled(connected || connecting);
 
     QWidget *root = tabRootForTerminal(terminal);
     if (root != nullptr) {
@@ -1568,8 +1582,14 @@ void MainWindow::setCurrentTerminal(BaseTerminal *terminal) {
     if (index >= 0) {
         tabWidget_->setTabIcon(
                 index,
-                connected ? connectStateIcon_ : disconnectStateIcon_);
+                stateIcon(terminal));
     }
+}
+
+const QIcon &MainWindow::stateIcon(const BaseTerminal *terminal) const {
+    if (terminal != nullptr && terminal->isConnect()) return connectStateIcon_;
+    if (terminal != nullptr && terminal->isConnecting()) return connectingStateIcon_;
+    return disconnectStateIcon_;
 }
 
 void MainWindow::setActiveEmptySplitPane(QWidget *pane) {

@@ -24,6 +24,7 @@
     <file>icons/color_picker.svg</file>
     <file>icons/connect.svg</file>
     <file>icons/connect_state.svg</file>
+    <file>icons/connecting_state.svg</file>
     <file>icons/copy.svg</file>
     <file>icons/copy_all.svg</file>
     <file>icons/delete.svg</file>
