@@ -808,8 +808,18 @@ void Screen::resetScrolledLines() { _scrolledLines = 0; }
 void Screen::scrollUp(int n) {
     if (n == 0)
         n = 1; // Default
-    if (_topMargin == 0)
-        addHistLine(); // history.history
+    //qiushao patch start
+    // Save every scrolled-out line, not just the first one: tmux scrolls
+    // several lines at once with CSI n S (indn).
+    if (_topMargin == 0) {
+        n = qMin(n, _bottomMargin + 1);
+        for (int i = 0; i < n; i++) {
+            addHistLine(); // history.history
+            scrollUp(0, 1);
+        }
+        return;
+    }
+    //qiushao patch end
     scrollUp(_topMargin, n);
 }
 
