@@ -10,4 +10,4 @@
 - [SSH X11 图形转发](./x11-forwarding.md)：Linux / macOS `DISPLAY` 与 `xauth` 配置、Windows 内置便携 VcXsrv、独立 D-Bus 会话与性能排查。
 - [Lua 自动化脚本参考](./lua-scripting.md)：执行方式与启动参数、7 大模块全量 API、每个接口的适用场景与真实案例，以及端到端综合实战脚本。
 - [本地 MCP 终端控制协议](./mcp.md)：本地服务启用、Codex / AI Agent 配置、安全边界、17 个工具列表与手动联调验证。
-- [qsession 后台会话保持工具](./qsession.md)：Linux / macOS 轻量级无分屏会话保持、SSH 断连后台运行、100 KB 原始输出重放与终端原生滚动。
+- [qsession 后台会话保持工具](./qsession.md)：Linux / macOS 轻量级无分屏会话保持、SSH 断连后台运行、200 KB 原始输出重放与终端原生滚动。

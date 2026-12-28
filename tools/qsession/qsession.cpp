@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr size_t kReplayBytes = 100 << 10;  // raw output replayed on attach
+constexpr size_t kReplayBytes = 200 << 10;  // raw output replayed on attach
 constexpr size_t kMaxPendingBytes = 8 << 20;// drop a client lagging this far behind
 constexpr size_t kMaxMessageBytes = 1 << 16;
 constexpr char kDetachKey = 0x1c; // Ctrl+backslash
