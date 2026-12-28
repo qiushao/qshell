@@ -49,6 +49,7 @@
   - [SSH X11 图形转发](./docs/user/reference/x11-forwarding.md)
   - [Lua 自动化脚本参考（含全接口场景与案例）](./docs/user/reference/lua-scripting.md)
   - [本地 MCP 终端控制协议](./docs/user/reference/mcp.md)
+  - [qsession 后台会话保持工具](./docs/user/reference/qsession.md)
 
 ### 开发文档（[docs/dev/](./docs/dev/README.md)）
 

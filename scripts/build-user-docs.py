@@ -31,6 +31,7 @@ NAV_ITEMS: List[Tuple[str, str, str]] = [
     ("reference/x11-forwarding", "SSH X11 图形转发", "reference/x11-forwarding.md"),
     ("reference/lua-scripting", "Lua 自动化脚本参考", "reference/lua-scripting.md"),
     ("reference/mcp", "本地 MCP 控制协议", "reference/mcp.md"),
+    ("reference/qsession", "qsession 后台会话保持", "reference/qsession.md"),
 ]
 
 

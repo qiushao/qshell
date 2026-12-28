@@ -19,5 +19,6 @@
 | [SSH X11 图形转发](./reference/x11-forwarding.md) | Linux / macOS 配置要点、Windows 内置便携 VcXsrv 零配置方案、D-Bus 会话与性能排查 |
 | [Lua 自动化脚本参考](./reference/lua-scripting.md) | 启动参数与运行方式、7 大内置模块完整 API 参考，以及每个接口的使用场景与实战脚本案例 |
 | [本地 MCP 终端控制协议](./reference/mcp.md) | 启用本地 MCP 端点、Codex / AI Agent 接入配置、安全机制、17 个工具说明与手动联调验证 |
+| [qsession 后台会话保持工具](./reference/qsession.md) | Linux / macOS 轻量级后台会话保持、断连重连、100 KB 原始输出重放与终端原生滚动支持 |
 
 > 如果你需要从源码编译、打包或参与功能开发，请前往 [开发文档](../dev/README.md)。
