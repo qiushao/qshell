@@ -253,10 +253,10 @@ install(TARGETS qshell
 )
 
 install(FILES resources/qshell.desktop
-        DESTINATION ${CMAKE_INSTALL_PREFIX}/share/applications/)
+        DESTINATION share/applications/)
 
 install(FILES resources/images/qshell.png
-        DESTINATION ${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/128x128/apps)
+        DESTINATION share/icons/hicolor/128x128/apps)
 
 install(DIRECTORY "${QSHELL_USER_DOCS_OUTPUT_DIR}/"
         DESTINATION share/qshell/docs)
