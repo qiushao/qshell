@@ -49,7 +49,7 @@ cmake --install build-qsession --prefix ~/.local
 | `qsession kill <name>` | 强制结束指定会话及其后台进程 |
 | `qsession -h` / `qsession --help` | 显示用法帮助 |
 
-> 会话名不能包含 `/`，也不能以 `.` 开头。新建会话默认启动当前环境变量 `$SHELL` 指定的 Shell（未设置时回退到 `/bin/sh`）。
+> 会话名不能包含 `/` 或控制字符，也不能以 `.` 开头。新建会话默认启动当前环境变量 `$SHELL` 指定的 Shell（未设置时回退到 `/bin/sh`）。
 
 ### 典型工作流
 
@@ -82,7 +82,56 @@ qsession work
 
 ---
 
-## 4. 行为特点与注意事项
+## 4. 会话状态提醒与 Shell 提示符配置
+
+### 开箱即用的自动提醒
+
+- **进入 / 重连横幅**：每次新建或重连会话时，终端会输出一行暗色提示（如 `[qsession: created 'main' (detach: Ctrl+\)]` 或 `[qsession: attached to 'main' (detach: Ctrl+\)]`），退出或断开时输出对应结束提示。
+- **QShell 顶部状态栏自动联动**：`qsession` 进入与退出时会发送 `OSC 1337;QSession=<name>` 转义序列。在 QShell 中使用时，终端顶部会自动显示当前会话名称与 `Ctrl+\ detach` 提示条（即使在 `vim`、`htop` 或刷屏日志中也持续可见），并在退出、断开或连接中断时自动隐藏；其他不支持该序列的终端会静默忽略，无副作用。
+
+### 在 Shell 提示符中显示当前会话
+
+在外部终端或手机 SSH 客户端（如 Termius）中，推荐结合 `$QSESSION` 环境变量将当前会话名加入 Shell 提示符，以便随时确认自己正处于 `qsession` 内：
+
+**Bash**（添加到 `~/.bashrc` 末尾）：
+
+```bash
+if [ -n "$QSESSION" ]; then
+    PS1="[qs:$QSESSION] $PS1"
+fi
+```
+
+**Zsh**（添加到 `~/.zshrc` 末尾）：
+
+```zsh
+if [[ -n "$QSESSION" ]]; then
+    PROMPT="[qs:$QSESSION] $PROMPT"
+fi
+```
+
+**Fish**（添加到 `~/.config/fish/config.fish`）：
+
+```fish
+if set -q QSESSION
+    functions -c fish_prompt _orig_fish_prompt
+    function fish_prompt
+        echo -n "[qs:$QSESSION] "
+        _orig_fish_prompt
+    end
+end
+```
+
+**Starship**（添加到 `~/.config/starship.toml`）：
+
+```toml
+[env_var.QSESSION]
+format = "[[qs:$env_value]($style) ]"
+style = "bold cyan"
+```
+
+---
+
+## 5. 行为特点与注意事项
 
 - **重连历史重放**：每个会话的后台进程会缓存最近 **200 KB** 的原始输出。重新 attach 时会从完整行边界开始原样重放给终端，重放内容会自然进入终端的本地滚动缓冲区。
 - **单客户端独占**：同一会话同时只允许一个客户端连接。新的 `qsession attach` 会自动踢掉旧客户端（旧端显示 `[qsession: detached from '<name>']`）；执行 `qsession list` 不会影响已连接的客户端。

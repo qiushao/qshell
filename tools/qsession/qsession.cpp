@@ -351,7 +351,22 @@ void onWinch(int /*sig*/) {
 }
 
 bool validName(const std::string &name) {
-    return !name.empty() && name.find('/') == std::string::npos && name[0] != '.';
+    if (name.empty() || name[0] == '.') {
+        return false;
+    }
+    for (unsigned char c: name) {
+        if (c == '/' || c < 0x20 || c == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void emitQSessionOsc(const std::string &name) {
+    std::string seq = "\033]1337;QSession=";
+    seq += name;
+    seq += '\007';
+    writeAll(STDOUT_FILENO, seq.data(), seq.size());
 }
 
 int attach(const std::string &name) {
@@ -370,6 +385,7 @@ int attach(const std::string &name) {
     ioctl(STDIN_FILENO, TIOCGWINSZ, &ws);
 
     int fd = connectTo(path);
+    bool created = false;
     if (fd < 0) {
         if (!startServer(path, name, &orig, &ws))
             return 1;
@@ -378,6 +394,7 @@ int attach(const std::string &name) {
             perror("qsession: connect");
             return 1;
         }
+        created = true;
     }
 
     if (pipe(winchPipe) != 0)
@@ -391,6 +408,14 @@ int attach(const std::string &name) {
     termios raw = orig;
     cfmakeraw(&raw);
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+    emitQSessionOsc(name);
+    {
+        std::string banner = "\033[2m[qsession: ";
+        banner += created ? "created '" : "attached to '";
+        banner += name;
+        banner += "' (detach: Ctrl+\\)]\033[0m\r\n";
+        writeAll(STDOUT_FILENO, banner.data(), banner.size());
+    }
     sendMessage(fd, MsgResize, &ws, sizeof(ws));
 
     char buf[16384];
@@ -428,6 +453,7 @@ int attach(const std::string &name) {
     }
     close(fd);
     tcsetattr(STDIN_FILENO, TCSANOW, &orig);
+    emitQSessionOsc("");
     // The server removes its socket on exit, so a remaining socket means detached.
     if (access(path.c_str(), F_OK) == 0)
         printf("\r\n[qsession: detached from '%s']\r\n", name.c_str());

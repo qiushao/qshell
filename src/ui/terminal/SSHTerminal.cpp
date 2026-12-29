@@ -457,6 +457,7 @@ void SSHTerminal::disconnect() {
     abortConnecting();
     running_ = false;
     connect_ = false;
+    clearQSession();
 
     if (readNotifier_) {
         readNotifier_->setEnabled(false);
