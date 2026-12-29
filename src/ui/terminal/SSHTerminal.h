@@ -6,6 +6,7 @@
 #include "core/datatype.h"
 #include <QDir>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QHostAddress>
 #include <QHostInfo>
 #include <QSocketNotifier>
@@ -18,7 +19,9 @@
 #include <QSharedPointer>
 #include <functional>
 #include <vector>
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#include "WindowsX11Server.h"
+#else
 #include "UnixX11Display.h"
 #endif
 
@@ -69,12 +72,12 @@ private:
     void onTcpConnectFinished(bool timedOut);
     void finishConnect();
     void abortConnecting();
-    bool initSession();
+    void startHandshake();
+    void pumpConnect();
+    void failConnect(const QString &message);
     bool verifyHostKey();
-    bool authenticate();
-    bool openChannel();
-    bool startShell();
-    bool tryStartDbusShell();
+    void prepareX11();
+    void useDefaultShell();
 
     static QString getKnownHostsPath();
     void cleanup();
@@ -180,6 +183,10 @@ private:
 
 private:
     libssh2_socket_t sock_ = LIBSSH2_INVALID_SOCKET;
+    enum class ConnectStage { Handshake, PublicKey, Password, Open, Pty, X11, DbusExec, DbusRead, Free, Shell };
+    ConnectStage connectStage_ = ConnectStage::Handshake;
+    QByteArray startupOutput_;
+    bool defaultShell_ = false;
     bool connecting_ = false;
     int hostLookupId_ = -1;
     QList<QHostAddress> pendingAddresses_;
@@ -200,9 +207,13 @@ private:
 
     std::vector<LIBSSH2_CHANNEL *> pendingX11Chans_;
     std::vector<X11Forward *> x11Chans_;
-#ifndef Q_OS_WIN
-    UnixX11Display x11Display_;
+#ifdef Q_OS_WIN
+    using X11Display = WindowsX11Server::Display;
+#else
+    using X11Display = UnixX11Display;
 #endif
+    X11Display x11Display_;
+    QFutureWatcher<X11Display> *x11Watcher_ = nullptr;
 };
 
 #endif // QSHELL_SSH_TERMINAL_H

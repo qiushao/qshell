@@ -886,6 +886,10 @@ Do you want to remove it from the recent list?</translation>
             <translation>Failed to create SSH session</translation>
         </message>
         <message>
+            <source>SSH connection timed out.</source>
+            <translation>SSH connection timed out.</translation>
+        </message>
+        <message>
             <source>SSH handshake failed: %1</source>
             <translation>SSH handshake failed: %1</translation>
         </message>

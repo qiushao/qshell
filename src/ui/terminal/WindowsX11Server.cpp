@@ -10,8 +10,10 @@
 #include <QFileInfoList>
 #include <QHostAddress>
 #include <QProcess>
+#include <QPromise>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QSharedPointer>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTcpSocket>
@@ -78,9 +80,31 @@ bool appendXAuthorityField(QByteArray &data, const QByteArray &field) {
 
 }// namespace
 
-WindowsX11Server &WindowsX11Server::instance() {
-    static WindowsX11Server server;
-    return server;
+QFuture<WindowsX11Server::Display> WindowsX11Server::prepare() {
+    // 同一个线程串行管理共享的 X11 进程，终端只接收本次连接的显示信息。
+    static auto *server = []() {
+        auto *thread = new QThread(QCoreApplication::instance());
+        auto *worker = new WindowsX11Server;
+        worker->moveToThread(thread);
+        QObject::connect(thread, &QThread::finished, worker, &WindowsX11Server::shutdown);
+        QObject::connect(thread, &QThread::finished, worker, &QObject::deleteLater);
+        QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, thread, [thread]() {
+            thread->quit();
+            thread->wait();
+        });
+        thread->start();
+        return worker;
+    }();
+
+    auto promise = QSharedPointer<QPromise<Display>>::create();
+    promise->start();
+    QMetaObject::invokeMethod(server, [promise]() {
+        const bool ready = server->ensureRunning();
+        promise->addResult(Display{server->port_, server->displayName(), server->authenticationCookie_,
+                                   ready ? QString() : server->lastError_});
+        promise->finish();
+    }, Qt::QueuedConnection);
+    return promise->future();
 }
 
 bool WindowsX11Server::canForward() {
@@ -171,25 +195,9 @@ QString WindowsX11Server::host() const {
     return QStringLiteral("127.0.0.1");
 }
 
-quint16 WindowsX11Server::port() const {
-    return port_;
-}
-
 QString WindowsX11Server::displayName() const {
     if (displayNumber_ < 0) return QString();
     return QStringLiteral(":%1").arg(displayNumber_);
-}
-
-QByteArray WindowsX11Server::authenticationProtocol() const {
-    return authenticationCookie_.isEmpty() ? QByteArray() : kX11AuthProtocol;
-}
-
-QByteArray WindowsX11Server::authenticationCookie() const {
-    return authenticationCookie_;
-}
-
-QString WindowsX11Server::lastError() const {
-    return lastError_;
 }
 
 QString WindowsX11Server::findPackagedExecutable() const {
@@ -444,12 +452,7 @@ bool WindowsX11Server::startBundledServer(const QString &executable, int display
 
     if (!createAuthorityFile(displayNumber)) return false;
 
-    process_ = new QProcess(QCoreApplication::instance());
-    if (!shutdownHookInstalled_) {
-        QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
-                         QCoreApplication::instance(), [this]() { shutdown(); });
-        shutdownHookInstalled_ = true;
-    }
+    process_ = new QProcess(this);
     configureHiddenProcess(*process_);
     process_->setProgram(executable);
     process_->setArguments(launchArguments(executable, displayNumber));

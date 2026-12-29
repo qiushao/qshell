@@ -2,26 +2,35 @@
 #define QSHELL_WINDOWS_X11_SERVER_H
 
 #include <QByteArray>
+#include <QFuture>
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
 
 class QProcess;
 
-class WindowsX11Server {
+class WindowsX11Server : public QObject {
 public:
-    static WindowsX11Server &instance();
+    struct Display {
+        quint16 port = 0;
+        QString name;
+        QByteArray cookie;
+        QString error;
 
+        int screen() const { return 0; }
+        QString displayName() const { return name; }
+        QByteArray authenticationProtocol() const { return QByteArrayLiteral("MIT-MAGIC-COOKIE-1"); }
+        QByteArray authenticationCookie() const { return cookie; }
+        QString lastError() const { return error; }
+    };
+    static QFuture<Display> prepare();
+
+private:
     bool canForward();
     bool ensureRunning();
     QString host() const;
-    quint16 port() const;
     QString displayName() const;
-    QByteArray authenticationProtocol() const;
-    QByteArray authenticationCookie() const;
-    QString lastError() const;
-
-private:
     WindowsX11Server() = default;
     WindowsX11Server(const WindowsX11Server &) = delete;
     WindowsX11Server &operator=(const WindowsX11Server &) = delete;
@@ -49,7 +58,6 @@ private:
     QByteArray authenticationCookie_;
     QString authorityFile_;
     QString lastError_;
-    bool shutdownHookInstalled_ = false;
 };
 
 #endif// QSHELL_WINDOWS_X11_SERVER_H

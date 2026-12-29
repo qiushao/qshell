@@ -1,22 +1,20 @@
 #include "SSHTerminal.h"
-#ifdef Q_OS_WIN
-#include "WindowsX11Server.h"
-#endif
 #include "qtermwidget.h"
 #include "ui/session/SftpFileJob.h"
 #include <QCoreApplication>
-#include <QDeadlineTimer>
 #include <QDebug>
 #include <QMessageBox>
 #include <QSet>
 #include <QTimer>
 #include <QUuid>
+#include <QtConcurrentRun>
 #include <utility>
 #ifdef Q_CC_MSVC
 #pragma comment(lib, "ws2_32.lib")
 #endif
 
 namespace {
+constexpr int sshStepTimeoutMs = 30000;
 constexpr qsizetype ioBatchBytes = 256 * 1024;
 constexpr qsizetype sshPacketBytes = 32700;
 constexpr qsizetype maxExecOutputBytes = 16 * 1024 * 1024;
@@ -314,7 +312,16 @@ SSHTerminal::SSHTerminal(const SessionData &session, QWidget *parent)
 
     connectTimer_ = new QTimer(this);
     connectTimer_->setSingleShot(true);
-    QObject::connect(connectTimer_, &QTimer::timeout, this, [this]() { onTcpConnectFinished(true); });
+    QObject::connect(connectTimer_, &QTimer::timeout, this, [this]() {
+        if (!session_) {
+            onTcpConnectFinished(true);
+        } else if (connectStage_ == ConnectStage::DbusRead) {
+            useDefaultShell();
+            pumpConnect();
+        } else {
+            failConnect(tr("SSH connection timed out."));
+        }
+    });
 }
 
 RemoteFileAccess *SSHTerminal::remoteFileAccess() {
@@ -335,10 +342,18 @@ void SSHTerminal::connect() {
 
     // DNS 解析与 TCP 连接均异步进行，避免主机不可达时阻塞 UI 线程
     connecting_ = true;
+    // 对 IP 调用 lookupHost 会触发不必要的反向 DNS 查询。
+    const QHostAddress address(sessionData_.sshConfig.host);
+    if (address.protocol() == QAbstractSocket::IPv4Protocol) {
+        pendingAddresses_ = {address};
+        connectNextAddress();
+        return;
+    }
     hostLookupId_ = QHostInfo::lookupHost(sessionData_.sshConfig.host, this, &SSHTerminal::onHostResolved);
 }
 
 void SSHTerminal::onHostResolved(const QHostInfo &info) {
+    if (info.lookupId() != hostLookupId_) return;
     hostLookupId_ = -1;
     pendingAddresses_.clear();
     for (const QHostAddress &address: info.addresses()) {
@@ -365,7 +380,7 @@ void SSHTerminal::connectNextAddress() {
 
         if (SshSocket::setNonBlocking(sock_)) {
             if (::connect(sock_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0) {
-                finishConnect();
+                startHandshake();
                 return;
             }
             if (SshSocket::connectInProgress(SshSocket::lastError())) {
@@ -390,13 +405,14 @@ void SSHTerminal::connectNextAddress() {
 
 void SSHTerminal::onTcpConnectFinished(bool timedOut) {
     connectTimer_->stop();
-    delete connectNotifier_;
+    connectNotifier_->setEnabled(false);
+    connectNotifier_->deleteLater();
     connectNotifier_ = nullptr;
 
     int error = 0;
     socklen_t len = sizeof(error);
     if (!timedOut && getsockopt(sock_, SOL_SOCKET, SO_ERROR, (char *)&error, &len) == 0 && error == 0) {
-        finishConnect();
+        startHandshake();
         return;
     }
     SshSocket::close(sock_);
@@ -405,7 +421,14 @@ void SSHTerminal::onTcpConnectFinished(bool timedOut) {
 }
 
 void SSHTerminal::abortConnecting() {
+    if (connecting_ && session_) SshSocket::shutdown(sock_);
     connecting_ = false;
+    defaultShell_ = false;
+    startupOutput_.clear();
+    if (x11Watcher_) {
+        delete x11Watcher_;
+        x11Watcher_ = nullptr;
+    }
     if (hostLookupId_ != -1) {
         QHostInfo::abortHostLookup(hostLookupId_);
         hostLookupId_ = -1;
@@ -416,33 +439,46 @@ void SSHTerminal::abortConnecting() {
     connectNotifier_ = nullptr;
 }
 
-void SSHTerminal::finishConnect() {
-    connecting_ = false;
+void SSHTerminal::startHandshake() {
     pendingAddresses_.clear();
     qDebug() << "TCP connected to" << sessionData_.sshConfig.host;
-
-    if (!initSession()) { cleanup(); return; }
-    if (!verifyHostKey()) { cleanup(); return; }
-    if (!authenticate()) { cleanup(); return; }
-    if (!openChannel() || !startShell()) { cleanup(); return; }
-
-    // 设置非阻塞模式
+    session_ = libssh2_session_init_ex(nullptr, nullptr, nullptr, this);
+    if (!session_) {
+        failConnect(tr("Failed to create SSH session"));
+        return;
+    }
     libssh2_session_set_blocking(session_, 0);
+    libssh2_session_callback_set2(session_, LIBSSH2_CALLBACK_X11,
+                                  reinterpret_cast<libssh2_cb_generic *>(x11Callback));
 
-    running_ = true;
-    connect_ = true;
-
-    // 使用 QSocketNotifier 监听 socket 可读事件
     readNotifier_ = new QSocketNotifier((qintptr)sock_, QSocketNotifier::Read, this);
     QObject::connect(readNotifier_, &QSocketNotifier::activated,
                      this, &SSHTerminal::onSocketReadyRead);
-    readNotifier_->setEnabled(true);
-
-    // 可写事件：仅当 libssh2 返回 EAGAIN 时才启用，用于继续推送积压数据
     writeNotifier_ = new QSocketNotifier((qintptr)sock_, QSocketNotifier::Write, this);
     QObject::connect(writeNotifier_, &QSocketNotifier::activated,
                      this, &SSHTerminal::onSocketWritable);
-    writeNotifier_->setEnabled(false);
+
+    connectStage_ = ConnectStage::Handshake;
+    connectTimer_->start(sshStepTimeoutMs);
+    pumpConnect();
+}
+
+void SSHTerminal::failConnect(const QString &message) {
+    emit onSessionError(this);
+    if (connecting_) disconnect();
+    QMessageBox::critical(this, tr("SSH Error"), message);
+}
+
+void SSHTerminal::finishConnect() {
+    connectTimer_->stop();
+    connecting_ = false;
+    running_ = true;
+    connect_ = true;
+    readNotifier_->setEnabled(true);
+    if (!startupOutput_.isEmpty()) {
+        receiveBackendData(startupOutput_);
+        startupOutput_.clear();
+    }
 
     QTimer::singleShot(0, this, &SSHTerminal::syncPtySize);
     QTimer::singleShot(100, this, &SSHTerminal::syncPtySize);
@@ -480,6 +516,10 @@ void SSHTerminal::disconnect() {
 
 
 void SSHTerminal::onSocketReadyRead() {
+    if (connecting_ && session_ && !x11Watcher_) {
+        pumpConnect();
+        return;
+    }
     if (!running_ || !channel_) return;
 
     // Recompute write interest across ALL channels. A channel waiting for an
@@ -1327,37 +1367,6 @@ bool SSHTerminal::createSocket() {
     return true;
 }
 
-bool SSHTerminal::initSession() {
-    session_ = libssh2_session_init();
-    if (!session_) {
-        QMessageBox::critical(this, tr("SSH Error"), tr("Failed to create SSH session"));
-        emit onSessionError(this);
-        return false;
-    }
-
-    libssh2_session_set_blocking(session_, 1);
-    libssh2_session_set_timeout(session_, 30000);
-
-    int rc = libssh2_session_handshake(session_, sock_);
-    if (rc) {
-        char *errmsg = nullptr;
-        libssh2_session_last_error(session_, &errmsg, nullptr, 0);
-        QMessageBox::critical(this, tr("SSH Error"),
-            tr("SSH handshake failed: %1").arg(errmsg ? errmsg : "Unknown"));
-        emit onSessionError(this);
-        return false;
-    }
-
-    // 注册 X11 回调
-    void **abs = libssh2_session_abstract(session_);
-    *abs = this;
-    libssh2_session_callback_set2(session_, LIBSSH2_CALLBACK_X11,
-                                  reinterpret_cast<libssh2_cb_generic *>(x11Callback));
-
-    qDebug() << "SSH handshake completed";
-    return true;
-}
-
 bool SSHTerminal::verifyHostKey() {
     LIBSSH2_KNOWNHOSTS *knownHosts = libssh2_knownhost_init(session_);
     if (!knownHosts) {
@@ -1376,8 +1385,7 @@ bool SSHTerminal::verifyHostKey() {
 
     if (!key) {
         libssh2_knownhost_free(knownHosts);
-        QMessageBox::critical(this, tr("SSH Error"), tr("Failed to get host key"));
-        emit onSessionError(this);
+        failConnect(tr("Failed to get host key"));
         return false;
     }
 
@@ -1429,7 +1437,7 @@ bool SSHTerminal::verifyHostKey() {
         &host
     );
 
-    bool result = true;
+    QString error;
 
     switch (checkResult) {
         case LIBSSH2_KNOWNHOST_CHECK_MATCH:
@@ -1455,16 +1463,14 @@ bool SSHTerminal::verifyHostKey() {
         }
 
         case LIBSSH2_KNOWNHOST_CHECK_MISMATCH:
-            QMessageBox::critical(this, tr("SSH Error"),
-                tr("WARNING: HOST KEY MISMATCH!\n\n"
+            error = tr("WARNING: HOST KEY MISMATCH!\n\n"
                    "The host key for '%1' has changed.\n"
                    "This could indicate a man-in-the-middle attack.\n\n"
                    "Fingerprint: %2\n\n"
                    "Remove the old entry from:\n%3")
                     .arg(sessionData_.sshConfig.host)
                     .arg(fingerprintStr)
-                    .arg(knownHostsPath));
-            result = false;
+                    .arg(knownHostsPath);
             break;
 
         default:
@@ -1474,164 +1480,190 @@ bool SSHTerminal::verifyHostKey() {
 
     // Error handlers may disconnect and free session_, which owns knownHosts.
     libssh2_knownhost_free(knownHosts);
-    if (!result) emit onSessionError(this);
-    return result;
+    if (!error.isEmpty()) failConnect(error);
+    return error.isEmpty();
 }
 
-bool SSHTerminal::authenticate() {
-    int rc = -1;
+void SSHTerminal::prepareX11() {
+    // 本地 X11 探测可能等待外部进程。取消连接时只销毁 watcher，任务不持有终端。
+    connectTimer_->stop();
+    x11Watcher_ = new QFutureWatcher<X11Display>(this);
+    QObject::connect(x11Watcher_, &QFutureWatcherBase::finished, this, [this]() {
+        x11Display_ = x11Watcher_->result();
+        x11Watcher_->deleteLater();
+        x11Watcher_ = nullptr;
+        connectStage_ = ConnectStage::X11;
+        connectTimer_->start(sshStepTimeoutMs);
+        pumpConnect();
+    });
+#ifdef Q_OS_WIN
+    x11Watcher_->setFuture(WindowsX11Server::prepare());
+#else
+    x11Watcher_->setFuture(QtConcurrent::run([]() {
+        UnixX11Display display;
+        display.prepare();
+        return display;
+    }));
+#endif
+}
 
-    if (!sessionData_.sshConfig.privateKeyPath.isEmpty()) {
-        QFile keyFile(sessionData_.sshConfig.privateKeyPath);
-        if (keyFile.exists()) {
-            qDebug() << "Trying public key authentication";
+void SSHTerminal::useDefaultShell() {
+    // 已请求 exec 的通道不能再请求 shell，需要重新打开通道。
+    qDebug() << "Private D-Bus session unavailable; starting the default SSH shell";
+    startupOutput_.clear();
+    defaultShell_ = true;
+    connectStage_ = ConnectStage::Free;
+    connectTimer_->start(sshStepTimeoutMs);
+}
 
-            QString pubKeyPath = sessionData_.sshConfig.privateKeyPath + ".pub";
+void SSHTerminal::pumpConnect() {
+    readNotifier_->setEnabled(false);
+    writeNotifier_->setEnabled(false);
+    const auto &config = sessionData_.sshConfig;
+    const auto waitForSocket = [this](int rc) {
+        if (rc != LIBSSH2_ERROR_EAGAIN) return false;
+        const int directions = libssh2_session_block_directions(session_);
+        readNotifier_->setEnabled(directions == 0 || (directions & LIBSSH2_SESSION_BLOCK_INBOUND));
+        writeNotifier_->setEnabled(directions & LIBSSH2_SESSION_BLOCK_OUTBOUND);
+        return true;
+    };
+    const auto lastError = [this]() {
+        char *message = nullptr;
+        libssh2_session_last_error(session_, &message, nullptr, 0);
+        return message ? QString::fromUtf8(message) : QStringLiteral("Unknown");
+    };
 
+    while (connecting_) {
+        int rc = 0;
+        switch (connectStage_) {
+        case ConnectStage::Handshake:
+            rc = libssh2_session_handshake(session_, sock_);
+            if (waitForSocket(rc)) return;
+            if (rc != 0) return failConnect(tr("SSH handshake failed: %1").arg(lastError()));
+            qDebug() << "SSH handshake completed";
+            connectTimer_->stop();
+            if (!verifyHostKey()) return;
+            connectStage_ = !config.privateKeyPath.isEmpty() && QFile::exists(config.privateKeyPath)
+                                ? ConnectStage::PublicKey : ConnectStage::Password;
+            break;
+
+        case ConnectStage::PublicKey: {
+            const QString pubKeyPath = config.privateKeyPath + ".pub";
             rc = libssh2_userauth_publickey_fromfile(
-                session_,
-                sessionData_.sshConfig.username.toUtf8().constData(),
+                session_, config.username.toUtf8().constData(),
                 QFile::exists(pubKeyPath) ? pubKeyPath.toUtf8().constData() : nullptr,
-                sessionData_.sshConfig.privateKeyPath.toUtf8().constData(),
-                sessionData_.sshConfig.passphrase.isEmpty() ? nullptr :
-                    sessionData_.sshConfig.passphrase.toUtf8().constData()
-            );
-
+                config.privateKeyPath.toUtf8().constData(),
+                config.passphrase.isEmpty() ? nullptr : config.passphrase.toUtf8().constData());
+            if (waitForSocket(rc)) return;
             if (rc == 0) {
                 qDebug() << "Public key authentication successful";
-                return true;
+                connectStage_ = ConnectStage::Open;
+            } else {
+                qDebug() << "Public key authentication failed";
+                connectStage_ = ConnectStage::Password;
             }
-            qDebug() << "Public key authentication failed";
-        }
-    }
-
-    if (!sessionData_.sshConfig.password.isEmpty()) {
-        qDebug() << "Trying password authentication";
-
-        rc = libssh2_userauth_password(
-            session_,
-            sessionData_.sshConfig.username.toUtf8().constData(),
-            sessionData_.sshConfig.password.toUtf8().constData()
-        );
-
-        if (rc == 0) {
-            qDebug() << "Password authentication successful";
-            return true;
-        }
-        qDebug() << "Password authentication failed";
-    }
-
-    QMessageBox::critical(this, tr("SSH Error"),
-        tr("Authentication failed for user '%1'").arg(sessionData_.sshConfig.username));
-    emit onSessionError(this);
-    return false;
-}
-
-bool SSHTerminal::openChannel() {
-    channel_ = libssh2_channel_open_session(session_);
-    if (!channel_) {
-        char *errmsg = nullptr;
-        libssh2_session_last_error(session_, &errmsg, nullptr, 0);
-        QMessageBox::critical(this, tr("SSH Error"),
-            tr("Failed to open channel: %1").arg(errmsg ? errmsg : "Unknown"));
-        emit onSessionError(this);
-        return false;
-    }
-
-    int rc = libssh2_channel_request_pty(channel_, "xterm-256color");
-    if (rc) {
-        QMessageBox::critical(this, tr("SSH Error"), tr("Failed to request PTY"));
-        emit onSessionError(this);
-        return false;
-    }
-
-    // —— 请求 X11 转发（0=允许多连接）——
-    x11ForwardingEnabled_ = false;
-#ifdef Q_OS_WIN
-    auto &x11Server = WindowsX11Server::instance();
-    const bool x11Ready = x11Server.ensureRunning();
-    const int screen = 0;
-#else
-    auto &x11Server = x11Display_;
-    const bool x11Ready = x11Server.prepare();
-    const int screen = x11Server.screen();
-#endif
-    if (x11Ready) {
-        const QByteArray authenticationProtocol = x11Server.authenticationProtocol();
-        const QByteArray authenticationCookie = x11Server.authenticationCookie();
-        if (!authenticationProtocol.isEmpty() && !authenticationCookie.isEmpty()) {
-            rc = libssh2_channel_x11_req_ex(channel_, 0,
-                                            authenticationProtocol.constData(),
-                                            authenticationCookie.constData(), screen);
-        } else {
-            rc = libssh2_channel_x11_req(channel_, 0);
-        }
-        if (rc == 0) {
-            x11ForwardingEnabled_ = true;
-            qDebug() << "X11 forwarding requested; local X server is ready on"
-                     << x11Server.displayName();
-        } else {
-            char *errorMessage = nullptr;
-            libssh2_session_last_error(session_, &errorMessage, nullptr, 0);
-            qWarning() << "SSH server denied X11 forwarding; continuing without X11, error"
-                       << rc << (errorMessage ? errorMessage : "Unknown");
-        }
-    } else {
-        qWarning() << "Local X11 server unavailable; continuing SSH session without X11:"
-                   << x11Server.lastError();
-    }
-
-    syncPtySize();
-    return true;
-}
-
-bool SSHTerminal::tryStartDbusShell() {
-    // SSH accepting "exec" does not mean the program exists or the bus started.
-    // The child signals readiness before replacing itself with the user's login shell.
-    // Keep sshd's shell as the PTY session leader. On hangup it receives SIGHUP
-    // while dbus-run-session can still reap the login shell and stop its bus.
-    const char command[] = R"(dbus-run-session -- sh -c 'test -n "$DISPLAY" && test -x "$SHELL" && printf "\000" && exec "$SHELL" -l'; exit)";
-    if (libssh2_channel_exec(channel_, command) != 0) return false;
-
-    const long originalTimeout = libssh2_session_get_timeout(session_);
-    QDeadlineTimer deadline(3000);
-    QByteArray startupOutput;
-    bool ready = false;
-    while (!deadline.hasExpired() && startupOutput.size() < sshPacketBytes) {
-        libssh2_session_set_timeout(session_, long(qMax<qint64>(1, deadline.remainingTime())));
-        char buffer[1024];
-        const auto count = libssh2_channel_read(channel_, buffer, sizeof(buffer));
-        if (count <= 0) break;
-        startupOutput.append(buffer, count);
-        const auto marker = startupOutput.indexOf('\0');
-        if (marker >= 0) {
-            startupOutput.remove(marker, 1);
-            ready = true;
             break;
         }
-    }
-    libssh2_session_set_timeout(session_, originalTimeout);
-    if (ready && !startupOutput.isEmpty()) receiveBackendData(startupOutput);
-    return ready;
-}
+        case ConnectStage::Password:
+            rc = config.password.isEmpty() ? LIBSSH2_ERROR_AUTHENTICATION_FAILED
+                                          : libssh2_userauth_password(session_, config.username.toUtf8().constData(),
+                                                                      config.password.toUtf8().constData());
+            if (waitForSocket(rc)) return;
+            if (rc != 0) {
+                return failConnect(tr("Authentication failed for user '%1'").arg(config.username));
+            }
+            qDebug() << "Password authentication successful";
+            connectStage_ = ConnectStage::Open;
+            break;
 
-bool SSHTerminal::startShell() {
-    if (x11ForwardingEnabled_) {
-        if (tryStartDbusShell()) return true;
-        qDebug() << "Private D-Bus session unavailable; starting the default SSH shell";
-        // A channel that received an exec request cannot be reused for a shell.
-        libssh2_channel_free(channel_);
-        channel_ = nullptr;
-        if (!openChannel()) return false;
-    }
-    if (libssh2_channel_shell(channel_) != 0) {
-        QMessageBox::critical(this, tr("SSH Error"), tr("Failed to start shell"));
-        emit onSessionError(this);
-        return false;
-    }
+        case ConnectStage::Open:
+            channel_ = libssh2_channel_open_session(session_);
+            if (!channel_) {
+                if (waitForSocket(libssh2_session_last_errno(session_))) return;
+                return failConnect(tr("Failed to open channel: %1").arg(lastError()));
+            }
+            connectStage_ = ConnectStage::Pty;
+            break;
 
-    qDebug() << "SSH channel opened";
-    return true;
+        case ConnectStage::Pty: {
+            static constexpr char term[] = "xterm-256color";
+            rc = libssh2_channel_request_pty_ex(channel_, term, sizeof(term) - 1, nullptr, 0,
+                                                screenColumnsCount(), screenLinesCount(), 0, 0);
+            if (waitForSocket(rc)) return;
+            if (rc != 0) return failConnect(tr("Failed to request PTY"));
+            if (!defaultShell_) return prepareX11();
+            connectStage_ = ConnectStage::X11;
+            break;
+        }
+        case ConnectStage::X11: {
+            const QByteArray protocol = x11Display_.authenticationProtocol();
+            const QByteArray cookie = x11Display_.authenticationCookie();
+            if (!x11Display_.lastError().isEmpty()) {
+                qWarning() << "Local X11 server unavailable; continuing SSH session without X11:"
+                           << x11Display_.lastError();
+                connectStage_ = ConnectStage::Shell;
+                break;
+            }
+            rc = cookie.isEmpty() ? libssh2_channel_x11_req(channel_, 0)
+                                   : libssh2_channel_x11_req_ex(channel_, 0, protocol.constData(),
+                                                               cookie.constData(), x11Display_.screen());
+            if (waitForSocket(rc)) return;
+            x11ForwardingEnabled_ = rc == 0;
+            if (x11ForwardingEnabled_) {
+                qDebug() << "X11 forwarding requested; local X server is ready on" << x11Display_.displayName();
+            } else {
+                qWarning() << "SSH server denied X11 forwarding; continuing without X11, error" << rc << lastError();
+            }
+            connectStage_ = x11ForwardingEnabled_ && !defaultShell_ ? ConnectStage::DbusExec : ConnectStage::Shell;
+            break;
+        }
+        case ConnectStage::DbusExec: {
+            // Keep sshd's shell as the PTY session leader. On hangup it receives SIGHUP
+            // while dbus-run-session can still reap the login shell and stop its bus.
+            static constexpr char command[] = R"(dbus-run-session -- sh -c 'test -n "$DISPLAY" && test -x "$SHELL" && printf "\000" && exec "$SHELL" -l'; exit)";
+            rc = libssh2_channel_exec(channel_, command);
+            if (waitForSocket(rc)) return;
+            if (rc != 0) {
+                useDefaultShell();
+            } else {
+                connectStage_ = ConnectStage::DbusRead;
+            }
+            break;
+        }
+        case ConnectStage::DbusRead: {
+            // SSH accepting "exec" does not mean the bus started. Wait for the child's marker.
+            char buffer[1024];
+            const auto count = libssh2_channel_read(channel_, buffer, sizeof(buffer));
+            if (waitForSocket(static_cast<int>(count))) return;
+            if (count > 0) {
+                startupOutput_.append(buffer, count);
+                const auto marker = startupOutput_.indexOf('\0');
+                if (marker >= 0) {
+                    startupOutput_.remove(marker, 1);
+                    return finishConnect();
+                }
+                if (startupOutput_.size() < sshPacketBytes) continue;
+            }
+            useDefaultShell();
+            break;
+        }
+        case ConnectStage::Free:
+            rc = libssh2_channel_free(channel_);
+            if (waitForSocket(rc)) return;
+            channel_ = nullptr;
+            connectStage_ = ConnectStage::Open;
+            break;
+
+        case ConnectStage::Shell:
+            rc = libssh2_channel_shell(channel_);
+            if (waitForSocket(rc)) return;
+            if (rc != 0) return failConnect(tr("Failed to start shell"));
+            qDebug() << "SSH channel opened";
+            return finishConnect();
+        }
+        // 只在切换阶段时重置超时，EAGAIN 重试不延长等待。
+        connectTimer_->start(connectStage_ == ConnectStage::DbusRead ? 3000 : sshStepTimeoutMs);
+    }
 }
 
 void SSHTerminal::writeToBackend(const QByteArray &data) {
@@ -1684,7 +1716,7 @@ void SSHTerminal::onSocketWritable() {
 }
 
 void SSHTerminal::resizePty(int cols, int rows) {
-    if (!channel_) return;
+    if (!running_ || !channel_) return;
 
     if (cols <= 0) {
         cols = 80;
@@ -1756,14 +1788,8 @@ void SSHTerminal::drainPendingX11Channels()
 
 void SSHTerminal::handleNewX11Channel(LIBSSH2_CHANNEL *chan)
 {
-#ifdef Q_OS_WIN
-    auto &x11Server = WindowsX11Server::instance();
-    const bool x11Ready = x11ForwardingEnabled_ && x11Server.ensureRunning();
-#else
-    auto &x11Server = x11Display_;
-    const bool x11Ready = x11ForwardingEnabled_;
-#endif
-    if (!x11Ready) {
+    const auto &x11Server = x11Display_;
+    if (!x11ForwardingEnabled_) {
         libssh2_channel_free(chan);
         qWarning() << "Rejected X11 channel because no local X11 server is available";
         return;
@@ -1787,13 +1813,13 @@ void SSHTerminal::handleNewX11Channel(LIBSSH2_CHANNEL *chan)
 
     sockaddr_in addr {};
     addr.sin_family = AF_INET;
-    addr.sin_port   = htons(x11Server.port());
+    addr.sin_port   = htons(x11Server.port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1
 
     if (::connect(xsock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
         SshSocket::close(xsock);
         libssh2_channel_free(chan);
-        qWarning() << "Failed to connect to local X server on" << x11Server.host() << x11Server.port();
+        qWarning() << "Failed to connect to local X server on" << x11Server.displayName();
         return;
     }
 
