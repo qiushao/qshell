@@ -16,8 +16,6 @@
 
 class QFileDialog;
 class QFocusEvent;
-class QFrame;
-class QLabel;
 class IPtyProcess;
 class QProgressDialog;
 class RemoteFileAccess;
@@ -65,7 +63,6 @@ protected:
     void onCopyAvailable(bool copyAvailable);
     void receiveBackendData(const QByteArray &data);
     void displayTerminalData(const QByteArray &data);
-    void clearQSession();
     virtual void sendUserData(const QByteArray &data);
     virtual void writeToBackend(const QByteArray &data) = 0;
     [[nodiscard]] virtual bool isFileAccessInZmodemPhase() const { return false; }
@@ -138,9 +135,6 @@ private:
     // 高亮菜单相关方法
     void buildHighlightMenu(QMenu *parentMenu);
     static QColor generateRandomColor();
-    void initQSessionBanner();
-    QByteArray extractQSessionOsc(const QByteArray &data);
-    void setQSessionName(const QString &name);
 
 protected:
     SessionData sessionData_;
@@ -191,11 +185,6 @@ private:
     AutomatedZmodemSession automatedZmodem_;
     TerminalCommandCompletion *commandCompletion_ = nullptr;
     bool processingOutput_ = false;
-    QFrame *qsessionBanner_ = nullptr;
-    QLabel *qsessionBannerTitle_ = nullptr;
-    QLabel *qsessionBannerHint_ = nullptr;
-    QByteArray qsessionOscBuffer_;
-    QString qsessionName_;
 };
 
 #endif//QSHELL_BASE_TERMINAL_H

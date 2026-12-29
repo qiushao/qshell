@@ -713,7 +713,6 @@ void LocalTerminal::disconnect() {
         localShell_ = nullptr;
     }
     connect_ = false;
-    clearQSession();
     emit fileAccess_->availabilityChanged();
 }
 

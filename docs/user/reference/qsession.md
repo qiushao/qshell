@@ -84,14 +84,11 @@ qsession work
 
 ## 4. 会话状态提醒与 Shell 提示符配置
 
-### 开箱即用的自动提醒
-
-- **进入 / 重连横幅**：每次新建或重连会话时，终端会输出一行暗色提示（如 `[qsession: created 'main' (detach: Ctrl+\)]` 或 `[qsession: attached to 'main' (detach: Ctrl+\)]`），退出或断开时输出对应结束提示。
-- **QShell 顶部状态栏自动联动**：`qsession` 进入与退出时会发送 `OSC 1337;QSession=<name>` 转义序列。在 QShell 中使用时，终端顶部会自动显示当前会话名称与 `Ctrl+\ detach` 提示条（即使在 `vim`、`htop` 或刷屏日志中也持续可见），并在退出、断开或连接中断时自动隐藏；其他不支持该序列的终端会静默忽略，无副作用。
+新建或重连会话时，终端会显示一行提示，例如 `[qsession: attached to 'main' (detach: Ctrl+\)]`。分离或退出时也会显示对应的会话名。
 
 ### 在 Shell 提示符中显示当前会话
 
-在外部终端或手机 SSH 客户端（如 Termius）中，推荐结合 `$QSESSION` 环境变量将当前会话名加入 Shell 提示符，以便随时确认自己正处于 `qsession` 内：
+如果希望每次输入命令时都能看到会话名，可以在提示符中加入 `$QSESSION`。例如，在 `codex` 会话中，下面的配置会为提示符加上 `[qs:codex]` 前缀。
 
 **Bash**（添加到 `~/.bashrc` 末尾）：
 

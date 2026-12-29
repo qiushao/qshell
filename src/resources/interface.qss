@@ -94,13 +94,6 @@ QFrame[emptySplitPane="true"][selected="true"] {
     border: 2px solid {{accent}};
 }
 QLabel#emptySplitLabel { color: {{textMuted}}; border: none; }
-QFrame#qsessionBanner {
-    background: {{accentSoft}};
-    border: 0;
-    border-bottom: 1px solid {{border}};
-}
-QLabel#qsessionBannerTitle { color: {{text}}; font-weight: bold; }
-QLabel#qsessionBannerHint { color: {{textMuted}}; }
 
 /* Command window & quick buttons */
 CommandWindow { background: {{window}}; border-top: 1px solid {{border}}; }

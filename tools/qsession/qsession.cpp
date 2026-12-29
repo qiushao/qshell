@@ -362,13 +362,6 @@ bool validName(const std::string &name) {
     return true;
 }
 
-void emitQSessionOsc(const std::string &name) {
-    std::string seq = "\033]1337;QSession=";
-    seq += name;
-    seq += '\007';
-    writeAll(STDOUT_FILENO, seq.data(), seq.size());
-}
-
 int attach(const std::string &name) {
     if (getenv("QSESSION") != nullptr) {
         fprintf(stderr, "qsession: already inside session '%s'\n", getenv("QSESSION"));
@@ -408,7 +401,6 @@ int attach(const std::string &name) {
     termios raw = orig;
     cfmakeraw(&raw);
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-    emitQSessionOsc(name);
     {
         std::string banner = "\033[2m[qsession: ";
         banner += created ? "created '" : "attached to '";
@@ -453,7 +445,6 @@ int attach(const std::string &name) {
     }
     close(fd);
     tcsetattr(STDIN_FILENO, TCSANOW, &orig);
-    emitQSessionOsc("");
     // The server removes its socket on exit, so a remaining socket means detached.
     if (access(path.c_str(), F_OK) == 0)
         printf("\r\n[qsession: detached from '%s']\r\n", name.c_str());

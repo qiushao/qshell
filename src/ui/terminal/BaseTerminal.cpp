@@ -14,9 +14,6 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFocusEvent>
-#include <QFrame>
-#include <QHBoxLayout>
-#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
@@ -30,12 +27,9 @@
 #include <QStyleFactory>
 #include <QTextStream>
 #include <QTimer>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <string_view>
 #include <utility>
 
 namespace {
@@ -47,8 +41,6 @@ constexpr int scrollbackLineCount = 10000;
 constexpr int pendingSendTimeoutMilliseconds = 5000;
 constexpr int pendingReceiveDelayMilliseconds = 300;
 constexpr qsizetype maximumPendingOutputSize = 4096;
-constexpr std::string_view qsessionOscPrefix = "\x1b]1337;QSession=";
-constexpr qsizetype maximumQSessionOscLength = 160;
 constexpr qint64 zmodemRateUpdateIntervalMilliseconds = 500;
 constexpr double bytesPerKilobyte = 1024.0;
 constexpr double bytesPerMegabyte =
@@ -174,11 +166,6 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
     }
     setScrollBarPosition(ScrollBarRight);
     setConfirmMultilinePaste(false);
-    initQSessionBanner();
-    QObject::connect(this, &BaseTerminal::onSessionError, this,
-                     [this](BaseTerminal *) { clearQSession(); });
-    QObject::connect(this, &BaseTerminal::sessionConnected, this,
-                     [this](BaseTerminal *) { clearQSession(); });
 
     commandCompletion_ = new TerminalCommandCompletion(findChild<TerminalDisplay *>());
     QObject::connect(commandCompletion_, &TerminalCommandCompletion::replaceInput, this,
@@ -693,168 +680,15 @@ void BaseTerminal::displayBackendData(
 
 void BaseTerminal::displayTerminalData(
         const QByteArray &data) {
-    const QByteArray filtered = extractQSessionOsc(data);
-    if (filtered.isEmpty()) {
-        return;
-    }
     {
         QScopedValueRollback<bool> processingOutput(processingOutput_, true);
-        recvData(filtered.constData(), static_cast<int>(filtered.size()));
+        recvData(data.constData(), static_cast<int>(data.size()));
     }
     if (isConnect() && !isBinarySerial() && !xyModemTransfer_->isActive() && !zmodemTransfer_->isActive()) {
         commandCompletion_->afterOutput();
     } else {
         commandCompletion_->reset();
     }
-}
-
-void BaseTerminal::initQSessionBanner() {
-    qsessionBanner_ = new QFrame(this);
-    qsessionBanner_->setObjectName(QStringLiteral("qsessionBanner"));
-    qsessionBanner_->setFocusPolicy(Qt::NoFocus);
-    qsessionBanner_->hide();
-
-    auto *bannerLayout = new QHBoxLayout(qsessionBanner_);
-    bannerLayout->setContentsMargins(10, 3, 10, 3);
-    bannerLayout->setSpacing(8);
-
-    qsessionBannerTitle_ = new QLabel(qsessionBanner_);
-    qsessionBannerTitle_->setObjectName(QStringLiteral("qsessionBannerTitle"));
-    qsessionBannerTitle_->setFocusPolicy(Qt::NoFocus);
-    bannerLayout->addWidget(qsessionBannerTitle_);
-
-    bannerLayout->addStretch();
-
-    qsessionBannerHint_ = new QLabel(QStringLiteral("Ctrl+\\ detach"), qsessionBanner_);
-    qsessionBannerHint_->setObjectName(QStringLiteral("qsessionBannerHint"));
-    qsessionBannerHint_->setFocusPolicy(Qt::NoFocus);
-    bannerLayout->addWidget(qsessionBannerHint_);
-
-    if (auto *rootLayout = qobject_cast<QVBoxLayout *>(layout())) {
-        rootLayout->insertWidget(0, qsessionBanner_);
-    }
-}
-
-QByteArray BaseTerminal::extractQSessionOsc(const QByteArray &data) {
-    if (qsessionOscBuffer_.isEmpty() && !data.contains('\x1b')) {
-        return data;
-    }
-
-    QByteArray input;
-    if (qsessionOscBuffer_.isEmpty()) {
-        input = data;
-    } else {
-        input.reserve(qsessionOscBuffer_.size() + data.size());
-        input.append(qsessionOscBuffer_);
-        input.append(data);
-        qsessionOscBuffer_.clear();
-    }
-
-    QByteArray output;
-    output.reserve(input.size());
-    const auto prefixSize = static_cast<qsizetype>(qsessionOscPrefix.size());
-
-    qsizetype index = 0;
-    while (index < input.size()) {
-        const qsizetype escPos = input.indexOf('\x1b', index);
-        if (escPos < 0) {
-            output.append(input.constData() + index, static_cast<int>(input.size() - index));
-            break;
-        }
-        if (escPos > index) {
-            output.append(input.constData() + index, static_cast<int>(escPos - index));
-        }
-
-        const qsizetype remaining = input.size() - escPos;
-        const qsizetype compareLen = std::min(remaining, prefixSize);
-        if (std::memcmp(input.constData() + escPos, qsessionOscPrefix.data(),
-                        static_cast<size_t>(compareLen)) != 0) {
-            output.append('\x1b');
-            index = escPos + 1;
-            continue;
-        }
-        if (remaining < prefixSize) {
-            qsessionOscBuffer_ = input.mid(static_cast<int>(escPos));
-            break;
-        }
-
-        qsizetype pos = escPos + prefixSize;
-        qsizetype endPos = -1;
-        qsizetype nextIndex = -1;
-        bool invalid = false;
-        bool incomplete = false;
-        while (pos < input.size()) {
-            if (pos - escPos > maximumQSessionOscLength) {
-                invalid = true;
-                break;
-            }
-            const auto ch = static_cast<unsigned char>(input.at(static_cast<int>(pos)));
-            if (ch == '\x07') {
-                endPos = pos;
-                nextIndex = pos + 1;
-                break;
-            }
-            if (ch == '\x1b') {
-                if (pos + 1 >= input.size()) {
-                    incomplete = true;
-                    break;
-                }
-                if (input.at(static_cast<int>(pos + 1)) == '\\') {
-                    endPos = pos;
-                    nextIndex = pos + 2;
-                    break;
-                }
-                invalid = true;
-                break;
-            }
-            if (ch < 0x20 || ch == 0x7f) {
-                invalid = true;
-                break;
-            }
-            ++pos;
-        }
-
-        if (endPos >= 0) {
-            const QString name = QString::fromUtf8(
-                    input.constData() + escPos + prefixSize,
-                    static_cast<int>(endPos - (escPos + prefixSize)));
-            setQSessionName(name);
-            index = nextIndex;
-            continue;
-        }
-        if (invalid) {
-            output.append('\x1b');
-            index = escPos + 1;
-            continue;
-        }
-        if (incomplete || pos == input.size()) {
-            qsessionOscBuffer_ = input.mid(static_cast<int>(escPos));
-            break;
-        }
-    }
-
-    return output;
-}
-
-void BaseTerminal::setQSessionName(const QString &name) {
-    if (qsessionName_ == name) {
-        return;
-    }
-    qsessionName_ = name;
-    if (qsessionBanner_ == nullptr || qsessionBannerTitle_ == nullptr) {
-        return;
-    }
-    if (qsessionName_.isEmpty()) {
-        qsessionBanner_->hide();
-    } else {
-        qsessionBannerTitle_->setText(QStringLiteral("qsession: %1").arg(qsessionName_));
-        qsessionBanner_->show();
-    }
-}
-
-void BaseTerminal::clearQSession() {
-    qsessionOscBuffer_.clear();
-    setQSessionName(QString());
 }
 
 bool BaseTerminal::prepareZmodemUpload(

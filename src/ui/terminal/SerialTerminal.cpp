@@ -121,7 +121,6 @@ void SerialTerminal::connect() {
 
 void SerialTerminal::disconnect() {
     connect_ = false;
-    clearQSession();
     if (fileAccess_ != nullptr) {
         fileAccess_->notifyConnectionChanged(false);
     }
