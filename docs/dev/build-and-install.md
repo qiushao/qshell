@@ -25,14 +25,14 @@ cd qshell
 
 ---
 
-## 2. Linux（Ubuntu 22.04+ / Debian）
+## 2. Linux
 
-### 2.1 安装依赖
+### 2.1 Ubuntu 22.04 安装依赖
 
 ```bash
 sudo apt install git cmake build-essential \
-  qt6-base-dev libqt6serialport6-dev qt6-tools-dev qt6-tools-dev-tools \
-  qt6-translations-l10n clang-tidy libssl-dev zlib1g-dev xauth
+  qt6-base-dev libqt6serialport6-dev libqt6svg6-dev qt6-tools-dev qt6-tools-dev-tools \
+  qt6-l10n-tools qt6-translations-l10n clang-tidy libgl1-mesa-dev libssl-dev zlib1g-dev xauth
 ```
 
 ### 2.2 本地编译与安装
@@ -43,7 +43,7 @@ cmake --build build -j"$(nproc)"
 sudo cmake --install build
 ```
 
-安装目标包括可执行文件 `qshell`、桌面启动项 `qshell.desktop` 以及 128×128 应用图标。
+安装目标包括 `qshell` 和 `qsession`、桌面启动项、128×128 应用图标和离线文档。
 
 ### 2.3 一键编译并打包 DEB
 
@@ -52,6 +52,18 @@ sudo cmake --install build
 ```
 
 不传版本号时自动取最新 git tag（无 tag 则回退为 `1.0.0`），构建完成后通过 CPack `DEB` 生成安装包（自动声明 Qt6 运行时依赖与推荐依赖 `xauth`）。
+
+### 2.4 AppImage、RPM 与 Arch Linux 打包
+
+各环境的依赖见 [Linux 工作流](../../.github/workflows/linux.yml)。在对应的 x86_64 系统上执行以下命令。
+
+| 环境 | 命令 | 产物 |
+| --- | --- | --- |
+| Ubuntu 22.04 | `./scripts/appimage-build.sh build/qshell_1.2.3_amd64.deb` | 同目录下的 `.AppImage` |
+| Fedora 45 | `./scripts/linux-build.sh 1.2.3 RPM` | `build-fedora/*.rpm` |
+| Arch Linux（普通用户） | `./scripts/archlinux-build.sh` | 从当前提交生成 `build-archlinux/*.pkg.tar.zst` |
+
+推送 `V1.2.3` 或 `v1.2.3` 格式的标签后，Linux 工作流将以上安装包和 DEB 上传到 GitHub Releases。Arch 脚本接收标签时会校验 GitHub 源码归档对应的提交，并额外生成含 `PKGBUILD` 和 `.SRCINFO` 的 `.src.tar.gz`。工作流不直接推送到 AUR。
 
 ---
 

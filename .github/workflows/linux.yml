@@ -8,65 +8,124 @@ on:
       - 'README.md'
       - 'BUILD.md'
       - 'CHANGELOG.md'
-    tags:
-      - 'V**'
+    tags: ['V*', 'v*']
+
+permissions:
+  contents: read
 
 jobs:
   ubuntu-2204:
     runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
 
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential clang-tidy libgl1-mesa-dev libssl-dev zlib1g-dev xauth \
+            qt6-base-dev libqt6serialport6-dev libqt6svg6-dev qt6-tools-dev qt6-tools-dev-tools \
+            qt6-l10n-tools qt6-translations-l10n qt6-wayland curl desktop-file-utils
+
+      - name: Build DEB and test AppImage
+        run: |
+          version=1.0.0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#[Vv]}"; fi
+          ./scripts/linux-build.sh "$version"
+          ./scripts/appimage-build.sh build/*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qshell-ubuntu
+          path: |
+            build/*.deb
+            build/*.AppImage
+          if-no-files-found: error
+
+  fedora-45:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          # Keep all three Qt translations embedded by QShell.
+          echo '%_install_langs en_US:zh_CN:zh_TW' > /etc/rpm/macros.image-language-conf
+          dnf install -y --setopt=install_weak_deps=False \
+            git-core gcc-c++ cmake make rpm-build python3 openssl-devel zlib-ng-compat-devel \
+            qt6-qtbase-devel qt6-qtserialport-devel qt6-qtsvg-devel qt6-qttools-devel qt6-qttranslations
+
+      - uses: actions/checkout@v6
+
+      - name: Build and verify RPM
+        run: |
+          version=1.0.0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#[Vv]}"; fi
+          ./scripts/linux-build.sh "$version" RPM
+          dnf install -y --setopt=install_weak_deps=False ./build-fedora/*.rpm
+          rpm -V qshell
+          ./scripts/check-linux-package.sh
+          rpm -e qshell
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qshell-fedora
+          path: build-fedora/*.rpm
+          if-no-files-found: error
+
+  archlinux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman --disable-sandbox-filesystem -Syu --noconfirm --needed git cmake python \
+            qt6-tools qt6-translations qt6-base qt6-serialport qt6-svg hicolor-icon-theme openssl zlib
+          useradd -m builder
+
+      - uses: actions/checkout@v6
+
+      - name: Build and verify Arch package
+        run: |
+          install -d -o builder build-archlinux
+          runuser -u builder -- git config --global --add safe.directory "$PWD"
+          tag=''
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          runuser -u builder -- env MAKEFLAGS="-j$(nproc)" ./scripts/archlinux-build.sh "$tag"
+          pacman -U --noconfirm build-archlinux/qshell-[0-9]*.pkg.tar.zst
+          runuser -u builder -- ./scripts/check-linux-package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qshell-archlinux
+          path: |
+            build-archlinux/qshell-[0-9]*.pkg.tar.zst
+            build-archlinux/*.src.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [ubuntu-2204, fedora-45, archlinux]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      - uses: actions/download-artifact@v4
         with:
-          version: '6.2.4'
-          modules: 'qtserialport'
-          aqtversion: '==3.1.20'
-
-      - name: Install prerequisites
-        run: |
-          sudo apt update
-          sudo apt install -y cmake build-essential clang-tidy libssl-dev xauth
-
-      # 非 tag 推送：仅构建
-      - name: Build Only
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        run: |
-          ./scripts/linux-build.sh
-
-      # tag 推送：构建 + 打包
-      - name: Build and Package
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          # 从 tag 名称提取版本号 (去掉 'V' 或 'v' 前缀)
-          VERSION=$(echo "${{ github.ref_name }}" | sed 's/^[Vv]//')
-          ./scripts/linux-build.sh "${VERSION}"
-
-      # 查找生成的 deb 文件并设置环境变量
-      - name: Find DEB Package
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          DEB_FILE=$(ls build/*.deb 2>/dev/null | head -n 1)
-          if [ -n "$DEB_FILE" ]; then
-            echo "DEB_FILE=${DEB_FILE}" >> $GITHUB_ENV
-            echo "Found DEB package: ${DEB_FILE}"
-          else
-            echo "No DEB file found!"
-            exit 1
-          fi
-
-      # 上传 Release
-      - name: Create Release and Upload
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
+          pattern: qshell-*
+          merge-multiple: true
+          path: packages
+      - uses: softprops/action-gh-release@v3
         with:
-          files: ${{ env.DEB_FILE }}
-          draft: false
-          prerelease: false
+          files: |
+            packages/*.deb
+            packages/*.AppImage
+            packages/*.rpm
+            packages/*.pkg.tar.zst
+            packages/*.src.tar.gz
+          fail_on_unmatched_files: true
           generate_release_notes: true

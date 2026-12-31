@@ -276,7 +276,7 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux" OR CMAKE_SYSTEM_NAME MATCHES "Darwin")
     set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/qiushao/qshell")
 endif()
 
-# ==================== CPack DEB 打包配置 ====================
+# ==================== CPack Linux 打包配置 ====================
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
     # 设置打包类型为 DEB
     set(CPACK_GENERATOR "DEB")
@@ -294,6 +294,16 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
     )
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "xauth")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+    set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
+    set(CPACK_RPM_PACKAGE_LICENSE "LicenseRef-Unknown")
+    set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
+    set(CPACK_RPM_PACKAGE_REQUIRES "hicolor-icon-theme, qt6-qtsvg")
+    set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+            /usr/share/applications /usr/share/icons /usr/share/icons/hicolor
+            /usr/share/icons/hicolor/128x128 /usr/share/icons/hicolor/128x128/apps)
 
     include(CPack)
 endif()

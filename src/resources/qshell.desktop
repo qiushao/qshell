@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=qshell
-Icon=qshell.png
+Icon=qshell
 Exec=qshell
 Comment=qshell
 Categories=Development;IDE;

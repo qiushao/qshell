@@ -8,7 +8,11 @@
 
 从 [GitHub Releases](https://github.com/qiushao/qshell/releases) 下载对应平台的安装包：
 
-- **Linux**：下载 `.deb` 包安装（`sudo apt install ./qshell-*.deb`），或在应用菜单中启动 **QShell**。
+- **Linux x86_64**：在下载目录中按发行版选择安装方式。
+  - Ubuntu / Debian 执行 `sudo apt install ./qshell_*.deb`。
+  - Fedora 45 执行 `sudo dnf install ./qshell-*.rpm`。
+  - Arch Linux 执行 `sudo pacman -U ./qshell-*.pkg.tar.zst`。
+  - 在带有图形桌面的 Linux 系统上，可免安装使用 AppImage。执行 `chmod +x qshell-*.AppImage`，再运行 `./qshell-*.AppImage`。
 - **macOS**：打开 `.dmg` 镜像，将 `qshell.app` 拖入「应用程序」文件夹。
 - **Windows**：双击 `qshell-<版本>-win64.msi`，按向导安装后从开始菜单启动 **QShell**。如需免安装，请解压 `qshell-<版本>-win64-portable.zip`，直接运行 `qshell.exe`。两种版本均内置 X11 运行时，无需额外安装 VcXsrv。
 

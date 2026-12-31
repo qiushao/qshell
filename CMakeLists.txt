@@ -49,6 +49,10 @@ if(QSLOG_CLANG_TIDY_ENABLE AND ${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 endif()
 
 add_subdirectory(third_party)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Keep vendored libssh2 headers and libraries out of system packages.
+    set_property(DIRECTORY third_party PROPERTY EXCLUDE_FROM_ALL ON)
+endif ()
 if (QSHELL_ZLIB_TARGET)
     add_compile_definitions(QSHELL_HAS_ZLIB)
 endif ()

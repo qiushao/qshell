@@ -10,6 +10,8 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 /build
+/build-fedora
+/build-archlinux
 .DS_Store
 .externalNativeBuild
 .cxx

@@ -1,0 +1,26 @@
+# Maintainer: qiushao
+
+pkgname=qshell
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Terminal emulator supporting SSH, serial ports and local shells'
+arch=('x86_64')
+url='https://github.com/qiushao/qshell'
+license=('LicenseRef-Unknown')
+depends=('glibc' 'libgcc' 'libstdc++' 'hicolor-icon-theme' 'openssl' 'zlib'
+         'qt6-base' 'qt6-serialport' 'qt6-svg')
+makedepends=('cmake' 'python' 'qt6-tools' 'qt6-translations')
+optdepends=('xorg-xauth: SSH X11 forwarding')
+source=("@SOURCE@")
+sha256sums=('@SHA256@')
+
+build() {
+    cmake -S "$pkgname-$pkgver" -B build \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DAPP_VERSION="$pkgver" -DQSLOG_CLANG_TIDY_ENABLE=OFF
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}
