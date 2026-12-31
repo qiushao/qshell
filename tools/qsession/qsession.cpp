@@ -115,7 +115,7 @@ class Server {
 public:
     Server(int listenFd, std::string path) : listenFd_(listenFd), path_(std::move(path)) {}
 
-    void run(const termios *tio, const winsize *ws) {
+    void run(termios *tio, winsize *ws) {
         child_ = forkpty(&ptyFd_, nullptr, tio, ws);
         if (child_ < 0)
             return;
@@ -299,8 +299,7 @@ private:
 };
 
 // Creates the listening socket before forking so the caller can connect right away.
-bool startServer(const std::string &path, const std::string &name, const termios *tio,
-                 const winsize *ws) {
+bool startServer(const std::string &path, const std::string &name, termios *tio, winsize *ws) {
     sockaddr_un addr{};
     if (!makeAddress(path, addr)) {
         fprintf(stderr, "qsession: session name too long\n");
