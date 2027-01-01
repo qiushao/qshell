@@ -15,10 +15,15 @@
 #include <QSharedPointer>
 #include <QTemporaryDir>
 #include <QtConcurrentRun>
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#if defined(Q_OS_UNIX)
+#include "QsessionProtocol.h"
+#include <QLocalSocket>
+#endif
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <sys/stat.h>
@@ -708,6 +713,16 @@ void LocalTerminal::connect() {
 }
 
 void LocalTerminal::disconnect() {
+#if defined(Q_OS_UNIX)
+    if (qsession_) {
+        QObject::disconnect(qsession_, nullptr, this, nullptr);
+        QObject::disconnect(this, nullptr, qsession_, nullptr);
+        qsession_->disconnectFromServer();
+        qsession_->deleteLater();
+        qsession_ = nullptr;
+        qsessionShellPid_ = 0;
+    }
+#endif
     if (localShell_) {
         delete localShell_;
         localShell_ = nullptr;
@@ -725,6 +740,9 @@ QByteArray LocalTerminal::changeDirectoryCommand(const QByteArray &directory) co
 #endif
 
 bool LocalTerminal::canQueryWorkingDirectory() const {
+#if defined(Q_OS_UNIX)
+    if (qsession_) return qsessionShellPid_ > 0;
+#endif
     return isConnect() && localShell_ != nullptr && localShell_->pid() > 0;
 }
 
@@ -733,7 +751,11 @@ void LocalTerminal::requestWorkingDirectory() {
         emit workingDirectoryResolved({});
         return;
     }
+#if defined(Q_OS_UNIX)
+    const qint64 shellPid = qsession_ ? qsessionShellPid_ : localShell_->pid();
+#else
     const qint64 shellPid = localShell_->pid();
+#endif
     QByteArray cwd;
 #if defined(Q_OS_LINUX)
     const qint64 fgPid = readLinuxForegroundPid(shellPid);
@@ -773,4 +795,15 @@ void LocalTerminal::writeToBackend(const QByteArray &data) {
     if (localShell_) {
         localShell_->write(data);
     }
+#if defined(Q_OS_UNIX)
+    if (qsession_) {
+        for (qsizetype offset = 0; offset < data.size();) {
+            const auto count = std::min<qsizetype>(data.size() - offset, QsessionProtocol::kMaxMessageBytes);
+            const auto msg = QsessionProtocol::message(QsessionProtocol::MsgData, data.constData() + offset,
+                                                       static_cast<uint32_t>(count));
+            qsession_->write(msg.data(), static_cast<qint64>(msg.size()));
+            offset += count;
+        }
+    }
+#endif
 }

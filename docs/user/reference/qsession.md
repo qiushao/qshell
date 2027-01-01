@@ -56,13 +56,15 @@ cmake --install build-qsession --prefix ~/.local
 在 Linux 或 macOS 上，即使启动 Codex 等交互程序前没有运行 `qsession`，也可以中途移交整个 QShell 本地终端。
 
 1. 在运行任务的本地终端内右键，选择 **转入 qsession 后台运行…**。
-2. 输入未使用的会话名，例如 `codex-work`，确认后等到终端显示重连命令。此时可以关闭 QShell，电脑需要保持开机且不休眠。
+2. 输入未使用的会话名，例如 `codex-work`，确认后可在原标签继续操作。屏幕和滚动历史会保留，右键菜单中可以查看重连命令。
 3. 在手机上通过 SSH 以**同一用户**登录**运行 QShell 的电脑**，先确认列表中有目标会话，再连接。
 
 ```bash
 qsession list
 qsession attach codex-work
 ```
+
+手机执行 `qsession attach` 后，电脑端的标签会断开，任务会继续运行。仅执行 `qsession list` 不会断开原标签。也可以提前按 `Ctrl+\` 断开，或直接关闭 QShell。电脑需要保持开机且不休眠。
 
 移交保留原 Shell、工作目录和前台进程。重连时会先显示移交时当前屏幕的纯文本和之后的输出，移交前的滚动历史及颜色不会复制。全屏程序如果显示不完整，可尝试调整窗口大小或按 `Ctrl+L` 重绘。移交不会修改已运行进程的环境变量，原 Shell 中不会自动新增 `$QSESSION`。
 

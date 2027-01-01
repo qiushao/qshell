@@ -278,9 +278,9 @@
             <translation>转入 qsession 后台运行</translation>
         </message>
         <message>
-            <source>The task will keep running after this terminal disconnects.
+            <source>You can keep using this terminal until another client attaches.
 Session name</source>
-            <translation>当前终端将断开，任务会继续在后台运行。
+            <translation>当前终端可继续使用，其他客户端接管时才会断开。
 会话名称</translation>
         </message>
         <message>
@@ -304,8 +304,8 @@ Session name</source>
 %1</translation>
         </message>
         <message>
-            <source>The task is running in the background. Use this command to reconnect.</source>
-            <translation>任务已转入后台。使用以下命令重新连接。</translation>
+            <source>Could not create the qsession connection.</source>
+            <translation>无法建立 qsession 连接。</translation>
         </message>
     </context>
     <context>

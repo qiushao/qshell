@@ -278,9 +278,9 @@
             <translation>轉入 qsession 背景執行</translation>
         </message>
         <message>
-            <source>The task will keep running after this terminal disconnects.
+            <source>You can keep using this terminal until another client attaches.
 Session name</source>
-            <translation>目前的終端機將中斷連線，工作會繼續在背景執行。
+            <translation>目前的終端機可繼續使用，其他用戶端接管時才會中斷連線。
 工作階段名稱</translation>
         </message>
         <message>
@@ -304,8 +304,8 @@ Session name</source>
 %1</translation>
         </message>
         <message>
-            <source>The task is running in the background. Use this command to reconnect.</source>
-            <translation>工作已轉入背景。使用以下指令重新連線。</translation>
+            <source>Could not create the qsession connection.</source>
+            <translation>無法建立 qsession 連線。</translation>
         </message>
     </context>
     <context>

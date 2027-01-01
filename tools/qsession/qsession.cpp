@@ -10,6 +10,7 @@
 // the terminal's native scrollback can be used. Only one client is attached
 // at a time; a new attach kicks the previous one.
 
+#include "QsessionProtocol.h"
 #include <cerrno>
 #include <charconv>
 #include <csignal>
@@ -38,17 +39,10 @@
 #endif
 
 namespace {
+using namespace QsessionProtocol;
 
 constexpr size_t kReplayBytes = 200 << 10;  // raw output replayed on attach
 constexpr size_t kMaxPendingBytes = 8 << 20;// drop a client lagging this far behind
-constexpr size_t kMaxMessageBytes = 1 << 16;
-constexpr char kDetachKey = 0x1c; // Ctrl+backslash
-constexpr size_t kHeaderBytes = 5;// type + uint32 length
-
-// Client -> server messages: [type:1][length:4][payload]. Server -> client is raw output.
-enum MessageType : char { MsgData = 'd',
-                          MsgResize = 'r',
-                          MsgKill = 'k' };
 
 bool writeAll(int fd, const char *data, size_t size) {
     while (size > 0) {
@@ -65,11 +59,7 @@ bool writeAll(int fd, const char *data, size_t size) {
 }
 
 bool sendMessage(int fd, MessageType type, const void *payload, uint32_t size) {
-    std::string msg(kHeaderBytes, '\0');
-    msg[0] = type;
-    memcpy(&msg[1], &size, sizeof(size));
-    if (size > 0)
-        msg.append(static_cast<const char *>(payload), size);
+    const auto msg = message(type, payload, size);
     return writeAll(fd, msg.data(), msg.size());
 }
 
@@ -132,7 +122,8 @@ public:
         serve(master, {});
     }
 
-    void serve(int master, std::string history) {
+    void serve(int master, std::string history, int initialClient = -1) {
+        clientFd_ = initialClient;
         ptyFd_ = master;
         history_ = std::move(history);
         // Only the server ignores these; the shell must keep default dispositions.
@@ -378,15 +369,20 @@ bool startServer(const std::string &path, const std::string &name, termios *tio,
     return true;
 }
 
-// Private QShell entry point. The master is inherited across exec, and stdin
-// carries a plain-text snapshot of output QShell has already consumed.
-int adoptPty(const std::string &name, const std::string &descriptor) {
-    int master = -1;
+int parseDescriptor(const std::string &descriptor) {
+    int fd = -1;
     const char *end = descriptor.data() + descriptor.size();
-    const auto parsed = std::from_chars(descriptor.data(), end, master);
+    const auto parsed = std::from_chars(descriptor.data(), end, fd);
+    return parsed.ec == std::errc{} && parsed.ptr == end && fd > STDERR_FILENO ? fd : -1;
+}
+
+// QShell passes the master and its client socket across exec. Stdin carries
+// the plain-text snapshot of output already displayed before the handoff.
+int adoptPty(const std::string &name, int master, int client) {
     termios settings{};
-    if (parsed.ec != std::errc{} || parsed.ptr != end || master <= STDERR_FILENO ||
-        ptsname(master) == nullptr || tcgetattr(master, &settings) != 0)
+    if (master < 0 || ptsname(master) == nullptr || tcgetattr(master, &settings) != 0)
+        return 1;
+    if (client == master || (client >= 0 && fcntl(client, F_SETFL, fcntl(client, F_GETFL) | O_NONBLOCK) < 0))
         return 1;
 
     std::string history;
@@ -422,7 +418,8 @@ int adoptPty(const std::string &name, const std::string &descriptor) {
     redirectToNull();
     // QShell uses nonblocking I/O. Only switch after the handoff has succeeded.
     fcntl(master, F_SETFL, fcntl(master, F_GETFL) & ~O_NONBLOCK);
-    Server(fd, path).serve(master, std::move(history));
+    // The original terminal already displays the snapshot. Forward only new output.
+    Server(fd, path).serve(master, std::move(history), client);
     _exit(0);
 }
 
@@ -587,8 +584,12 @@ int usage() {
 
 int main(int argc, char **argv) {
     std::string cmd = argc > 1 ? argv[1] : "attach";
-    if (cmd == "--adopt-pty" && argc == 4 && validName(argv[2]))
-        return adoptPty(argv[2], argv[3]);
+    if (cmd == "--adopt-pty" && (argc == 4 || argc == 5) && validName(argv[2])) {
+        const int client = argc == 5 ? parseDescriptor(argv[4]) : -1;
+        if (argc == 5 && client < 0)
+            return 1;
+        return adoptPty(argv[2], parseDescriptor(argv[3]), client);
+    }
     if (cmd == "list" && argc == 2)
         return listSessions();
     if (cmd == "kill" && argc == 3 && validName(argv[2]))

@@ -7,8 +7,13 @@
 #include "ui/InterfaceTheme.h"
 #include "ptyqt.h"
 #if defined(Q_OS_UNIX)
+#include "QsessionProtocol.h"
 #include "unixptyprocess.h"
 #include <QInputDialog>
+#include <QLocalSocket>
+#include <QScopeGuard>
+#include <QToolTip>
+#include <sys/socket.h>
 #endif
 #include <QApplication>
 #include <QColorDialog>
@@ -34,6 +39,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -226,6 +232,12 @@ BaseTerminal::BaseTerminal(QWidget *parent) : QTermWidget(parent, parent) {
                          if (pendingXyModemCommand_ != XyModemCommand::None && size == 1 && data[0] == 0x03) {
                              clearPendingXyModemCommand();
                          }
+#if defined(Q_OS_UNIX)
+                         if (qsession_ && !processingOutput_ && size == 1 && data[0] == QsessionProtocol::kDetachKey) {
+                             qsession_->disconnectFromServer();
+                             return;
+                         }
+#endif
                          sendUserData(QByteArray(data, size));
                      });
     QObject::connect(xyModemTransfer_,
@@ -627,6 +639,8 @@ void BaseTerminal::addSessionContextActions(QMenu &menu) {
     if (localShell_) {
         auto *move = menu.addAction(tr("Move to qsession..."), this, &BaseTerminal::moveToQsession);
         move->setEnabled(!isManualFileTransferBusy() && !automatedZmodem_.active);
+    } else if (qsession_) {
+        menu.addAction(qsessionCommand_)->setEnabled(false);
     }
 #endif
     menu.addSeparator();
@@ -638,7 +652,7 @@ void BaseTerminal::moveToQsession() {
     const QString title = tr("Move to qsession");
     bool ok = false;
     const QString name = QInputDialog::getText(
-            this, title, tr("The task will keep running after this terminal disconnects.\nSession name"),
+            this, title, tr("You can keep using this terminal until another client attaches.\nSession name"),
             QLineEdit::Normal, QStringLiteral("work-%1").arg(localShell_->pid()), &ok).trimmed();
     if (!ok || !localShell_) return;
     if (name.isEmpty() || name.startsWith('.') || name.contains(QRegularExpression(QStringLiteral("[/\\x00-\\x1f\\x7f]")))) {
@@ -658,11 +672,29 @@ void BaseTerminal::moveToQsession() {
         program = dir.filePath(QStringLiteral("../tools/qsession/qsession"));
     }
 
-    // Keep the UI's master open until qsession has bound its socket and forked.
-    // The child alone inherits this descriptor. No command goes to the live shell.
+    // Install the original tab as the first client before qsession reads the PTY.
+    // This preserves the screen without replaying old output or losing new bytes.
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) {
+        QMessageBox::warning(this, title, tr("Could not create the qsession connection."));
+        return;
+    }
+    const int peer = pair[1];
+    const auto closePeer = qScopeGuard([peer]() { ::close(peer); });
+    fcntl(peer, F_SETFD, FD_CLOEXEC);
+    fcntl(pair[0], F_SETFD, FD_CLOEXEC);
+    auto socket = std::make_unique<QLocalSocket>();
+    if (!socket->setSocketDescriptor(pair[0])) {
+        ::close(pair[0]);
+        QMessageBox::warning(this, title, tr("Could not create the qsession connection."));
+        return;
+    }
     QProcess helper;
-    helper.setChildProcessModifier([master]() { fcntl(master, F_SETFD, 0); });
-    helper.start(program, {QStringLiteral("--adopt-pty"), name, QString::number(master)});
+    helper.setChildProcessModifier([master, peer]() {
+        fcntl(master, F_SETFD, 0);
+        fcntl(peer, F_SETFD, 0);
+    });
+    helper.start(program, {QStringLiteral("--adopt-pty"), name, QString::number(master), QString::number(peer)});
     if (!helper.waitForStarted(3000)) {
         QMessageBox::warning(this, title, tr("Could not start qsession.\n%1").arg(helper.errorString()));
         return;
@@ -683,14 +715,29 @@ void BaseTerminal::moveToQsession() {
     }
 
     QObject::disconnect(pty->notifier(), nullptr, this, nullptr);
+    qsessionShellPid_ = pty->pid();
     localShell_ = nullptr;
     pty->detachFromMaster();
-    emit sessionDetached(this);
-    clearScreen();
+    qsession_ = socket.release();
+    qsession_->setParent(this);
+    QObject::connect(qsession_, &QLocalSocket::readyRead, this, [this]() {
+        receiveBackendData(qsession_->readAll());
+    });
+    QObject::connect(this, &QTermWidget::termSizeChange, qsession_, [socket = qsession_](int lines, int columns) {
+        winsize size{};
+        size.ws_row = static_cast<unsigned short>(lines);
+        size.ws_col = static_cast<unsigned short>(columns);
+        const auto msg = QsessionProtocol::message(QsessionProtocol::MsgResize, &size, sizeof(size));
+        socket->write(msg.data(), static_cast<qint64>(msg.size()));
+    });
+    QObject::connect(qsession_, &QLocalSocket::disconnected, this, [this]() {
+        emit sessionDetached(this);
+    });
     QString quoted = name;
     quoted.replace('\'', QStringLiteral("'\\''"));
-    displayTerminalData(tr("The task is running in the background. Use this command to reconnect.").toUtf8() +
-                        "\r\nqsession attach '" + quoted.toUtf8() + "'\r\n");
+    qsessionCommand_ = QStringLiteral("qsession attach '%1'").arg(quoted);
+    QToolTip::showText(mapToGlobal(rect().center()), qsessionCommand_, this);
+    qsessionCommand_.replace('&', QStringLiteral("&&"));
 }
 #endif
 

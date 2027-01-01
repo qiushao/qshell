@@ -278,9 +278,9 @@ Error: %2</translation>
             <translation>Move to qsession</translation>
         </message>
         <message>
-            <source>The task will keep running after this terminal disconnects.
+            <source>You can keep using this terminal until another client attaches.
 Session name</source>
-            <translation>The task will keep running after this terminal disconnects.
+            <translation>You can keep using this terminal until another client attaches.
 Session name</translation>
         </message>
         <message>
@@ -304,8 +304,8 @@ Session name</translation>
 %1</translation>
         </message>
         <message>
-            <source>The task is running in the background. Use this command to reconnect.</source>
-            <translation>The task is running in the background. Use this command to reconnect.</translation>
+            <source>Could not create the qsession connection.</source>
+            <translation>Could not create the qsession connection.</translation>
         </message>
     </context>
     <context>

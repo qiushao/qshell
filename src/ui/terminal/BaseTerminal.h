@@ -17,6 +17,7 @@
 class QFileDialog;
 class QFocusEvent;
 class IPtyProcess;
+class QLocalSocket;
 class QProgressDialog;
 class RemoteFileAccess;
 class TerminalCommandCompletion;
@@ -93,6 +94,7 @@ private slots:
 private:
 #if defined(Q_OS_UNIX)
     void moveToQsession();
+    QString qsessionCommand_;
 #endif
     void startLogging(const QString &filePath, bool includeBufferedLogs);
     void stopLogging();
@@ -145,6 +147,10 @@ protected:
     QFont *font_ = nullptr;
     bool connect_ = false;
     IPtyProcess *localShell_ = nullptr;
+#if defined(Q_OS_UNIX)
+    QLocalSocket *qsession_ = nullptr;
+    qint64 qsessionShellPid_ = 0;
+#endif
 
 private:
     // 日志相关成员
