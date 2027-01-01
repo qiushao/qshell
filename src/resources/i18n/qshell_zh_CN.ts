@@ -2,6 +2,25 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
     <context>
+        <name>AdbTerminal</name>
+        <message>
+            <source>ADB connection failed.</source>
+            <translation>ADB 连接失败。</translation>
+        </message>
+        <message>
+            <source>Could not find adb in PATH.</source>
+            <translation>在 PATH 中找不到 adb。</translation>
+        </message>
+        <message>
+            <source>Select an ADB device.</source>
+            <translation>请选择 ADB 设备。</translation>
+        </message>
+        <message>
+            <source>Failed to start adb.</source>
+            <translation>无法启动 adb。</translation>
+        </message>
+    </context>
+    <context>
         <name>BaseTerminal</name>
         <message>
             <source>下载</source>
@@ -1028,6 +1047,38 @@ Remove the old entry from:
     </context>
     <context>
         <name>SessionEditDialog</name>
+        <message>
+            <source>LAN: %1 (%2)</source>
+            <translation>局域网：%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Could not find adb in PATH.</source>
+            <translation>在 PATH 中找不到 adb。</translation>
+        </message>
+        <message>
+            <source>Select an ADB device.</source>
+            <translation>请选择 ADB 设备。</translation>
+        </message>
+        <message>
+            <source>ADB Settings</source>
+            <translation>ADB 设置</translation>
+        </message>
+        <message>
+            <source>Device:</source>
+            <translation>设备：</translation>
+        </message>
+        <message>
+            <source>Failed to list ADB devices.</source>
+            <translation>无法获取 ADB 设备列表。</translation>
+        </message>
+        <message>
+            <source>No authorized ADB devices found.</source>
+            <translation>未发现已授权的 ADB 设备。</translation>
+        </message>
+        <message>
+            <source>%1 (unavailable)</source>
+            <translation>%1（不可用）</translation>
+        </message>
         <message>
             <source>Session Properties</source>
             <translation>会话属性</translation>

@@ -12,7 +12,8 @@ enum class ProtocolType {
     LocalShell,
     SSH,
     Serial,
-    UNKNOWN
+    UNKNOWN,
+    ADB
 };
 
 // SSH认证方式
@@ -135,6 +136,7 @@ struct SessionData {
     ProtocolType protocolType = ProtocolType::UNKNOWN;
     SSHConfig sshConfig;
     SerialConfig serialConfig;
+    QString adbSerial;
     int sortOrder = 0;  // 排序顺序
 
     SessionData() {
@@ -151,6 +153,8 @@ struct SessionData {
             obj["sshConfig"] = sshConfig.toJson();
         } else if (protocolType == ProtocolType::Serial) {
             obj["serialConfig"] = serialConfig.toJson();
+        } else if (protocolType == ProtocolType::ADB) {
+            obj["adbSerial"] = adbSerial;
         }
         obj["sortOrder"] = sortOrder;
         return obj;
@@ -166,6 +170,8 @@ struct SessionData {
             data.sshConfig = SSHConfig::fromJson(obj["sshConfig"].toObject());
         } else if (data.protocolType == ProtocolType::Serial) {
             data.serialConfig = SerialConfig::fromJson(obj["serialConfig"].toObject());
+        } else if (data.protocolType == ProtocolType::ADB) {
+            data.adbSerial = obj["adbSerial"].toString();
         }
         data.sortOrder = obj["sortOrder"].toInt(0);
         return data;

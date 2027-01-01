@@ -399,9 +399,6 @@ BaseTerminal::~BaseTerminal() {
 
 void BaseTerminal::startLocalShell() {
     QString shellPath;
-    QStringList args;
-    QStringList envs = QProcessEnvironment::systemEnvironment().toStringList();
-    envs.append("TERM=xterm-256color");
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
     shellPath = qEnvironmentVariable("SHELL");
@@ -410,6 +407,12 @@ void BaseTerminal::startLocalShell() {
     // Windows PowerShell can insert Ctrl+E as input. Use the End key instead.
     commandCompletion_->setEndOfLineKey("\x1b[F");
 #endif
+    startPtyProcess(shellPath, {});
+}
+
+void BaseTerminal::startPtyProcess(const QString &program, const QStringList &arguments) {
+    QStringList envs = QProcessEnvironment::systemEnvironment().toStringList();
+    envs.append("TERM=xterm-256color");
 
     // 明确指定 ConPty
     localShell_ = PtyQt::createPtyProcess();
@@ -418,17 +421,10 @@ void BaseTerminal::startLocalShell() {
         return;
     }
 
-    // 连接大小变化
-    QObject::connect(this, &QTermWidget::termSizeChange, this, [this](int lines, int columns) {
-        if (localShell_) {
-            localShell_->resize(static_cast<qint16>(columns), static_cast<qint16>(lines));
-        }
-    });
-
     // 启动进程
     bool ret = localShell_->startProcess(
-            shellPath,
-            args,
+            program,
+            arguments,
             QDir::homePath(),
             envs,
             static_cast<qint16>(screenColumnsCount()),
@@ -443,6 +439,9 @@ void BaseTerminal::startLocalShell() {
 
     // 连接 notifier（如果可用）
     if (QIODevice *notifier = localShell_->notifier()) {
+        QObject::connect(this, &QTermWidget::termSizeChange, notifier, [this](int lines, int columns) {
+            if (localShell_) localShell_->resize(static_cast<qint16>(columns), static_cast<qint16>(lines));
+        });
         QObject::connect(notifier, &QIODevice::readyRead, this, [this]() {
             QByteArray data = localShell_->readAll();
             if (!data.isEmpty()) {

@@ -305,6 +305,8 @@ QString McpToolRegistry::protocolToString(ProtocolType protocolType) {
             return "ssh";
         case ProtocolType::Serial:
             return "serial";
+        case ProtocolType::ADB:
+            return "adb";
         case ProtocolType::UNKNOWN:
             return "unknown";
     }

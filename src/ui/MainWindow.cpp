@@ -14,6 +14,7 @@
 #include "session/SessionTreeWidget.h"
 #include "session/SftpTextEditor.h"
 #include "ui/command/CommandWindow.h"
+#include "ui/terminal/AdbTerminal.h"
 #include "ui/terminal/BaseTerminal.h"
 #include "ui/terminal/LocalTerminal.h"
 #include "ui/terminal/SSHTerminal.h"
@@ -1541,6 +1542,9 @@ BaseTerminal *MainWindow::terminalForWidget(QWidget *widget) {
 
 BaseTerminal *MainWindow::createTerminal(const SessionData &session,
                                          QWidget *parent) {
+    if (session.protocolType == ProtocolType::ADB) {
+        return new AdbTerminal(session, parent);
+    }
     if (session.protocolType == ProtocolType::Serial) {
         return new SerialTerminal(session, parent);
     }

@@ -38,6 +38,7 @@ set(SRC_FILES main.cpp
         ui/SettingDialog.cpp
         core/CryptoHelper.cpp
         core/ConfigManager.cpp
+        core/AdbDiscovery.cpp
         core/CommandHistory.cpp
         core/GzipCodec.cpp
         core/GzipCodec.h
@@ -81,6 +82,7 @@ set(SRC_FILES main.cpp
         ui/terminal/BaseTerminal.cpp
         ui/terminal/TerminalCommandCompletion.cpp
         ui/terminal/SerialTerminal.cpp
+        ui/terminal/AdbTerminal.cpp
         ui/terminal/LocalTerminal.cpp
         ui/terminal/SSHTerminal.h
         ui/terminal/SSHTerminal.cpp

@@ -9,6 +9,8 @@ class QComboBox;
 class QSpinBox;
 class QCheckBox;
 class QGroupBox;
+class QProcess;
+class AdbDiscovery;
 
 class SessionEditDialog : public QDialog {
     Q_OBJECT
@@ -29,6 +31,9 @@ private:
     QWidget* createGeneralSection();
     QWidget* createSSHSection();
     QWidget* createSerialSection();
+    QWidget* createAdbSection();
+    void refreshAdbDevices() const;
+    void updateAdbDevices(const QString& error = {}) const;
 
     SessionData sessionData_;
 
@@ -56,6 +61,11 @@ private:
     QComboBox* stopBitsCombo_ = nullptr;
     QComboBox* flowControlCombo_ = nullptr;
     QComboBox* serialDataModeCombo_ = nullptr;
+
+    QComboBox* adbDeviceCombo_ = nullptr;
+    QProcess* adbDevices_ = nullptr;
+    AdbDiscovery* adbDiscovery_ = nullptr;
+    QString adbDeviceList_;
 };
 
 #endif // SESSIONDIALOG_H

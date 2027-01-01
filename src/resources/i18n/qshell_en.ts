@@ -2,6 +2,25 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en">
     <context>
+        <name>AdbTerminal</name>
+        <message>
+            <source>ADB connection failed.</source>
+            <translation>ADB connection failed.</translation>
+        </message>
+        <message>
+            <source>Could not find adb in PATH.</source>
+            <translation>Could not find adb in PATH.</translation>
+        </message>
+        <message>
+            <source>Select an ADB device.</source>
+            <translation>Select an ADB device.</translation>
+        </message>
+        <message>
+            <source>Failed to start adb.</source>
+            <translation>Failed to start adb.</translation>
+        </message>
+    </context>
+    <context>
         <name>BaseTerminal</name>
         <message>
             <source>下载</source>
@@ -1028,6 +1047,38 @@ Remove the old entry from:
     </context>
     <context>
         <name>SessionEditDialog</name>
+        <message>
+            <source>LAN: %1 (%2)</source>
+            <translation>LAN: %1 (%2)</translation>
+        </message>
+        <message>
+            <source>Could not find adb in PATH.</source>
+            <translation>Could not find adb in PATH.</translation>
+        </message>
+        <message>
+            <source>Select an ADB device.</source>
+            <translation>Select an ADB device.</translation>
+        </message>
+        <message>
+            <source>ADB Settings</source>
+            <translation>ADB Settings</translation>
+        </message>
+        <message>
+            <source>Device:</source>
+            <translation>Device:</translation>
+        </message>
+        <message>
+            <source>Failed to list ADB devices.</source>
+            <translation>Failed to list ADB devices.</translation>
+        </message>
+        <message>
+            <source>No authorized ADB devices found.</source>
+            <translation>No authorized ADB devices found.</translation>
+        </message>
+        <message>
+            <source>%1 (unavailable)</source>
+            <translation>%1 (unavailable)</translation>
+        </message>
         <message>
             <source>Session Properties</source>
             <translation>Session Properties</translation>

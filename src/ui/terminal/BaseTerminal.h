@@ -62,6 +62,7 @@ signals:
     void workingDirectoryResolved(const QByteArray &path, const QString &error = {});
 
 protected:
+    void startPtyProcess(const QString &program, const QStringList &arguments);
     void onDisplayOutput(const QString &line, const QString &timestamp);
     void onCopyAvailable(bool copyAvailable);
     void receiveBackendData(const QByteArray &data);

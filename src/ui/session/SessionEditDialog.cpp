@@ -1,5 +1,6 @@
 #include "SessionEditDialog.h"
 #include "ui/DialogLayout.h"
+#include "core/AdbDiscovery.h"
 #include "core/ConfigManager.h"
 
 #include <QVBoxLayout>
@@ -16,11 +17,13 @@
 #include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QSerialPortInfo>
+#include <QAbstractItemView>
+#include <QProcess>
+#include <QTimer>
 
 SessionEditDialog::SessionEditDialog(QWidget* parent)
     : QDialog(parent) {
     setWindowTitle(tr("Session Properties"));
-    setMinimumWidth(450);
     setupUI();
 }
 
@@ -34,14 +37,19 @@ void SessionEditDialog::setupUI() {
     local->setWordWrap(true);
     auto *ssh = createSSHSection();
     auto *serial = createSerialSection();
+    auto *adb = createAdbSection();
     mainLayout->addWidget(local);
     mainLayout->addWidget(ssh);
     mainLayout->addWidget(serial);
-    const auto showProtocol = [this, local, ssh, serial]() {
+    mainLayout->addWidget(adb);
+    const auto showProtocol = [this, local, ssh, serial, adb]() {
         const auto type = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
         local->setVisible(type == ProtocolType::LocalShell);
         ssh->setVisible(type == ProtocolType::SSH);
         serial->setVisible(type == ProtocolType::Serial);
+        adb->setVisible(type == ProtocolType::ADB);
+        setMinimumWidth(type == ProtocolType::ADB ? 600 : 450);
+        if (type == ProtocolType::ADB) refreshAdbDevices();
         if (isVisible()) {
             resize(width(), sizeHint().height());
         }
@@ -57,6 +65,11 @@ void SessionEditDialog::setupUI() {
         if (nameEdit_->text().trimmed().isEmpty()) {
             QMessageBox::warning(this, tr("Validation Error"),
                                tr("Session name cannot be empty."));
+            return;
+        }
+        if (protocolCombo_->currentData().toInt() == static_cast<int>(ProtocolType::ADB) &&
+            adbDeviceCombo_->currentData().toString().isEmpty()) {
+            QMessageBox::warning(this, tr("Validation Error"), tr("Select an ADB device."));
             return;
         }
         accept();
@@ -85,6 +98,7 @@ QWidget* SessionEditDialog::createGeneralSection() {
     protocolCombo_->addItem(tr("Local Shell"), static_cast<int>(ProtocolType::LocalShell));
     protocolCombo_->addItem(tr("SSH"), static_cast<int>(ProtocolType::SSH));
     protocolCombo_->addItem(tr("Serial"), static_cast<int>(ProtocolType::Serial));
+    protocolCombo_->addItem(QStringLiteral("ADB"), static_cast<int>(ProtocolType::ADB));
     layout->addRow(tr("Protocol:"), protocolCombo_);
 
     return groupBox;
@@ -213,6 +227,89 @@ QWidget* SessionEditDialog::createSerialSection() {
     return groupBox;
 }
 
+QWidget* SessionEditDialog::createAdbSection() {
+    auto* groupBox = new QGroupBox(tr("ADB Settings"), this);
+    auto* layout = DialogLayout::form(groupBox);
+    auto* row = new QHBoxLayout();
+    adbDeviceCombo_ = new QComboBox(groupBox);
+    auto* refresh = new QPushButton(tr("Refresh"), groupBox);
+    row->addWidget(adbDeviceCombo_, 1);
+    row->addWidget(refresh);
+    layout->addRow(tr("Device:"), row);
+
+    adbDiscovery_ = new AdbDiscovery(this);
+    connect(adbDiscovery_, &AdbDiscovery::servicesChanged, this, [this]() { updateAdbDevices(); });
+    adbDevices_ = new QProcess(this);
+    auto* timeout = new QTimer(adbDevices_);
+    timeout->setSingleShot(true);
+    connect(adbDevices_, &QProcess::started, timeout, [timeout]() { timeout->start(5000); });
+    connect(timeout, &QTimer::timeout, adbDevices_, &QProcess::kill);
+    connect(adbDevices_, &QProcess::finished, timeout, &QTimer::stop);
+    connect(refresh, &QPushButton::clicked, this, &SessionEditDialog::refreshAdbDevices);
+    connect(adbDevices_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            adbDeviceList_.clear();
+            updateAdbDevices(tr("Could not find adb in PATH."));
+        }
+    });
+    connect(adbDevices_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (code != 0 || status != QProcess::NormalExit) {
+            adbDeviceList_.clear();
+            updateAdbDevices(tr("Failed to list ADB devices."));
+            return;
+        }
+        adbDeviceList_ = QString::fromUtf8(adbDevices_->readAllStandardOutput());
+        adbDiscovery_->refresh();
+        updateAdbDevices();
+    });
+    auto* timer = new QTimer(groupBox);
+    connect(timer, &QTimer::timeout, this, [this]() {
+        if (adbDeviceCombo_->isVisible()) refreshAdbDevices();
+    });
+    timer->start(2000);
+    return groupBox;
+}
+
+void SessionEditDialog::refreshAdbDevices() const {
+    if (adbDevices_->state() != QProcess::NotRunning || adbDeviceCombo_->view()->isVisible()) return;
+    adbDevices_->start(QStringLiteral("adb"), {"devices", "-l"});
+}
+
+void SessionEditDialog::updateAdbDevices(const QString& error) const {
+    if (adbDeviceCombo_->view()->isVisible()) return;
+    const QString selected = adbDeviceCombo_->currentData().toString();
+    adbDeviceCombo_->clear();
+    for (const auto& line : adbDeviceList_.split('\n')) {
+        const auto fields = line.simplified().split(' ');
+        if (fields.size() < 2 || fields.at(1) != "device") continue;
+        const QString& serial = fields.first();
+        QString label = serial;
+        for (const auto& field : fields) {
+            if (field.startsWith("model:")) {
+                label = QStringLiteral("%1 (%2)").arg(field.mid(6), serial);
+                break;
+            }
+        }
+        adbDeviceCombo_->addItem(label, serial);
+    }
+    if (error.isEmpty()) {
+        const auto& services = adbDiscovery_->services();
+        for (auto it = services.cbegin(); it != services.cend(); ++it) {
+            const QString& name = it.value().name;
+            if (adbDeviceCombo_->findData(it.key()) >= 0 || adbDeviceCombo_->findData(name) >= 0 ||
+                adbDeviceCombo_->findData(name + '.') >= 0) continue;
+            const auto label = tr("LAN: %1 (%2)").arg(it.key(), name.section("._adb", 0, 0));
+            adbDeviceCombo_->addItem(label, it.key());
+        }
+    }
+    adbDeviceCombo_->setPlaceholderText(error.isEmpty() ? tr("No authorized ADB devices found.") : error);
+    adbDeviceCombo_->setToolTip(error);
+    if (!selected.isEmpty() && adbDeviceCombo_->findData(selected) < 0) {
+        adbDeviceCombo_->addItem(tr("%1 (unavailable)").arg(selected), selected);
+    }
+    adbDeviceCombo_->setCurrentIndex(selected.isEmpty() ? 0 : adbDeviceCombo_->findData(selected));
+}
+
 void SessionEditDialog::onBrowseKeyPath() {
     QString path = QFileDialog::getOpenFileName(this, tr("Select Private Key"),
                                                 QString(),
@@ -238,6 +335,8 @@ void SessionEditDialog::setSessionData(const SessionData& data) {
     int groupIndex = groupCombo_->findData(data.groupId);
     groupCombo_->setCurrentIndex(groupIndex >= 0 ? groupIndex : 0);
 
+    adbDeviceCombo_->clear();
+    if (!data.adbSerial.isEmpty()) adbDeviceCombo_->addItem(data.adbSerial, data.adbSerial);
     int protocolIndex = protocolCombo_->findData(static_cast<int>(data.protocolType));
     protocolCombo_->setCurrentIndex(protocolIndex >= 0 ? protocolIndex : 0);
 
@@ -271,6 +370,7 @@ SessionData SessionEditDialog::sessionData() const {
     data.name = nameEdit_->text().trimmed();
     data.groupId = groupCombo_->currentData().toString();
     data.protocolType = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
+    if (data.protocolType == ProtocolType::ADB) data.adbSerial = adbDeviceCombo_->currentData().toString();
 
     // SSH
     data.sshConfig.host = hostEdit_->text().trimmed();
