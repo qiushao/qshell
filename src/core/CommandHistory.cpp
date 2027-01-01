@@ -8,7 +8,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
+#include <algorithm>
 #include <utility>
 
 CommandHistory::CommandHistory(QString filePath) : filePath_(std::move(filePath)) {
@@ -25,9 +27,16 @@ CommandHistory::CommandHistory(QString filePath) : filePath_(std::move(filePath)
     QFile file(filePath_);
     if (file.open(QIODevice::ReadOnly)) {
         const auto array = QJsonDocument::fromJson(file.readAll()).array();
-        for (const auto &value: array) {
-            remember(value.toString());
+        QSet<QString> seen;
+        for (qsizetype i = array.size(); i > 0 && commands_.size() < maximumSize_; --i) {
+            const QString command = array.at(i - 1).toString().trimmed();
+            if (command.isEmpty() || seen.contains(command)) {
+                continue;
+            }
+            seen.insert(command);
+            commands_.append(command);
         }
+        std::reverse(commands_.begin(), commands_.end());
     } else if (!file.exists()) {
         QFile legacy(QFileInfo(filePath_).dir().filePath("command_history.txt"));
         if (legacy.open(QIODevice::ReadOnly | QIODevice::Text)) {
