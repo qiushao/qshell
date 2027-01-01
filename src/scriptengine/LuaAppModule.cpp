@@ -8,6 +8,8 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QThread>
+#include <future>
 
 LuaAppModule::LuaAppModule(MainWindow *mainWindow, LuaTimerModule &timerModule)
     : mainWindow_(mainWindow), timerModule_(timerModule) {}
@@ -17,7 +19,7 @@ void LuaAppModule::closeLog() {
 }
 
 // ========== qshell 模块 ==========
-void LuaAppModule::registerAPIs(sol::table &qshell, const std::function<void()> &requestStop) {
+void LuaAppModule::registerAPIs(sol::table &qshell) {
     qshell.set_function("showMessage", [this](const std::string& msg) {
         QString qmsg = QString::fromStdString(msg);
         QMetaObject::invokeMethod(mainWindow_, [qmsg]() {
@@ -78,11 +80,17 @@ void LuaAppModule::registerAPIs(sol::table &qshell, const std::function<void()> 
         return QCoreApplication::applicationVersion().toStdString();
     });
 
-    qshell.set_function("exit", [this, requestStop](sol::optional<int> code) {
+    qshell.set_function("exit", [this](sol::optional<int> code) {
         const int exitCode = code.value_or(0);
-        requestStop();
-        QMetaObject::invokeMethod(mainWindow_, [exitCode]() {
-            QCoreApplication::exit(exitCode);
+        if (QThread::currentThread() == mainWindow_->thread()) {
+            mainWindow_->requestExit(exitCode);
+            return;
+        }
+        // Pause only the script thread while the GUI confirms and saves files.
+        auto decision = std::make_shared<std::promise<bool>>();
+        QMetaObject::invokeMethod(mainWindow_, [window = mainWindow_, exitCode, decision]() {
+            window->requestExit(exitCode, [decision](bool exiting) { decision->set_value(exiting); });
         }, Qt::QueuedConnection);
+        if (decision->get_future().get()) throw sol::error("Script requested exit");
     });
 }

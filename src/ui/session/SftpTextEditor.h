@@ -17,6 +17,11 @@ class SftpTextEditor : public QDialog {
 public:
     static void openFile(SSHTerminal *terminal, const QByteArray &path, std::optional<Vcs> blame = {});
     static void openFile(RemoteFileAccess *access, const QByteArray &path, std::optional<Vcs> blame = {});
+    bool deferCloseIfSaving();
+    bool confirmClose(QObject *exitRequest);
+
+signals:
+    void saveFinished(bool success);
 
 protected:
     void reject() override;
@@ -55,7 +60,9 @@ private:
     QString newline_;
     bool loading_ = true;
     bool saving_ = false;
+    bool confirmingClose_ = false;
     bool closeAfterSave_ = false;
+    QPointer<QObject> discardForExit_;
     bool unconfirmedSave_ = false;
     std::optional<Vcs> blame_;
     quint64 blameRequestToken_ = 0;

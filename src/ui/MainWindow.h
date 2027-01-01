@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QShortcut>
 #include <QStringList>
+#include <functional>
 #if defined(Q_OS_WIN)
 #include <QAbstractNativeEventFilter>
 #endif
@@ -38,6 +39,7 @@ public:
     ~MainWindow() override;
     void showEvent(QShowEvent *event) override;
     bool runScriptAtStartup(const QString &scriptPath, const QStringList &scriptArgs = {});
+    void requestExit(int code, const std::function<void(bool)> &onDecision = {});
     Q_INVOKABLE QString getScreenText() const;
     Q_INVOKABLE QString getLastLine() const;
     Q_INVOKABLE bool openSessionById(const QString &sessionId);
@@ -101,6 +103,9 @@ private slots:
     void syncMcpServer();
 
 private:
+    void closeEvent(QCloseEvent *event) override;
+    void continueExit();
+    void finishExit();
     bool event(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
@@ -244,6 +249,11 @@ private:
     QShortcut *fullscreenShortcut_ = nullptr;
 
     LuaScriptEngine *luaEngine_ = nullptr;
+    int runningScripts_ = 0;
+    QObject *exitRequest_ = nullptr;
+    int exitCode_ = 0;
+    int pendingSaves_ = 0;
+    bool shuttingDown_ = false;
     McpHttpServer *mcpServer_ = nullptr;
 };
 

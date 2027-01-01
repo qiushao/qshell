@@ -23,6 +23,7 @@ public:
     bool executeScript(const QString &scriptPath, const QStringList &scriptArgs = {});
     bool executeCode(const QString &code);
     bool isRunning();
+    static void resetStopRequest();
     static void stopScript();
 
 signals:

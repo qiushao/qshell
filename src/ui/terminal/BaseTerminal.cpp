@@ -575,6 +575,13 @@ bool BaseTerminal::beginAutomatedZmodemUpload(
     return true;
 }
 
+void BaseTerminal::cancelFileTransfers() {
+    clearPendingXyModemCommand();
+    xyModemTransfer_->cancel();
+    cancelAutomatedZmodem();
+    zmodemTransfer_->cancel();
+}
+
 void BaseTerminal::cancelAutomatedZmodem() {
     if (!automatedZmodem_.active) {
         return;

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QFile>
-#include <functional>
 #include <memory>
 #include <sol/sol.hpp>
 
@@ -12,7 +11,7 @@ class LuaAppModule {
 public:
     LuaAppModule(MainWindow *mainWindow, LuaTimerModule &timerModule);
 
-    void registerAPIs(sol::table &qshell, const std::function<void()> &requestStop);
+    void registerAPIs(sol::table &qshell);
 
     // 关闭日志文件（脚本结束后调用）
     void closeLog();

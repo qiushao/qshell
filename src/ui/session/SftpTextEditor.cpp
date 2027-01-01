@@ -18,6 +18,7 @@
 #include <QMimeDatabase>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QShortcut>
 #include <QStringConverter>
 #include <QTextBlock>
@@ -110,24 +111,29 @@ SftpTextEditor::SftpTextEditor(RemoteFileAccess *access, const QByteArray &path,
     new QShortcut(QKeySequence::Find, this, [search] { search->present(); }, Qt::WidgetWithChildrenShortcut);
     new QShortcut(QKeySequence::Save, this, [this] { save(); });
     connect(save_, &QPushButton::clicked, this, &SftpTextEditor::save);
+    connect(editor_->document(), &QTextDocument::contentsChanged, this, [this] {
+        discardForExit_.clear();
+    });
     connect(editor_->document(), &QTextDocument::modificationChanged, this, [this](bool modified) {
         setWindowModified(modified);
         updateSaveButton();
     });
     connect(access, &RemoteFileAccess::fileTransferred, this, &SftpTextEditor::transferFinished);
     connect(access, &RemoteFileAccess::requestProgress, this, &SftpTextEditor::onRequestProgress);
-    connect(access, &RemoteFileAccess::availabilityChanged, this, [this] {
-        if (!access_ || access_->isAvailable()) {
-            return;
-        }
+    const auto disconnected = [this] {
         access_.clear();
         loading_ = false;
-        saving_ = false;
+        const bool wasSaving = std::exchange(saving_, false);
         closeAfterSave_ = false;
         updateSaveButton();
         if (!unconfirmedSave_) {
             status_->setText(tr("Disconnected. You can copy your changes from the editor."));
         }
+        if (wasSaving) emit saveFinished(false);
+    };
+    connect(access, &QObject::destroyed, this, disconnected);
+    connect(access, &RemoteFileAccess::availabilityChanged, this, [this, disconnected] {
+        if (access_ && !access_->isAvailable()) disconnected();
     });
     request_ = access->readFile(path);
 }
@@ -257,6 +263,7 @@ void SftpTextEditor::transferFinished(quint64 id,
     }
     closeAfterSave_ = false;
     updateSaveButton();
+    if (wasSaving) emit saveFinished(errorCode == RemoteFileError::None);
 }
 
 void SftpTextEditor::reload() {
@@ -481,21 +488,38 @@ void SftpTextEditor::save() {
     updateSaveButton();
     status_->setText(tr("Saving…"));
     request_ = access_->writeFile(path_, contents);
+    if (request_ == 0) {
+        transferFinished(0, {}, RemoteFileError::Other, {}, false);
+    }
+}
+
+bool SftpTextEditor::deferCloseIfSaving() {
+    if (!saving_) return false;
+    // Keep this window open if another editor later cancels the application exit.
+    closeAfterSave_ = false;
+    return true;
+}
+
+bool SftpTextEditor::confirmClose(QObject *exitRequest) {
+    if (saving_ || confirmingClose_) return false;
+    if (!editor_->document()->isModified() || (exitRequest && discardForExit_ == exitRequest)) return true;
+
+    QScopedValueRollback<bool> confirming(confirmingClose_, true);
+    QMessageBox::StandardButtons buttons = QMessageBox::Discard | QMessageBox::Cancel;
+    if (save_->isEnabled()) buttons |= QMessageBox::Save;
+    const auto choice = QMessageBox::question(this, windowTitle().remove("[*]"), tr("Save changes before closing?"),
+                                              buttons, QMessageBox::Cancel);
+    if (choice == QMessageBox::Discard) {
+        discardForExit_ = exitRequest;
+        return true;
+    }
+    if (choice == QMessageBox::Save) {
+        closeAfterSave_ = !exitRequest;
+        save();
+    }
+    return false;
 }
 
 void SftpTextEditor::reject() {
-    if (saving_) return;
-    if (editor_->document()->isModified()) {
-        QMessageBox::StandardButtons buttons = QMessageBox::Discard | QMessageBox::Cancel;
-        if (save_->isEnabled()) buttons |= QMessageBox::Save;
-        const auto choice = QMessageBox::question(this, windowTitle().remove("[*]"), tr("Save changes before closing?"),
-                                                  buttons, QMessageBox::Cancel);
-        if (choice == QMessageBox::Save) {
-            closeAfterSave_ = true;
-            save();
-            return;
-        }
-        if (choice != QMessageBox::Discard) return;
-    }
-    QDialog::reject();
+    if (confirmClose(nullptr)) QDialog::reject();
 }

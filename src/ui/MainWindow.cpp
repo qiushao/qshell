@@ -12,6 +12,7 @@
 #include "session/CollapsibleDockWidget.h"
 #include "session/SessionTabWidget.h"
 #include "session/SessionTreeWidget.h"
+#include "session/SftpTextEditor.h"
 #include "ui/command/CommandWindow.h"
 #include "ui/terminal/BaseTerminal.h"
 #include "ui/terminal/LocalTerminal.h"
@@ -21,6 +22,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
@@ -555,6 +557,7 @@ void MainWindow::initLuaEngine() {
         runLuaScriptAction_->setEnabled(true);
     });
     QObject::connect(luaEngine_, &LuaScriptEngine::scriptError, this, [this](const QString &error) {
+        if (shuttingDown_) return;
         qDebug() << "Running script error";
         stopScriptAction_->setEnabled(false);
         runLuaScriptAction_->setEnabled(true);
@@ -1368,13 +1371,87 @@ void MainWindow::onDisconnectAction() const {
 }
 
 void MainWindow::onExitAction() {
+    requestExit(0);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    requestExit(0);
+    event->setAccepted(shuttingDown_ && runningScripts_ == 0);
+}
+
+void MainWindow::requestExit(int code, const std::function<void(bool)> &onDecision) {
+    if (shuttingDown_) {
+        if (onDecision) onDecision(true);
+        return;
+    }
+    // One request owns the save callbacks and the discard decisions until approval or cancellation.
+    const bool firstRequest = !exitRequest_;
+    if (firstRequest) {
+        exitRequest_ = new QObject(this);
+        exitCode_ = code;
+    }
+    if (onDecision) {
+        connect(exitRequest_, &QObject::destroyed, this, [this, onDecision] { onDecision(shuttingDown_); });
+    }
+    if (firstRequest) continueExit();
+}
+
+void MainWindow::continueExit() {
+    QList<QPointer<SftpTextEditor>> editors;
+    const auto waitForSave = [this](SftpTextEditor *editor) {
+        if (!editor->deferCloseIfSaving()) return;
+        ++pendingSaves_;
+        connect(editor, &SftpTextEditor::saveFinished, exitRequest_, [this](bool success) {
+            if (!success) {
+                pendingSaves_ = 0;
+                delete std::exchange(exitRequest_, nullptr);
+            } else if (--pendingSaves_ == 0) {
+                QTimer::singleShot(0, exitRequest_, [this] { continueExit(); });
+            }
+        }, Qt::SingleShotConnection);
+    };
+    for (auto *window : QApplication::topLevelWidgets()) {
+        auto *editor = qobject_cast<SftpTextEditor *>(window);
+        if (!editor || !editor->isVisible()) continue;
+        editors.append(editor);
+        waitForSave(editor);
+    }
+    if (pendingSaves_ > 0) return;
+
+    // Recheck all documents after each asynchronous save, including newly opened files.
+    for (const auto &editor : editors) {
+        if (!editor || editor->confirmClose(exitRequest_)) continue;
+        waitForSave(editor);
+        if (pendingSaves_ == 0) delete std::exchange(exitRequest_, nullptr);
+        return;
+    }
+
+    shuttingDown_ = true;
+    if (runningScripts_ > 0) {
+        setEnabled(false);
+        LuaScriptEngine::stopScript();
+    }
+    delete std::exchange(exitRequest_, nullptr);
+    for (const auto &editor : editors) {
+        if (editor) editor->accept();
+    }
+    if (runningScripts_ == 0) finishExit();
+}
+
+void MainWindow::finishExit() {
+    const auto shutdownTerminals = [](QWidget *root) {
+        for (auto *terminal : terminalsInWidget(root)) {
+            terminal->cancelFileTransfers();
+            terminal->disconnect();
+        }
+    };
     for (int i = 0; i < tabWidget_->count(); ++i) {
-        disconnectTerminals(tabWidget_->widget(i));
+        shutdownTerminals(tabWidget_->widget(i));
     }
     if (isFullscreen_ && fullscreenWidget_ != nullptr) {
-        disconnectTerminals(fullscreenWidget_);
+        shutdownTerminals(fullscreenWidget_);
     }
-    QApplication::exit(0);
+    QApplication::exit(exitCode_);
 }
 
 void MainWindow::onCopySelectedAction() {
@@ -2190,9 +2267,17 @@ void MainWindow::onRecentScriptTriggered() {
 
 
 void MainWindow::runScript(const QString &scriptPath, const QStringList &scriptArgs) {
+    if (shuttingDown_) return;
     qDebug() << "Running script:" << scriptPath;
     auto runner = new ScriptRunner(luaEngine_, scriptPath, scriptArgs);
+    ++runningScripts_;
+    connect(runner, &QThread::finished, this, [this] {
+        --runningScripts_;
+        if (shuttingDown_ && runningScripts_ == 0) finishExit();
+    });
     connect(runner, &QThread::finished, runner, &QObject::deleteLater);
+    // Reset before starting the worker so it cannot clear a subsequent exit request.
+    LuaScriptEngine::resetStopRequest();
     runner->start();
     stopScriptAction_->setEnabled(true);
     runLuaScriptAction_->setEnabled(false);

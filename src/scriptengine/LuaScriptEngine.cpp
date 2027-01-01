@@ -46,9 +46,7 @@ void LuaScriptEngine::registerAPIs()
 {
     sol::table qshell = lua_.create_named_table("qshell");
     const std::function<bool()> shouldStop = [] { return gShouldStop.load(); };
-    const std::function<void()> requestStop = [] { gShouldStop = true; };
-
-    appModule_.registerAPIs(qshell, requestStop);
+    appModule_.registerAPIs(qshell);
     screenModule_.registerAPIs(qshell, shouldStop);
     sessionModule_.registerAPIs(qshell);
     zmodemModule_.registerAPIs(qshell);
@@ -93,7 +91,6 @@ bool LuaScriptEngine::executeScript(const QString& scriptPath, const QStringList
     lua_["arg"] = argTable;
 
     running_ = true;
-    gShouldStop = false;  // 重置停止标志
     timerModule_.reset();  // 清理之前的定时器
 
     try {
@@ -136,6 +133,11 @@ bool LuaScriptEngine::executeCode(const QString& code)
 
 bool LuaScriptEngine::isRunning() {
     return running_;
+}
+
+void LuaScriptEngine::resetStopRequest()
+{
+    gShouldStop = false;
 }
 
 void LuaScriptEngine::stopScript()

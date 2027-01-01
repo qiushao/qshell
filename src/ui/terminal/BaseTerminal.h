@@ -43,6 +43,7 @@ public:
     QString getSessionName() const;
     void startAutoLogging();
     void populateFileTransferMenu(QMenu *menu);
+    void cancelFileTransfers();
     bool prepareZmodemUpload(const QStringList &filePaths);
     bool prepareZmodemDownload(const QString &directoryPath);
     virtual RemoteFileAccess *remoteFileAccess() { return nullptr; }
