@@ -65,7 +65,7 @@ protected:
     void startPtyProcess(const QString &program, const QStringList &arguments);
     void onDisplayOutput(const QString &line, const QString &timestamp);
     void onCopyAvailable(bool copyAvailable);
-    void receiveBackendData(const QByteArray &data);
+    virtual void receiveBackendData(const QByteArray &data);
     void displayTerminalData(const QByteArray &data);
     virtual void sendUserData(const QByteArray &data);
     virtual void writeToBackend(const QByteArray &data) = 0;

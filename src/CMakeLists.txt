@@ -39,6 +39,7 @@ set(SRC_FILES main.cpp
         core/CryptoHelper.cpp
         core/ConfigManager.cpp
         core/AdbDiscovery.cpp
+        core/AdbFileAccess.cpp
         core/CommandHistory.cpp
         core/GzipCodec.cpp
         core/GzipCodec.h

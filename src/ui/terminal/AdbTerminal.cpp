@@ -1,11 +1,13 @@
 #include "AdbTerminal.h"
+#include "core/AdbFileAccess.h"
 #include "iptyprocess.h"
 #include <QHostAddress>
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 
-AdbTerminal::AdbTerminal(const SessionData &session, QWidget *parent) : BaseTerminal(parent) {
+AdbTerminal::AdbTerminal(const SessionData &session, QWidget *parent)
+    : BaseTerminal(parent), fileAccess_(new AdbFileAccess(session.adbSerial, this)) {
     sessionData_ = session;
 }
 
@@ -54,7 +56,8 @@ void AdbTerminal::connect() {
 }
 
 void AdbTerminal::startShell(const QString &program) {
-    startPtyProcess(program, {"-s", sessionData_.adbSerial, "shell"});
+    // exec keeps this PID, so directory queries never need to write into the interactive shell.
+    startPtyProcess(program, {"-s", sessionData_.adbSerial, "shell", "-tt", "echo QSHELL_PID:$$; exec sh -i"});
     if (!connect_) {
         displayTerminalData(tr("Failed to start adb.").toUtf8() + "\r\n");
         emit onSessionError(this);
@@ -71,6 +74,7 @@ void AdbTerminal::startShell(const QString &program) {
 #else
     QObject::connect(notifier, &QIODevice::aboutToClose, this, finished, Qt::QueuedConnection);
 #endif
+    fileAccess_->setAvailable(true);
     emit sessionConnected(this);
 }
 
@@ -82,8 +86,37 @@ void AdbTerminal::disconnect() {
         connection_ = nullptr;
     }
     connect_ = false;
+    fileAccess_->setAvailable(false);
+    shellPid_ = 0;
+    startupLine_.clear();
     delete localShell_;
     localShell_ = nullptr;
+}
+
+RemoteFileAccess *AdbTerminal::remoteFileAccess() {
+    return fileAccess_;
+}
+
+void AdbTerminal::receiveBackendData(const QByteArray &data) {
+    if (shellPid_ != 0) return BaseTerminal::receiveBackendData(data);
+    startupLine_.append(data);
+    const auto end = startupLine_.indexOf('\n');
+    if (end < 0 && startupLine_.size() < 64) return;
+    const auto prefix = QByteArrayLiteral("QSHELL_PID:");
+    shellPid_ = end > 0 && startupLine_.startsWith(prefix)
+                        ? startupLine_.first(end).mid(prefix.size()).trimmed().toLongLong() : 0;
+    if (shellPid_ > 0) startupLine_.remove(0, end + 1);
+    else shellPid_ = -1;
+    BaseTerminal::receiveBackendData(startupLine_);
+    startupLine_.clear();
+}
+
+bool AdbTerminal::canQueryWorkingDirectory() const {
+    return isConnect() && shellPid_ > 0;
+}
+
+void AdbTerminal::requestWorkingDirectory() {
+    fileAccess_->queryWorkingDirectory(shellPid_, [this](const QByteArray &path) { emit workingDirectoryResolved(path); });
 }
 
 void AdbTerminal::writeToBackend(const QByteArray &data) {

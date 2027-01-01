@@ -642,7 +642,7 @@ void BaseTerminal::addSessionContextActions(QMenu &menu) {
     });
     action->setEnabled(canQueryWorkingDirectory());
 #if defined(Q_OS_UNIX)
-    if (localShell_) {
+    if (localShell_ && sessionData_.protocolType == ProtocolType::LocalShell) {
         auto *move = menu.addAction(tr("Move to qsession..."), this, &BaseTerminal::moveToQsession);
         move->setEnabled(!isManualFileTransferBusy() && !automatedZmodem_.active);
     } else if (qsession_) {
