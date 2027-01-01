@@ -269,6 +269,44 @@
             <source>Open Current Working Directory in Files</source>
             <translation>在文件中打开当前工作目录</translation>
         </message>
+        <message>
+            <source>Move to qsession...</source>
+            <translation>转入 qsession 后台运行…</translation>
+        </message>
+        <message>
+            <source>Move to qsession</source>
+            <translation>转入 qsession 后台运行</translation>
+        </message>
+        <message>
+            <source>The task will keep running after this terminal disconnects.
+Session name</source>
+            <translation>当前终端将断开，任务会继续在后台运行。
+会话名称</translation>
+        </message>
+        <message>
+            <source>Enter a name without a leading dot, slashes or control characters.</source>
+            <translation>请输入会话名称。名称不能以点开头，也不能包含斜杠或控制字符。</translation>
+        </message>
+        <message>
+            <source>This terminal is busy or has already closed.</source>
+            <translation>当前终端正忙或已关闭。</translation>
+        </message>
+        <message>
+            <source>Could not start qsession.
+%1</source>
+            <translation>无法启动 qsession。
+%1</translation>
+        </message>
+        <message>
+            <source>The session is still open here. Check the session name and qsession version.
+%1</source>
+            <translation>移交失败，原终端仍可使用。请检查会话名称是否重复或过长，并确认 qsession 版本与 QShell 匹配。
+%1</translation>
+        </message>
+        <message>
+            <source>The task is running in the background. Use this command to reconnect.</source>
+            <translation>任务已转入后台。使用以下命令重新连接。</translation>
+        </message>
     </context>
     <context>
         <name>CollapsibleDockWidget</name>

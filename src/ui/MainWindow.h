@@ -59,7 +59,7 @@ public:
 
 private slots:
     void onOpenSession(const QString &sessionId);
-    void onSessionError(BaseTerminal *terminal);
+    void onSessionDisconnected(BaseTerminal *terminal);
     void onSessionConnected(BaseTerminal *terminal);
     void onDisconnectAction() const;
     void onTabChanged(int index);

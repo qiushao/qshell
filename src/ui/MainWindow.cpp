@@ -652,7 +652,7 @@ void MainWindow::onOpenSession(const QString &sessionId) {
     openSessionById(sessionId);
 }
 
-void MainWindow::onSessionError(BaseTerminal *terminal) {
+void MainWindow::onSessionDisconnected(BaseTerminal *terminal) {
     if (terminal == nullptr) {
         return;
     }
@@ -1549,7 +1549,9 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
         sessionDock_->openDirectory(path);
     });
     QObject::connect(terminal, &BaseTerminal::onSessionError,
-                     this, &MainWindow::onSessionError);
+                     this, &MainWindow::onSessionDisconnected);
+    QObject::connect(terminal, &BaseTerminal::sessionDetached,
+                     this, &MainWindow::onSessionDisconnected);
     QObject::connect(terminal, &BaseTerminal::sessionConnected,
                      this, &MainWindow::onSessionConnected);
     QObject::connect(terminal, &BaseTerminal::activated,

@@ -269,6 +269,44 @@ Error: %2</translation>
             <source>Open Current Working Directory in Files</source>
             <translation>Open Current Working Directory in Files</translation>
         </message>
+        <message>
+            <source>Move to qsession...</source>
+            <translation>Move to qsession...</translation>
+        </message>
+        <message>
+            <source>Move to qsession</source>
+            <translation>Move to qsession</translation>
+        </message>
+        <message>
+            <source>The task will keep running after this terminal disconnects.
+Session name</source>
+            <translation>The task will keep running after this terminal disconnects.
+Session name</translation>
+        </message>
+        <message>
+            <source>Enter a name without a leading dot, slashes or control characters.</source>
+            <translation>Enter a name without a leading dot, slashes or control characters.</translation>
+        </message>
+        <message>
+            <source>This terminal is busy or has already closed.</source>
+            <translation>This terminal is busy or has already closed.</translation>
+        </message>
+        <message>
+            <source>Could not start qsession.
+%1</source>
+            <translation>Could not start qsession.
+%1</translation>
+        </message>
+        <message>
+            <source>The session is still open here. Check the session name and qsession version.
+%1</source>
+            <translation>The session is still open here. Check the session name and qsession version.
+%1</translation>
+        </message>
+        <message>
+            <source>The task is running in the background. Use this command to reconnect.</source>
+            <translation>The task is running in the background. Use this command to reconnect.</translation>
+        </message>
     </context>
     <context>
         <name>CollapsibleDockWidget</name>

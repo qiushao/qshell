@@ -51,6 +51,7 @@ public:
 
 signals:
     void onSessionError(BaseTerminal *terminal);
+    void sessionDetached(BaseTerminal *terminal);
     void sessionConnected(BaseTerminal *terminal);
     void loggingStateChanged(bool isLogging);
     void activated(BaseTerminal *terminal);
@@ -90,6 +91,9 @@ private slots:
     void onToggleLogging(bool includeBufferedLogs);
 
 private:
+#if defined(Q_OS_UNIX)
+    void moveToQsession();
+#endif
     void startLogging(const QString &filePath, bool includeBufferedLogs);
     void stopLogging();
     void writeToLog(const QString &line, const QString &timestamp);

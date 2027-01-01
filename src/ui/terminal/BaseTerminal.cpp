@@ -6,6 +6,10 @@
 #include "core/ConfigManager.h"
 #include "ui/InterfaceTheme.h"
 #include "ptyqt.h"
+#if defined(Q_OS_UNIX)
+#include "unixptyprocess.h"
+#include <QInputDialog>
+#endif
 #include <QApplication>
 #include <QColorDialog>
 #include <QContextMenuEvent>
@@ -619,8 +623,76 @@ void BaseTerminal::addSessionContextActions(QMenu &menu) {
         }
     });
     action->setEnabled(canQueryWorkingDirectory());
+#if defined(Q_OS_UNIX)
+    if (localShell_) {
+        auto *move = menu.addAction(tr("Move to qsession..."), this, &BaseTerminal::moveToQsession);
+        move->setEnabled(!isManualFileTransferBusy() && !automatedZmodem_.active);
+    }
+#endif
     menu.addSeparator();
 }
+
+#if defined(Q_OS_UNIX)
+void BaseTerminal::moveToQsession() {
+    if (!localShell_) return;
+    const QString title = tr("Move to qsession");
+    bool ok = false;
+    const QString name = QInputDialog::getText(
+            this, title, tr("The task will keep running after this terminal disconnects.\nSession name"),
+            QLineEdit::Normal, QStringLiteral("work-%1").arg(localShell_->pid()), &ok).trimmed();
+    if (!ok || !localShell_) return;
+    if (name.isEmpty() || name.startsWith('.') || name.contains(QRegularExpression(QStringLiteral("[/\\x00-\\x1f\\x7f]")))) {
+        QMessageBox::warning(this, title, tr("Enter a name without a leading dot, slashes or control characters."));
+        return;
+    }
+
+    auto *pty = dynamic_cast<UnixPtyProcess *>(localShell_);
+    const int master = pty ? pty->masterForHandoff() : -1;
+    if (master < 0 || isManualFileTransferBusy() || automatedZmodem_.active) {
+        QMessageBox::warning(this, title, tr("This terminal is busy or has already closed."));
+        return;
+    }
+    const QDir dir(QCoreApplication::applicationDirPath());
+    QString program = dir.filePath(QStringLiteral("qsession"));
+    if (!QFileInfo::exists(program) && dir.exists(QStringLiteral("../CMakeCache.txt"))) {
+        program = dir.filePath(QStringLiteral("../tools/qsession/qsession"));
+    }
+
+    // Keep the UI's master open until qsession has bound its socket and forked.
+    // The child alone inherits this descriptor. No command goes to the live shell.
+    QProcess helper;
+    helper.setChildProcessModifier([master]() { fcntl(master, F_SETFD, 0); });
+    helper.start(program, {QStringLiteral("--adopt-pty"), name, QString::number(master)});
+    if (!helper.waitForStarted(3000)) {
+        QMessageBox::warning(this, title, tr("Could not start qsession.\n%1").arg(helper.errorString()));
+        return;
+    }
+    QString screen = getScreenText();
+    screen.remove(QRegularExpression(QStringLiteral("\\s+$")));
+    helper.write(screen.replace('\n', QStringLiteral("\r\n")).toUtf8());
+    helper.closeWriteChannel();
+    if (!helper.waitForFinished(5000)) {
+        helper.kill();
+        helper.waitForFinished();
+    }
+    if (helper.exitStatus() != QProcess::NormalExit || helper.exitCode() != 0 ||
+        helper.readAllStandardOutput() != "adopted\n") {
+        const QString error = QString::fromLocal8Bit(helper.readAllStandardError()).trimmed();
+        QMessageBox::warning(this, title, tr("The session is still open here. Check the session name and qsession version.\n%1").arg(error));
+        return;
+    }
+
+    QObject::disconnect(pty->notifier(), nullptr, this, nullptr);
+    localShell_ = nullptr;
+    pty->detachFromMaster();
+    emit sessionDetached(this);
+    clearScreen();
+    QString quoted = name;
+    quoted.replace('\'', QStringLiteral("'\\''"));
+    displayTerminalData(tr("The task is running in the background. Use this command to reconnect.").toUtf8() +
+                        "\r\nqsession attach '" + quoted.toUtf8() + "'\r\n");
+}
+#endif
 
 void BaseTerminal::sendUserData(const QByteArray &data) {
     if (isFileAccessBusy()) {

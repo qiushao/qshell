@@ -239,6 +239,24 @@ bool UnixPtyProcess::resize(qint16 cols, qint16 rows)
     return res;
 }
 
+int UnixPtyProcess::masterForHandoff() const
+{
+    if (m_ptyClosed || !m_shellWriteBuffer.isEmpty() || m_shellProcess.state() != QProcess::Running)
+        return -1;
+    return m_shellProcess.m_handleMaster;
+}
+
+void UnixPtyProcess::detachFromMaster()
+{
+    stopIo();
+    ::close(m_shellProcess.m_handleMaster);
+    m_shellProcess.m_handleMaster = -1;
+    // Destroying QProcess would kill the shell. Keep its child watcher alive
+    // independently of the terminal widget and reap the shell on normal exit.
+    QObject::connect(&m_shellProcess, &QProcess::finished, QCoreApplication::instance(),
+                     [this]() { delete this; }, Qt::QueuedConnection);
+}
+
 bool UnixPtyProcess::kill()
 {
     stopIo();

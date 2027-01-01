@@ -269,6 +269,44 @@
             <source>Open Current Working Directory in Files</source>
             <translation>在檔案中開啟目前工作目錄</translation>
         </message>
+        <message>
+            <source>Move to qsession...</source>
+            <translation>轉入 qsession 背景執行…</translation>
+        </message>
+        <message>
+            <source>Move to qsession</source>
+            <translation>轉入 qsession 背景執行</translation>
+        </message>
+        <message>
+            <source>The task will keep running after this terminal disconnects.
+Session name</source>
+            <translation>目前的終端機將中斷連線，工作會繼續在背景執行。
+工作階段名稱</translation>
+        </message>
+        <message>
+            <source>Enter a name without a leading dot, slashes or control characters.</source>
+            <translation>請輸入工作階段名稱。名稱不能以點開頭，也不能包含斜線或控制字元。</translation>
+        </message>
+        <message>
+            <source>This terminal is busy or has already closed.</source>
+            <translation>目前的終端機忙碌中或已關閉。</translation>
+        </message>
+        <message>
+            <source>Could not start qsession.
+%1</source>
+            <translation>無法啟動 qsession。
+%1</translation>
+        </message>
+        <message>
+            <source>The session is still open here. Check the session name and qsession version.
+%1</source>
+            <translation>移交失敗，原終端機仍可使用。請檢查工作階段名稱是否重複或過長，並確認 qsession 版本與 QShell 相符。
+%1</translation>
+        </message>
+        <message>
+            <source>The task is running in the background. Use this command to reconnect.</source>
+            <translation>工作已轉入背景。使用以下指令重新連線。</translation>
+        </message>
     </context>
     <context>
         <name>CollapsibleDockWidget</name>

@@ -11,12 +11,14 @@
 // at a time; a new attach kicks the previous one.
 
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -116,7 +118,8 @@ public:
     Server(int listenFd, std::string path) : listenFd_(listenFd), path_(std::move(path)) {}
 
     void run(termios *tio, winsize *ws) {
-        child_ = forkpty(&ptyFd_, nullptr, tio, ws);
+        int master = -1;
+        child_ = forkpty(&master, nullptr, tio, ws);
         if (child_ < 0)
             return;
         if (child_ == 0) {
@@ -126,6 +129,12 @@ public:
             execl(shell, shell, static_cast<char *>(nullptr));
             _exit(127);
         }
+        serve(master, {});
+    }
+
+    void serve(int master, std::string history) {
+        ptyFd_ = master;
+        history_ = std::move(history);
         // Only the server ignores these; the shell must keep default dispositions.
         signal(SIGPIPE, SIG_IGN);
         signal(SIGHUP, SIG_IGN);
@@ -136,8 +145,11 @@ public:
             close(newFd_);
         close(listenFd_);
         close(ptyFd_);// hangs up the session's terminal
-        kill(child_, SIGHUP);
-        waitpid(child_, nullptr, 0);
+        // An adopted shell is still a child of QShell.
+        if (child_ > 0) {
+            kill(child_, SIGHUP);
+            waitpid(child_, nullptr, 0);
+        }
     }
 
 private:
@@ -157,7 +169,7 @@ private:
             }
             if ((fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
                 ssize_t n = read(ptyFd_, buf, sizeof(buf));
-                if (n <= 0 && errno != EINTR && errno != EAGAIN)
+                if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN))
                     return;// shell exited
                 if (n > 0)
                     onOutput(buf, static_cast<size_t>(n));
@@ -237,7 +249,16 @@ private:
             start = nl == std::string::npos ? history_.size() : nl + 1;
         }
         pending_ = history_.substr(start);
-        return processInput();
+        if (!processInput())
+            return false;
+        // A same-size attach won't generate SIGWINCH. Ask the foreground
+        // program to redraw over the text snapshot even in that case.
+        if (child_ < 0 && clientFd_ >= 0) {
+            const pid_t foreground = tcgetpgrp(ptyFd_);
+            if (foreground > 1)
+                kill(-foreground, SIGWINCH);
+        }
+        return true;
     }
 
     void dropClient() {
@@ -299,20 +320,44 @@ private:
 };
 
 // Creates the listening socket before forking so the caller can connect right away.
-bool startServer(const std::string &path, const std::string &name, termios *tio, winsize *ws) {
+int listenOn(const std::string &path, bool removeStale) {
     sockaddr_un addr{};
     if (!makeAddress(path, addr)) {
         fprintf(stderr, "qsession: session name too long\n");
-        return false;
+        return -1;
     }
-    unlink(path.c_str());// stale socket of a dead server
+    if (removeStale)
+        unlink(path.c_str());
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0 || bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
-        listen(fd, 4) != 0) {
+    if (fd < 0 || bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+        perror("qsession: bind");
+        if (fd >= 0)
+            close(fd);
+        return -1;
+    }
+    if (listen(fd, 4) != 0) {
         perror("qsession: listen");
-        return false;
+        close(fd);
+        unlink(path.c_str());
+        return -1;
     }
     setCloexec(fd);
+    return fd;
+}
+
+void redirectToNull() {
+    int devNull = open("/dev/null", O_RDWR);
+    dup2(devNull, STDIN_FILENO);
+    dup2(devNull, STDOUT_FILENO);
+    dup2(devNull, STDERR_FILENO);
+    if (devNull > STDERR_FILENO)
+        close(devNull);
+}
+
+bool startServer(const std::string &path, const std::string &name, termios *tio, winsize *ws) {
+    int fd = listenOn(path, true);
+    if (fd < 0)
+        return false;
     pid_t pid = fork();
     if (pid < 0) {
         perror("qsession: fork");
@@ -323,12 +368,7 @@ bool startServer(const std::string &path, const std::string &name, termios *tio,
         setsid();
         if (fork() != 0)
             _exit(0);
-        int devNull = open("/dev/null", O_RDWR);
-        dup2(devNull, STDIN_FILENO);
-        dup2(devNull, STDOUT_FILENO);
-        dup2(devNull, STDERR_FILENO);
-        if (devNull > STDERR_FILENO)
-            close(devNull);
+        redirectToNull();
         setenv("QSESSION", name.c_str(), 1);
         Server(fd, path).run(tio, ws);
         _exit(0);
@@ -336,6 +376,54 @@ bool startServer(const std::string &path, const std::string &name, termios *tio,
     close(fd);
     waitpid(pid, nullptr, 0);
     return true;
+}
+
+// Private QShell entry point. The master is inherited across exec, and stdin
+// carries a plain-text snapshot of output QShell has already consumed.
+int adoptPty(const std::string &name, const std::string &descriptor) {
+    int master = -1;
+    const char *end = descriptor.data() + descriptor.size();
+    const auto parsed = std::from_chars(descriptor.data(), end, master);
+    termios settings{};
+    if (parsed.ec != std::errc{} || parsed.ptr != end || master <= STDERR_FILENO ||
+        ptsname(master) == nullptr || tcgetattr(master, &settings) != 0)
+        return 1;
+
+    std::string history;
+    char data[8192];
+    for (;;) {
+        ssize_t n = read(STDIN_FILENO, data, sizeof(data));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return 1;
+        if (n == 0)
+            break;
+        history.append(data, static_cast<size_t>(n));
+        if (history.size() > kReplayBytes)
+            history.erase(0, history.size() - kReplayBytes);
+    }
+
+    if (setsid() < 0)
+        return 1;
+    const std::string path = socketDir() + "/" + name;
+    int fd = listenOn(path, false);// Never replace another session, even on a name race.
+    if (fd < 0)
+        return 1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        unlink(path.c_str());
+        return 1;
+    }
+    if (pid > 0) {
+        puts("adopted");
+        return 0;
+    }
+    redirectToNull();
+    // QShell uses nonblocking I/O. Only switch after the handoff has succeeded.
+    fcntl(master, F_SETFL, fcntl(master, F_GETFL) & ~O_NONBLOCK);
+    Server(fd, path).serve(master, std::move(history));
+    _exit(0);
 }
 
 // ---------------------------------------------------------------- client
@@ -499,6 +587,8 @@ int usage() {
 
 int main(int argc, char **argv) {
     std::string cmd = argc > 1 ? argv[1] : "attach";
+    if (cmd == "--adopt-pty" && argc == 4 && validName(argv[2]))
+        return adoptPty(argv[2], argv[3]);
     if (cmd == "list" && argc == 2)
         return listSessions();
     if (cmd == "kill" && argc == 3 && validName(argv[2]))

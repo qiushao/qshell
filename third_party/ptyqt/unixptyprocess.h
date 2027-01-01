@@ -115,6 +115,9 @@ public:
     virtual pidTree_t processInfoTree();
     static bool isAvailable();
     void moveToThread(QThread *targetThread);
+    int masterForHandoff() const;
+    // Transfers ownership of this object until the child exits.
+    void detachFromMaster();
 
 private:
     void readAvailable();
