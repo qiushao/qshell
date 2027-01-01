@@ -1599,9 +1599,11 @@ void MainWindow::setupTerminal(BaseTerminal *terminal) {
         return;
     }
 
+    auto *display = terminal->findChild<TerminalDisplay *>();
+    display->installEventFilter(this);
     const auto platform = QGuiApplication::platformName();
     if (platform == QStringLiteral("xcb") || platform == QStringLiteral("windows") || platform == QStringLiteral("cocoa")) {
-        terminal->findChild<TerminalDisplay *>()->setClipboardTextReader([this](QClipboard::Mode mode) {
+        display->setClipboardTextReader([this](QClipboard::Mode mode) {
             auto *clipboard = QApplication::clipboard();
             const bool owned = mode == QClipboard::Selection ? clipboard->ownsSelection() : clipboard->ownsClipboard();
             if (!owned) {
@@ -2052,14 +2054,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
         }
     }
 
-    if (isFullscreen_ && watched == fullscreenWidget_ && event->type() == QEvent::KeyPress) {
-        auto *keyEvent = dynamic_cast<QKeyEvent *>(event);
-        if (keyEvent->key() == Qt::Key_Escape) {
-            exitFullscreen();
-            return true;
-        }
-        // F11 也可以退出全屏
-        if (keyEvent->key() == Qt::Key_F11) {
+    if (isFullscreen_ && event->type() == QEvent::KeyPress &&
+        watchedWidget != nullptr && watchedWidget->window() == fullscreenWindow_) {
+        const auto *keyEvent = dynamic_cast<QKeyEvent *>(event);
+        if (keyEvent->modifiers() == Qt::NoModifier &&
+            (keyEvent->key() == Qt::Key_Escape || keyEvent->key() == Qt::Key_F11)) {
             exitFullscreen();
             return true;
         }
