@@ -39,9 +39,10 @@ sudo apt install git cmake build-essential \
 
 ```bash
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
-sudo cmake --install build
+cmake --build build -j"$(nproc)" && sudo cmake --install build
 ```
+
+请用普通用户编译，安装到系统目录时才使用 `sudo`。运行 `sudo make install` 可能以 root 身份重新生成文档和目标文件，导致后续普通用户编译时报权限错误。若只安装给当前用户，可将安装命令换成 `cmake --install build --prefix "$HOME/.local"`。
 
 安装目标包括 `qshell` 和 `qsession`、桌面启动项、128×128 应用图标和离线文档。
 
