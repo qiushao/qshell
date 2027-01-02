@@ -1,33 +1,34 @@
-#include "AdbTerminal.h"
-#include "core/AdbFileAccess.h"
+#include "DeviceTerminal.h"
+#include "core/DeviceFileAccess.h"
 #include "iptyprocess.h"
 #include <QHostAddress>
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 
-AdbTerminal::AdbTerminal(const SessionData &session, QWidget *parent)
-    : BaseTerminal(parent), fileAccess_(new AdbFileAccess(session.adbSerial, this)) {
+DeviceTerminal::DeviceTerminal(const SessionData &session, QWidget *parent)
+    : BaseTerminal(parent), hdc_(session.protocolType == ProtocolType::HDC),
+      target_(hdc_ ? session.hdcConnectKey : session.adbSerial),
+      fileAccess_(new DeviceFileAccess(target_, hdc_, this)) {
     sessionData_ = session;
 }
 
-AdbTerminal::~AdbTerminal() {
+DeviceTerminal::~DeviceTerminal() {
     disconnect();
 }
 
-void AdbTerminal::connect() {
-    const QString program = QStandardPaths::findExecutable(QStringLiteral("adb"));
+void DeviceTerminal::connect() {
+    const QString program = QStandardPaths::findExecutable(hdc_ ? QStringLiteral("hdc") : QStringLiteral("adb"));
     if (program.isEmpty()) {
-        displayTerminalData(tr("Could not find adb in PATH.").toUtf8() + "\r\n");
+        displayTerminalData((hdc_ ? tr("Could not find hdc in PATH.") : tr("Could not find adb in PATH.")).toUtf8() + "\r\n");
         return;
     }
-    const QString &serial = sessionData_.adbSerial;
-    if (serial.isEmpty()) {
-        displayTerminalData(tr("Select an ADB device.").toUtf8() + "\r\n");
+    if (target_.isEmpty()) {
+        displayTerminalData((hdc_ ? tr("Select an HDC device.") : tr("Select an ADB device.")).toUtf8() + "\r\n");
         return;
     }
-    const auto colon = serial.lastIndexOf(':');
-    if (colon < 0 || !serial.mid(colon + 1).toUShort() || QHostAddress(serial.left(colon)).isNull()) {
+    const auto colon = target_.lastIndexOf(':');
+    if (colon < 0 || !target_.mid(colon + 1).toUShort() || QHostAddress(target_.left(colon)).isNull()) {
         startShell(program);
         return;
     }
@@ -44,22 +45,29 @@ void AdbTerminal::connect() {
         const auto output = connection_->readAll().trimmed();
         connection_->deleteLater();
         connection_ = nullptr;
-        if (status != QProcess::NormalExit || code != 0 || !output.contains("connected to ")) {
-            displayTerminalData((output.isEmpty() ? tr("ADB connection failed.").toUtf8() : output) + "\r\n");
+        const bool connected = hdc_ ? output.contains("Connect OK") || output.contains("Target is connected")
+                                    : output.contains("connected to ");
+        if (status != QProcess::NormalExit || code != 0 || !connected) {
+            const auto error = hdc_ ? tr("HDC connection failed.") : tr("ADB connection failed.");
+            displayTerminalData((output.isEmpty() ? error.toUtf8() : output) + "\r\n");
             emit onSessionError(this);
             return;
         }
         startShell(program);
     });
     QTimer::singleShot(10000, connection_, &QProcess::kill);
-    connection_->start(program, {"connect", serial});
+    connection_->start(program, {hdc_ ? "tconn" : "connect", target_});
 }
 
-void AdbTerminal::startShell(const QString &program) {
-    // exec keeps this PID, so directory queries never need to write into the interactive shell.
-    startPtyProcess(program, {"-s", sessionData_.adbSerial, "shell", "-tt", "echo QSHELL_PID:$$; exec sh -i"});
+void DeviceTerminal::startShell(const QString &program) {
+    if (hdc_) {
+        startPtyProcess(program, {"-t", target_, "shell"});
+    } else {
+        // exec keeps this PID, so directory queries never need to write into the interactive shell.
+        startPtyProcess(program, {"-s", target_, "shell", "-tt", "echo QSHELL_PID:$$; exec sh -i"});
+    }
     if (!connect_) {
-        displayTerminalData(tr("Failed to start adb.").toUtf8() + "\r\n");
+        displayTerminalData((hdc_ ? tr("Failed to start hdc.") : tr("Failed to start adb.")).toUtf8() + "\r\n");
         emit onSessionError(this);
         return;
     }
@@ -74,11 +82,16 @@ void AdbTerminal::startShell(const QString &program) {
 #else
     QObject::connect(notifier, &QIODevice::aboutToClose, this, finished, Qt::QueuedConnection);
 #endif
+    // HDC interprets input as client commands until the remote shell starts responding.
+    if (hdc_) {
+        connect_ = false;
+        return;
+    }
     fileAccess_->setAvailable(true);
     emit sessionConnected(this);
 }
 
-void AdbTerminal::disconnect() {
+void DeviceTerminal::disconnect() {
     if (connection_) {
         QObject::disconnect(connection_, nullptr, this, nullptr);
         connection_->kill();
@@ -93,12 +106,20 @@ void AdbTerminal::disconnect() {
     localShell_ = nullptr;
 }
 
-RemoteFileAccess *AdbTerminal::remoteFileAccess() {
+RemoteFileAccess *DeviceTerminal::remoteFileAccess() {
     return fileAccess_;
 }
 
-void AdbTerminal::receiveBackendData(const QByteArray &data) {
-    if (shellPid_ != 0) return BaseTerminal::receiveBackendData(data);
+void DeviceTerminal::receiveBackendData(const QByteArray &data) {
+    if (hdc_ && !connect_) {
+        BaseTerminal::receiveBackendData(data);
+        if (data.isEmpty() || data.startsWith("[Fail]")) return;
+        connect_ = true;
+        fileAccess_->setAvailable(true);
+        emit sessionConnected(this);
+        return;
+    }
+    if (hdc_ || shellPid_ != 0) return BaseTerminal::receiveBackendData(data);
     startupLine_.append(data);
     const auto end = startupLine_.indexOf('\n');
     if (end < 0 && startupLine_.size() < 64) return;
@@ -111,14 +132,14 @@ void AdbTerminal::receiveBackendData(const QByteArray &data) {
     startupLine_.clear();
 }
 
-bool AdbTerminal::canQueryWorkingDirectory() const {
+bool DeviceTerminal::canQueryWorkingDirectory() const {
     return isConnect() && shellPid_ > 0;
 }
 
-void AdbTerminal::requestWorkingDirectory() {
+void DeviceTerminal::requestWorkingDirectory() {
     fileAccess_->queryWorkingDirectory(shellPid_, [this](const QByteArray &path) { emit workingDirectoryResolved(path); });
 }
 
-void AdbTerminal::writeToBackend(const QByteArray &data) {
-    if (localShell_) localShell_->write(data);
+void DeviceTerminal::writeToBackend(const QByteArray &data) {
+    if (connect_ && localShell_) localShell_->write(data);
 }

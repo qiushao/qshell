@@ -34,6 +34,9 @@ private:
     QWidget* createAdbSection();
     void refreshAdbDevices() const;
     void updateAdbDevices(const QString& error = {}) const;
+    QWidget* createHdcSection();
+    void refreshHdcDevices(bool discover = true) const;
+    void updateHdcDevices(const QString& output) const;
 
     SessionData sessionData_;
 
@@ -66,6 +69,9 @@ private:
     QProcess* adbDevices_ = nullptr;
     AdbDiscovery* adbDiscovery_ = nullptr;
     QString adbDeviceList_;
+    QComboBox* hdcDeviceCombo_ = nullptr;
+    QProcess* hdcDevices_ = nullptr;
+    QProcess* hdcDiscover_ = nullptr;
 };
 
 #endif // SESSIONDIALOG_H

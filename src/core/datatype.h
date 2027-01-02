@@ -13,7 +13,8 @@ enum class ProtocolType {
     SSH,
     Serial,
     UNKNOWN,
-    ADB
+    ADB,
+    HDC
 };
 
 // SSH认证方式
@@ -137,6 +138,7 @@ struct SessionData {
     SSHConfig sshConfig;
     SerialConfig serialConfig;
     QString adbSerial;
+    QString hdcConnectKey;
     int sortOrder = 0;  // 排序顺序
 
     SessionData() {
@@ -155,6 +157,8 @@ struct SessionData {
             obj["serialConfig"] = serialConfig.toJson();
         } else if (protocolType == ProtocolType::ADB) {
             obj["adbSerial"] = adbSerial;
+        } else if (protocolType == ProtocolType::HDC) {
+            obj["hdcConnectKey"] = hdcConnectKey;
         }
         obj["sortOrder"] = sortOrder;
         return obj;
@@ -172,6 +176,8 @@ struct SessionData {
             data.serialConfig = SerialConfig::fromJson(obj["serialConfig"].toObject());
         } else if (data.protocolType == ProtocolType::ADB) {
             data.adbSerial = obj["adbSerial"].toString();
+        } else if (data.protocolType == ProtocolType::HDC) {
+            data.hdcConnectKey = obj["hdcConnectKey"].toString();
         }
         data.sortOrder = obj["sortOrder"].toInt(0);
         return data;

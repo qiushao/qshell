@@ -307,6 +307,8 @@ QString McpToolRegistry::protocolToString(ProtocolType protocolType) {
             return "serial";
         case ProtocolType::ADB:
             return "adb";
+        case ProtocolType::HDC:
+            return "hdc";
         case ProtocolType::UNKNOWN:
             return "unknown";
     }

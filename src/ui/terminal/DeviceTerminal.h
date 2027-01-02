@@ -1,19 +1,19 @@
-#ifndef QSHELL_ADB_TERMINAL_H
-#define QSHELL_ADB_TERMINAL_H
+#ifndef QSHELL_DEVICE_TERMINAL_H
+#define QSHELL_DEVICE_TERMINAL_H
 
 #include "BaseTerminal.h"
 
 class QProcess;
-class AdbFileAccess;
+class DeviceFileAccess;
 
-class AdbTerminal : public BaseTerminal {
+class DeviceTerminal : public BaseTerminal {
     Q_OBJECT
 public:
-    explicit AdbTerminal(const SessionData &session, QWidget *parent);
-    ~AdbTerminal() override;
+    explicit DeviceTerminal(const SessionData &session, QWidget *parent);
+    ~DeviceTerminal() override;
     void connect() override;
     void disconnect() override;
-    [[nodiscard]] bool isConnecting() const override { return connection_ != nullptr; }
+    [[nodiscard]] bool isConnecting() const override { return connection_ || (hdc_ && localShell_ && !connect_); }
     RemoteFileAccess *remoteFileAccess() override;
 
 protected:
@@ -24,10 +24,12 @@ protected:
 
 private:
     void startShell(const QString &program);
+    const bool hdc_;
+    const QString target_;
     QProcess *connection_ = nullptr;
-    AdbFileAccess *fileAccess_;
+    DeviceFileAccess *fileAccess_;
     qint64 shellPid_ = 0;
     QByteArray startupLine_;
 };
 
-#endif // QSHELL_ADB_TERMINAL_H
+#endif // QSHELL_DEVICE_TERMINAL_H

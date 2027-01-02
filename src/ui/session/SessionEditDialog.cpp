@@ -20,6 +20,8 @@
 #include <QAbstractItemView>
 #include <QProcess>
 #include <QTimer>
+#include <QHostAddress>
+#include <QRegularExpression>
 
 SessionEditDialog::SessionEditDialog(QWidget* parent)
     : QDialog(parent) {
@@ -38,18 +40,22 @@ void SessionEditDialog::setupUI() {
     auto *ssh = createSSHSection();
     auto *serial = createSerialSection();
     auto *adb = createAdbSection();
+    auto *hdc = createHdcSection();
     mainLayout->addWidget(local);
     mainLayout->addWidget(ssh);
     mainLayout->addWidget(serial);
     mainLayout->addWidget(adb);
-    const auto showProtocol = [this, local, ssh, serial, adb]() {
+    mainLayout->addWidget(hdc);
+    const auto showProtocol = [this, local, ssh, serial, adb, hdc]() {
         const auto type = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
         local->setVisible(type == ProtocolType::LocalShell);
         ssh->setVisible(type == ProtocolType::SSH);
         serial->setVisible(type == ProtocolType::Serial);
         adb->setVisible(type == ProtocolType::ADB);
-        setMinimumWidth(type == ProtocolType::ADB ? 600 : 450);
+        hdc->setVisible(type == ProtocolType::HDC);
+        setMinimumWidth(type == ProtocolType::ADB || type == ProtocolType::HDC ? 600 : 450);
         if (type == ProtocolType::ADB) refreshAdbDevices();
+        if (type == ProtocolType::HDC) refreshHdcDevices();
         if (isVisible()) {
             resize(width(), sizeHint().height());
         }
@@ -71,6 +77,15 @@ void SessionEditDialog::setupUI() {
             adbDeviceCombo_->currentData().toString().isEmpty()) {
             QMessageBox::warning(this, tr("Validation Error"), tr("Select an ADB device."));
             return;
+        }
+        if (protocolCombo_->currentData().toInt() == static_cast<int>(ProtocolType::HDC)) {
+            const auto key = hdcDeviceCombo_->currentText().trimmed();
+            const auto colon = key.lastIndexOf(':');
+            if (key.isEmpty() || key.startsWith('-') || key.contains(QRegularExpression("\\s")) ||
+                (colon >= 0 && (!key.mid(colon + 1).toUShort() || QHostAddress(key.left(colon)).isNull()))) {
+                QMessageBox::warning(this, tr("Validation Error"), tr("Select an HDC device or enter IP:port."));
+                return;
+            }
         }
         accept();
     });
@@ -99,6 +114,7 @@ QWidget* SessionEditDialog::createGeneralSection() {
     protocolCombo_->addItem(tr("SSH"), static_cast<int>(ProtocolType::SSH));
     protocolCombo_->addItem(tr("Serial"), static_cast<int>(ProtocolType::Serial));
     protocolCombo_->addItem(QStringLiteral("ADB"), static_cast<int>(ProtocolType::ADB));
+    protocolCombo_->addItem(QStringLiteral("HDC"), static_cast<int>(ProtocolType::HDC));
     layout->addRow(tr("Protocol:"), protocolCombo_);
 
     return groupBox;
@@ -227,6 +243,16 @@ QWidget* SessionEditDialog::createSerialSection() {
     return groupBox;
 }
 
+static QProcess* createDeviceQuery(QObject* parent) {
+    auto* process = new QProcess(parent);
+    auto* timeout = new QTimer(process);
+    timeout->setSingleShot(true);
+    QObject::connect(process, &QProcess::started, timeout, [timeout]() { timeout->start(5000); });
+    QObject::connect(timeout, &QTimer::timeout, process, &QProcess::kill);
+    QObject::connect(process, &QProcess::finished, timeout, &QTimer::stop);
+    return process;
+}
+
 QWidget* SessionEditDialog::createAdbSection() {
     auto* groupBox = new QGroupBox(tr("ADB Settings"), this);
     auto* layout = DialogLayout::form(groupBox);
@@ -239,12 +265,7 @@ QWidget* SessionEditDialog::createAdbSection() {
 
     adbDiscovery_ = new AdbDiscovery(this);
     connect(adbDiscovery_, &AdbDiscovery::servicesChanged, this, [this]() { updateAdbDevices(); });
-    adbDevices_ = new QProcess(this);
-    auto* timeout = new QTimer(adbDevices_);
-    timeout->setSingleShot(true);
-    connect(adbDevices_, &QProcess::started, timeout, [timeout]() { timeout->start(5000); });
-    connect(timeout, &QTimer::timeout, adbDevices_, &QProcess::kill);
-    connect(adbDevices_, &QProcess::finished, timeout, &QTimer::stop);
+    adbDevices_ = createDeviceQuery(this);
     connect(refresh, &QPushButton::clicked, this, &SessionEditDialog::refreshAdbDevices);
     connect(adbDevices_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
@@ -310,6 +331,73 @@ void SessionEditDialog::updateAdbDevices(const QString& error) const {
     adbDeviceCombo_->setCurrentIndex(selected.isEmpty() ? 0 : adbDeviceCombo_->findData(selected));
 }
 
+QWidget* SessionEditDialog::createHdcSection() {
+    auto* groupBox = new QGroupBox(tr("HDC Settings"), this);
+    auto* row = new QHBoxLayout();
+    hdcDeviceCombo_ = new QComboBox(groupBox);
+    hdcDeviceCombo_->setEditable(true);
+    hdcDeviceCombo_->setInsertPolicy(QComboBox::NoInsert);
+    hdcDeviceCombo_->lineEdit()->setPlaceholderText(tr("Select an HDC device or enter IP:port."));
+    auto* refresh = new QPushButton(tr("Refresh"), groupBox);
+    row->addWidget(hdcDeviceCombo_, 1);
+    row->addWidget(refresh);
+    DialogLayout::form(groupBox)->addRow(tr("Device:"), row);
+
+    hdcDevices_ = createDeviceQuery(this);
+    hdcDiscover_ = createDeviceQuery(this);
+    connect(hdcDevices_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) hdcDeviceCombo_->lineEdit()->setPlaceholderText(tr("Could not find hdc in PATH."));
+    });
+    connect(hdcDevices_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        const auto output = QString::fromUtf8(hdcDevices_->readAllStandardOutput());
+        if (code != 0 || status != QProcess::NormalExit || output.startsWith("[Fail]")) {
+            hdcDeviceCombo_->lineEdit()->setPlaceholderText(tr("Failed to list HDC devices."));
+            return;
+        }
+        updateHdcDevices(output);
+    });
+    // discover adds TCP targets to the HDC server. Their keys appear in list targets -v.
+    const auto list = [this]() {
+        if (hdcDeviceCombo_->isVisible()) refreshHdcDevices(false);
+    };
+    connect(hdcDiscover_, &QProcess::finished, this, list);
+    connect(refresh, &QPushButton::clicked, this, [this]() { refreshHdcDevices(); });
+    auto* timer = new QTimer(groupBox);
+    connect(timer, &QTimer::timeout, this, list);
+    timer->start(2000);
+    auto* lanTimer = new QTimer(groupBox);
+    connect(lanTimer, &QTimer::timeout, this, [this]() {
+        if (hdcDeviceCombo_->isVisible()) refreshHdcDevices();
+    });
+    lanTimer->start(10000);
+    return groupBox;
+}
+
+void SessionEditDialog::refreshHdcDevices(bool discover) const {
+    if (hdcDevices_->state() == QProcess::NotRunning) hdcDevices_->start("hdc", {"list", "targets", "-v"});
+    if (discover && hdcDiscover_->state() == QProcess::NotRunning) hdcDiscover_->start("hdc", {"discover"});
+}
+
+void SessionEditDialog::updateHdcDevices(const QString& output) const {
+    if (hdcDeviceCombo_->view()->isVisible()) return;
+    const auto selected = hdcDeviceCombo_->currentText();
+    QStringList keys;
+    for (const auto& line : output.split('\n')) {
+        const auto fields = line.simplified().split(' ');
+        if (fields.size() < 3 || fields.first().startsWith('[')) continue;
+        if (fields[2] == "Connected" || (fields[1] == "TCP" && fields[2] == "Ready")) {
+            if (!keys.contains(fields.first())) keys.append(fields.first());
+        }
+    }
+    hdcDeviceCombo_->lineEdit()->setPlaceholderText(tr("Select an HDC device or enter IP:port."));
+    if (hdcDeviceCombo_->lineEdit()->hasFocus() && hdcDeviceCombo_->lineEdit()->isModified()) return;
+    hdcDeviceCombo_->clear();
+    hdcDeviceCombo_->addItems(keys);
+    const int index = hdcDeviceCombo_->findText(selected);
+    if (index >= 0) hdcDeviceCombo_->setCurrentIndex(index);
+    else if (!selected.isEmpty()) hdcDeviceCombo_->setEditText(selected);
+}
+
 void SessionEditDialog::onBrowseKeyPath() {
     QString path = QFileDialog::getOpenFileName(this, tr("Select Private Key"),
                                                 QString(),
@@ -337,6 +425,7 @@ void SessionEditDialog::setSessionData(const SessionData& data) {
 
     adbDeviceCombo_->clear();
     if (!data.adbSerial.isEmpty()) adbDeviceCombo_->addItem(data.adbSerial, data.adbSerial);
+    hdcDeviceCombo_->setCurrentText(data.hdcConnectKey);
     int protocolIndex = protocolCombo_->findData(static_cast<int>(data.protocolType));
     protocolCombo_->setCurrentIndex(protocolIndex >= 0 ? protocolIndex : 0);
 
@@ -371,6 +460,7 @@ SessionData SessionEditDialog::sessionData() const {
     data.groupId = groupCombo_->currentData().toString();
     data.protocolType = static_cast<ProtocolType>(protocolCombo_->currentData().toInt());
     if (data.protocolType == ProtocolType::ADB) data.adbSerial = adbDeviceCombo_->currentData().toString();
+    if (data.protocolType == ProtocolType::HDC) data.hdcConnectKey = hdcDeviceCombo_->currentText().trimmed();
 
     // SSH
     data.sshConfig.host = hostEdit_->text().trimmed();

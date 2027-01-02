@@ -2,7 +2,23 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en">
     <context>
-        <name>AdbTerminal</name>
+        <name>DeviceTerminal</name>
+        <message>
+            <source>HDC connection failed.</source>
+            <translation>HDC connection failed.</translation>
+        </message>
+        <message>
+            <source>Could not find hdc in PATH.</source>
+            <translation>Could not find hdc in PATH.</translation>
+        </message>
+        <message>
+            <source>Select an HDC device.</source>
+            <translation>Select an HDC device.</translation>
+        </message>
+        <message>
+            <source>Failed to start hdc.</source>
+            <translation>Failed to start hdc.</translation>
+        </message>
         <message>
             <source>ADB connection failed.</source>
             <translation>ADB connection failed.</translation>
@@ -1047,6 +1063,22 @@ Remove the old entry from:
     </context>
     <context>
         <name>SessionEditDialog</name>
+        <message>
+            <source>HDC Settings</source>
+            <translation>HDC Settings</translation>
+        </message>
+        <message>
+            <source>Select an HDC device or enter IP:port.</source>
+            <translation>Select an HDC device or enter IP:port.</translation>
+        </message>
+        <message>
+            <source>Failed to list HDC devices.</source>
+            <translation>Failed to list HDC devices.</translation>
+        </message>
+        <message>
+            <source>Could not find hdc in PATH.</source>
+            <translation>Could not find hdc in PATH.</translation>
+        </message>
         <message>
             <source>LAN: %1 (%2)</source>
             <translation>LAN: %1 (%2)</translation>

@@ -2,7 +2,23 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_TW">
     <context>
-        <name>AdbTerminal</name>
+        <name>DeviceTerminal</name>
+        <message>
+            <source>HDC connection failed.</source>
+            <translation>HDC 連線失敗。</translation>
+        </message>
+        <message>
+            <source>Could not find hdc in PATH.</source>
+            <translation>在 PATH 中找不到 hdc。</translation>
+        </message>
+        <message>
+            <source>Select an HDC device.</source>
+            <translation>請選擇 HDC 裝置。</translation>
+        </message>
+        <message>
+            <source>Failed to start hdc.</source>
+            <translation>無法啟動 hdc。</translation>
+        </message>
         <message>
             <source>ADB connection failed.</source>
             <translation>ADB 連線失敗。</translation>
@@ -1047,6 +1063,22 @@ Remove the old entry from:
     </context>
     <context>
         <name>SessionEditDialog</name>
+        <message>
+            <source>HDC Settings</source>
+            <translation>HDC 設定</translation>
+        </message>
+        <message>
+            <source>Select an HDC device or enter IP:port.</source>
+            <translation>請選擇 HDC 裝置或輸入 IP:連接埠。</translation>
+        </message>
+        <message>
+            <source>Failed to list HDC devices.</source>
+            <translation>無法取得 HDC 裝置清單。</translation>
+        </message>
+        <message>
+            <source>Could not find hdc in PATH.</source>
+            <translation>在 PATH 中找不到 hdc。</translation>
+        </message>
         <message>
             <source>LAN: %1 (%2)</source>
             <translation>區域網路：%1 (%2)</translation>

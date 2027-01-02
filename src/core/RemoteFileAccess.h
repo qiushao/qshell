@@ -11,6 +11,7 @@
 struct RemoteFileEntry {
     QByteArray name;
     bool directory = false;
+    bool isRoot = false; // An absolute directory exposed when its parents cannot be listed.
 };
 
 enum class RemoteFileType {

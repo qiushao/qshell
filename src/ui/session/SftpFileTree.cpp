@@ -90,7 +90,7 @@ QByteArray normalizeTreePath(QByteArray path) {
     return path;
 }
 
-enum ItemRole { PathRole = Qt::UserRole, RequestRole, ErrorRole };
+enum ItemRole { PathRole = Qt::UserRole, RequestRole, ErrorRole, RootRole };
 
 class FileTreeItem : public QTreeWidgetItem {
 public:
@@ -312,12 +312,16 @@ void SftpFileTree::onDirectoryListed(quint64 requestId, const QList<RemoteFileEn
     const auto folderIcon = InterfaceTheme::icon(QStringLiteral("category"));
     const auto fileIcon = InterfaceTheme::icon(QStringLiteral("file"));
     for (const auto &entry : entries) {
-        const auto path = prefix + entry.name;
+        const auto path = entry.isRoot ? entry.name : prefix + entry.name;
         auto *child = existing.take(path);
         const auto indicator = entry.directory ? QTreeWidgetItem::ShowIndicator : QTreeWidgetItem::DontShowIndicator;
         if (child && child->childIndicatorPolicy() == indicator) continue;
         delete child;
-        child = new FileTreeItem({QString::fromUtf8(entry.name)});
+        child = new FileTreeItem({QString::fromUtf8(entry.isRoot ? path.mid(path.lastIndexOf('/') + 1) : entry.name)});
+        if (entry.isRoot) {
+            child->setData(0, RootRole, true);
+            child->setToolTip(0, QString::fromUtf8(path));
+        }
         child->setIcon(0, entry.directory ? folderIcon : fileIcon);
         child->setData(0, PathRole, path);
         child->setChildIndicatorPolicy(indicator);
@@ -709,7 +713,7 @@ QList<QPersistentModelIndex> SftpFileTree::selectedEntries() const {
     for (auto *item : tree_->selectedItems()) {
         if (item->isHidden()) continue;
         const auto index = tree_->indexFromItem(item);
-        if (!index.parent().isValid() || !index.data(PathRole).isValid()) continue;
+        if (!index.parent().isValid() || !index.data(PathRole).isValid() || index.data(RootRole).toBool()) continue;
         items.append(item);
     }
     const QSet<QTreeWidgetItem *> selectedSet(items.cbegin(), items.cend());
@@ -774,7 +778,7 @@ void SftpFileTree::showMenu(const QPoint &position) {
     const bool hasBackend = access_ != nullptr;
     const bool valid = hasBackend && index.data(PathRole).isValid();
     const auto entries = fullManagement ? selectedEntries() : QList<QPersistentModelIndex>();
-    const bool entry = valid && index.parent().isValid();
+    const bool entry = valid && index.parent().isValid() && !index.data(RootRole).toBool();
     const bool single = entries.size() <= 1;
     const auto dir = item != nullptr && item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator
                              ? index

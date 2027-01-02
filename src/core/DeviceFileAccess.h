@@ -1,14 +1,14 @@
-#ifndef QSHELL_ADB_FILE_ACCESS_H
-#define QSHELL_ADB_FILE_ACCESS_H
+#ifndef QSHELL_DEVICE_FILE_ACCESS_H
+#define QSHELL_DEVICE_FILE_ACCESS_H
 
 #include "RemoteFileAccess.h"
 #include <QHash>
 
 class QProcess;
 
-class AdbFileAccess final : public RemoteFileAccess {
+class DeviceFileAccess final : public RemoteFileAccess {
 public:
-    AdbFileAccess(QString serial, QObject *parent);
+    DeviceFileAccess(QString target, bool hdc, QObject *parent);
     void setAvailable(bool available);
     [[nodiscard]] bool isAvailable() const override { return available_; }
     [[nodiscard]] QByteArray initialRootPath() const override { return "/"; }
@@ -34,6 +34,8 @@ public:
                      const TransferProgressCallback &onProgress, const FileOperationCallback &callback) override;
 
 private:
+    [[nodiscard]] QStringList shell(const QString &command) const;
+    [[nodiscard]] QStringList sendFile(const QString &local, const QByteArray &remote) const;
     using ResultCallback = std::function<void(const QByteArray &, const QString &, int)>;
     void run(const QStringList &arguments, QObject *context, const ResultCallback &callback,
              const QByteArray &input = {}, quint64 requestId = 0);
@@ -41,10 +43,11 @@ private:
     void transfer(const QList<RemoteFileTransferItem> &items, int index, bool upload, QObject *context,
                   const TransferProgressCallback &onProgress, const FileOperationCallback &callback);
 
-    QString serial_;
+    const QString target_;
+    const bool hdc_;
     bool available_ = false;
     quint64 nextRequest_ = 0;
     QHash<quint64, QProcess *> requests_;
 };
 
-#endif // QSHELL_ADB_FILE_ACCESS_H
+#endif // QSHELL_DEVICE_FILE_ACCESS_H
