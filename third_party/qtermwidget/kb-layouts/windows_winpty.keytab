@@ -43,7 +43,6 @@ key Backspace +Control : "\x7f"
 
 # Arrow keys in VT52 mode
 # shift up/down are reserved for scrolling.
-# shift left/right are reserved for switching between tabs (this is hardcoded).
 
 key Up   -Shift-Ansi : "\EA"
 key Down -Shift-Ansi : "\EB"
@@ -69,8 +68,8 @@ key Left  -Shift+AnyMod+Ansi           : "\E[1;*D"
 
 key Up    +Shift+AppScreen             : "\E[1;*A"
 key Down  +Shift+AppScreen             : "\E[1;*B"
-key Left  +Shift+AppScreen             : "\E[1;*D"
-key Right +Shift+AppScreen             : "\E[1;*C"
+key Left  +Shift                       : "\E[1;*D"
+key Right +Shift                       : "\E[1;*C"
 key PgUp    +Shift+AppScreen           : "\E[5;2~"                                                                                                                                                                                                                   
 key PgDown  +Shift+AppScreen           : "\E[6;2~"  
 
