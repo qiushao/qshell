@@ -71,7 +71,7 @@
 
 ### 2.4 ADB 会话
 
-安装 Android SDK Platform-Tools 并将 `adb` 加入系统 `PATH`。选择 **ADB** 时，QShell 会自动列出本机已连接的设备，并通过 IPv4 mDNS 查询局域网内发布 ADB 服务的设备。可点击 **刷新** 立即重新查询。
+安装 Android SDK Platform-Tools 并将 `adb` 加入系统 `PATH`。选择 **ADB** 时，QShell 会自动更新本机已连接的设备列表。只有点击 **刷新** 时，QShell 才会通过 IPv4 mDNS 查询局域网内发布 ADB 服务的设备。
 
 - 使用 USB 时，在设备上开启 USB 调试并确认授权。模拟器启动后也会出现在列表中。
 - 标有 **局域网** 的设备尚未连接。选择网络地址并保存会话，双击打开时 QShell 会先执行 `adb connect 地址:端口`，再启动交互式 Shell。刷新列表不会主动连接设备。
@@ -80,7 +80,7 @@
 
 ### 2.5 HDC 会话
 
-确保 QShell 能从 `PATH` 找到鸿蒙设备连接工具 `hdc`。选择 **HDC** 协议后，QShell 通过 `hdc list targets -v` 刷新已连接设备，并定期执行 `hdc discover` 查找局域网中响应广播的设备。点击 **刷新** 可立即查询。
+确保 QShell 能从 `PATH` 找到鸿蒙设备连接工具 `hdc`。选择 **HDC** 协议后，QShell 通过 `hdc list targets -v` 自动更新设备列表。只有点击 **刷新** 时，QShell 才会执行一次 `hdc discover` 查找局域网中响应广播的设备。
 
 - USB 调试需要在手机上确认授权。列表会过滤离线、未授权的设备和未连接的串口。
 - 若无线调试设备没有出现在列表中，可输入手机显示的 `IP:端口`。打开网络会话时会执行 `hdc tconn`。地址或端口变更后，请重新编辑会话。

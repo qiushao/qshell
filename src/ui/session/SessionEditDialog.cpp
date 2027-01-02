@@ -264,9 +264,12 @@ QWidget* SessionEditDialog::createAdbSection() {
     layout->addRow(tr("Device:"), row);
 
     adbDiscovery_ = new AdbDiscovery(this);
-    connect(adbDiscovery_, &AdbDiscovery::servicesChanged, this, [this]() { updateAdbDevices(); });
+    connect(adbDiscovery_, &AdbDiscovery::servicesChanged, this, [this]() {
+        if (!adbDeviceList_.isEmpty()) updateAdbDevices();
+    });
     adbDevices_ = createDeviceQuery(this);
     connect(refresh, &QPushButton::clicked, this, &SessionEditDialog::refreshAdbDevices);
+    connect(refresh, &QPushButton::clicked, adbDiscovery_, &AdbDiscovery::refresh);
     connect(adbDevices_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             adbDeviceList_.clear();
@@ -280,7 +283,6 @@ QWidget* SessionEditDialog::createAdbSection() {
             return;
         }
         adbDeviceList_ = QString::fromUtf8(adbDevices_->readAllStandardOutput());
-        adbDiscovery_->refresh();
         updateAdbDevices();
     });
     auto* timer = new QTimer(groupBox);
@@ -344,7 +346,7 @@ QWidget* SessionEditDialog::createHdcSection() {
     DialogLayout::form(groupBox)->addRow(tr("Device:"), row);
 
     hdcDevices_ = createDeviceQuery(this);
-    hdcDiscover_ = createDeviceQuery(this);
+    auto* discover = createDeviceQuery(this);
     connect(hdcDevices_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) hdcDeviceCombo_->lineEdit()->setPlaceholderText(tr("Could not find hdc in PATH."));
     });
@@ -358,24 +360,21 @@ QWidget* SessionEditDialog::createHdcSection() {
     });
     // discover adds TCP targets to the HDC server. Their keys appear in list targets -v.
     const auto list = [this]() {
-        if (hdcDeviceCombo_->isVisible()) refreshHdcDevices(false);
+        if (hdcDeviceCombo_->isVisible()) refreshHdcDevices();
     };
-    connect(hdcDiscover_, &QProcess::finished, this, list);
-    connect(refresh, &QPushButton::clicked, this, [this]() { refreshHdcDevices(); });
+    connect(discover, &QProcess::finished, this, list);
+    connect(refresh, &QPushButton::clicked, this, [this, discover]() {
+        refreshHdcDevices();
+        if (discover->state() == QProcess::NotRunning) discover->start("hdc", {"discover"});
+    });
     auto* timer = new QTimer(groupBox);
     connect(timer, &QTimer::timeout, this, list);
     timer->start(2000);
-    auto* lanTimer = new QTimer(groupBox);
-    connect(lanTimer, &QTimer::timeout, this, [this]() {
-        if (hdcDeviceCombo_->isVisible()) refreshHdcDevices();
-    });
-    lanTimer->start(10000);
     return groupBox;
 }
 
-void SessionEditDialog::refreshHdcDevices(bool discover) const {
+void SessionEditDialog::refreshHdcDevices() const {
     if (hdcDevices_->state() == QProcess::NotRunning) hdcDevices_->start("hdc", {"list", "targets", "-v"});
-    if (discover && hdcDiscover_->state() == QProcess::NotRunning) hdcDiscover_->start("hdc", {"discover"});
 }
 
 void SessionEditDialog::updateHdcDevices(const QString& output) const {
